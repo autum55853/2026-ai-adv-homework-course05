@@ -18,6 +18,9 @@ blob-report/
 .env.*
 !.env.example
 
+# unfixed security findings: public repo, commit only after fixed
+docs/security/private/
+
 # backups made before editing (CLAUDE.md hard rule 2)
 *.bak-*
 
