@@ -1,0 +1,40 @@
+# dependencies / build output
+node_modules/
+dist/
+release/
+out/
+coverage/
+*.log
+
+# test artifacts (Playwright traces, screenshots, videos)
+tests/screenshots/
+tests/artifacts/
+test-results/
+playwright-report/
+blob-report/
+
+# secrets
+.env
+.env.*
+!.env.example
+
+# backups made before editing (CLAUDE.md hard rule 2)
+*.bak-*
+
+# Claude Code: only share agent definitions, keep local settings private
+.claude/*
+!.claude/agents/
+.claude/agents/*.bak-*
+
+# sandbox placeholder files (not project content)
+/.bash_profile
+/.bashrc
+/.gitconfig
+/.gitmodules
+/.idea
+/.mcp.json
+/.profile
+/.ripgreprc
+/.vscode
+/.zprofile
+/.zshrc
