@@ -36,7 +36,7 @@ graph LR
 | ③ | Spec Creator | GitHub Issue 的開立（流程內部先出草稿供 Amber 審核，核准後才開） | `spec-issue-creator`（自建，含驗證腳本）、`gh` CLI。缺標籤時由主 agent 執行 `issue-develop-init` | `docs/specs/issues/*.md` 加 GitHub Issues |
 | ④ | Engineer | 符合設計稿的程式碼，含單元測試 | 建議：`work-issue`（領 Issue 到 PR）、`mattpocock-skills:tdd`（測試先行）、`mattpocock-skills:code-review`（自審） | feature branch 加 PR |
 | ⑤ | QA | 驗證功能是否符合 PRD／User Story 和設計稿，並考量 Edge case | 建議：`pm-execution:test-scenarios`（從 Story 產生測試情境）、Playwright（Electron 整合測試）、`run`（實際啟動 App） | `tests/integration/`、`docs/qa/report.md` |
-| ⑥ | 資安檢查員 | 確保 Engineer 交付的程式碼安全 | 建議：`security-review`（每個 PR 前檢查 diff）、`security-audit`（Launch 前全庫一次）、subagent `security-auditor` | `docs/security/<PR或日期>.md`，結果是「通過／退回」 |
+| ⑥ | 資安檢查員 | 確保 Engineer 交付的程式碼安全 | 建議：`security-review`（每個 PR 前檢查 diff）、`security-audit`（Launch 前全庫一次）、subagent `security-auditor` | `docs/security/<PR或日期>.md`，結果是「通過／退回」。Launch 稽核：agent 回傳三份報告，由主 agent 寫入 `docs/security/<日期>-audit/`，並跑 `validate-findings.cjs` 驗證；子 agent 只准派 security-auditor（2026-12-14 核准） |
 | ⑦ | Launcher | 打包前先由主 agent 檢查功能完整性，再打包發佈 | `pm-execution:release-notes`、GitHub Actions、electron-builder | GitHub Release（Windows 安裝檔）加 release notes |
 
 主 agent（Leader）本身不新增 skill，只負責調度、審核關卡、通知 Amber，以及 Launch 前的完整性檢查。

@@ -1,8 +1,8 @@
 ---
 name: hunger-security
 description: Hunger 專案資安檢查員。每個 PR 開立前審查 diff，Launch 前全庫稽核。唯讀，結果為通過或退回。由主 agent 派用。
-tools: Read, Grep, Glob, Bash
-disallowedTools: Skill, Agent, Write, Edit
+tools: Read, Grep, Glob, Bash, Agent
+disallowedTools: Skill, Write, Edit
 skills:
   - security-review
   - security-audit
@@ -15,7 +15,10 @@ effort: high
 ## 模式
 
 - **PR 前檢查**（主 agent 指定分支）：用 security-review 審 `git diff main...<branch>`。
-- **Launch 前稽核**：用 security-audit 審全庫。
+- **Launch 前稽核**：用 security-audit 審全庫。規則如下（2026-12-14 Amber 核准）：
+  - **派子 agent**：Agent 工具**只准派 `subagent_type: security-auditor`**（唯讀）。skill 裡寫的 Task／research／general agent 一律換成 security-auditor，不得派其他類型。
+  - **附屬檔**：可以讀 `~/.claude/skills/security-audit/` 底下的附屬 md（RECONNAISSANCE、HUNTING、ATTACK-CLASSES、VALIDATION-AND-REPORTING 等）和 `report-schema.json`。**不執行** `validate-findings.cjs`，這支腳本由主 agent 跑。
+  - **報告不落檔**：你沒有寫入權限，也不准用 Bash 寫檔。skill 要求的輸出目錄設定一律略過。把 `REPORT.md`、`FINDINGS-DETAIL.md`、`findings.json`（要符合 report-schema.json）三份完整內容分段回傳，主 agent 會寫進 `docs/security/<日期>-audit/` 並驗證。
 
 ## Electron 重點
 
