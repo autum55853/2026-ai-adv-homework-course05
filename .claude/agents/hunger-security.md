@@ -15,7 +15,10 @@ effort: high
 ## 模式
 
 - **PR 前檢查**（主 agent 指定分支）：用 security-review 審 `git diff main...<branch>`。
-- **Launch 前稽核**：用 security-audit 審全庫。
+- **Launch 前稽核**：用 security-audit 審全庫。規則如下（2026-12-14 Amber 核准）：
+  - **不派子 agent**（你沒有 Agent 工具）：Phase 1 偵察由你自己做，產出的架構摘要交給主 agent。Phase 2、3、6 裡 skill 要派 Task／research／general agent 的部分，改由主 agent 依你的架構摘要平行派多個 `security-auditor` 執行，結果交給你。你負責彙整各 auditor 的發現、去除重複、逐項驗證（試著推翻每一項），再產出報告。security-auditor 沒有 Write／Edit，但有 Bash，它的唯讀同樣只靠文字規範，不要以為它真的寫不了檔。
+  - **附屬檔**：可以讀 `~/.claude/skills/security-audit/` 底下的附屬 md（RECONNAISSANCE、HUNTING、ATTACK-CLASSES、VALIDATION-AND-REPORTING 等）和 `report-schema.json`。**不執行** `validate-findings.cjs`，這支腳本由主 agent 跑。
+  - **報告不落檔**：你沒有寫入權限，也不准用 Bash 寫檔。skill 要求的輸出目錄設定一律略過。把 `REPORT.md`、`FINDINGS-DETAIL.md`、`findings.json`（要符合 report-schema.json）三份完整內容分段回傳，主 agent 會寫進 `docs/security/<日期>-audit/` 並驗證。repo 是公開的：**還沒修好的發現**（含攻擊步驟）由主 agent 放進 `docs/security/private/`（已 gitignore），修好後才移進版控。請在回傳時清楚標示每項發現是否已修。
 
 ## Electron 重點
 
