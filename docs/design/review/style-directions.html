@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hunger 視覺風格方向審核頁</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#E7E5E4;color:#1C1917;font-family:"Noto Sans TC","Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC",sans-serif;line-height:1.6}
+.page-head{max-width:1400px;margin:0 auto;padding:32px 24px 8px}
+.page-head h1{margin:0 0 8px;font-size:28px}
+.page-head p{margin:4px 0;color:#44403C}
+.note{background:#FFFFFF;border-left:4px solid #57534E;padding:12px 16px;border-radius:8px;margin:16px 0}
+.grid{max-width:1400px;margin:0 auto;padding:16px 24px 32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:24px;align-items:start}
+.dir{background:var(--bg);color:var(--text);font-family:var(--font);border-radius:16px;padding:24px;outline:1px solid rgba(0,0,0,.08)}
+.dir h2{font-family:var(--font-head);margin:0;font-size:24px;line-height:1.3}
+.dir .sub{color:var(--muted);font-size:14px;margin:0 0 4px}
+.rank{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px;background:var(--secondary);color:var(--on-secondary);margin-bottom:8px}
+.dir h3{font-family:var(--font-head);font-size:16px;margin:24px 0 8px;color:var(--text)}
+.pitch{margin:8px 0 4px}
+.font-note{font-size:14px;color:var(--muted);margin:0}
+.sw{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.sw div{height:72px;border-radius:8px;padding:6px;font-size:11px;line-height:1.3;display:flex;flex-direction:column;justify-content:flex-end;outline:1px solid rgba(0,0,0,.08)}
+.sw b{font-weight:700;font-size:11px}
+.cr{display:flex;flex-direction:column;gap:6px}
+.cr div{padding:8px 12px;border-radius:8px;display:flex;justify-content:space-between;gap:8px;font-size:14px;outline:1px solid rgba(0,0,0,.06)}
+.cr span{font-weight:700;white-space:nowrap}
+.panel{background:var(--surface);border-radius:var(--r-card);box-shadow:var(--shadow-card);border:var(--card-border);padding:16px}
+.wheel-wrap{display:flex;flex-direction:column;align-items:center;gap:12px}
+.wheel-wrap svg{font-family:var(--font)}
+.result{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:var(--surface);color:var(--text);border:var(--result-border);border-radius:var(--r-card);box-shadow:var(--shadow-card);padding:12px 16px;font:inherit;text-align:left;cursor:pointer}
+.result small{display:block;color:var(--muted);font-size:13px}
+.result strong{font-family:var(--font-head);font-size:28px;line-height:1.3;white-space:nowrap}
+.result .go{display:flex;align-items:center;gap:4px;color:var(--primary-text);font-size:14px;font-weight:700;white-space:nowrap}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tab{border:var(--tab-border);background:var(--surface);color:var(--text);border-radius:var(--r-tab);padding:0 14px;height:var(--btn-h);font:inherit;font-size:15px;display:flex;align-items:center;gap:6px;cursor:pointer}
+.tab[aria-selected=true]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.count{font-size:12px;font-weight:700;padding:0 7px;border-radius:999px;background:var(--badge-bg);color:var(--badge-fg)}
+.tab[aria-selected=true] .count{background:var(--on-primary);color:var(--primary)}
+.btns{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.btn{white-space:nowrap;height:var(--btn-h);padding:0 20px;border-radius:var(--r-btn);font:inherit;font-weight:700;font-size:15px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;border:var(--btn-border);box-shadow:var(--btn-shadow);transition:background-color .2s ease,transform .15s ease}
+.btn-primary{background:var(--primary);color:var(--on-primary)}
+.btn-primary:hover{background:var(--primary-hover)}
+.btn-spin{height:var(--spin-h);padding:0 32px;font-size:18px;background:var(--spin-bg);color:var(--spin-fg)}
+.btn-ghost{background:var(--surface);color:var(--text);border:var(--ghost-border)}
+.btn-danger{background:var(--surface);color:var(--error);border:var(--danger-border)}
+.btn:disabled{background:var(--disabled-bg);color:var(--disabled-text);cursor:not-allowed;box-shadow:none;border:var(--disabled-border)}
+.btn:focus-visible,.tab:focus-visible,.result:focus-visible,input:focus-visible,.is-focus{outline:2px solid var(--focus);outline-offset:2px}
+.reason{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted);margin:6px 0 0}
+.stack{display:flex;flex-direction:column}
+.field label{display:block;font-weight:700;font-size:14px;margin-bottom:4px}
+.field input{width:100%;height:var(--btn-h);border-radius:var(--r-input);border:var(--input-border);padding:0 12px;font:inherit;font-size:16px;background:var(--surface);color:var(--text)}
+.field input[aria-invalid=true]{border:2px solid var(--error)}
+.field .row{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:6px}
+.err{display:flex;align-items:center;gap:6px;color:var(--error);font-weight:700;background:var(--error-bg);padding:2px 8px;border-radius:6px}
+.checks{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:15px}
+.checks label{display:flex;align-items:center;gap:6px}
+.checks input{width:18px;height:18px;accent-color:var(--primary)}
+.new-tag{font-size:12px;font-weight:700;padding:0 6px;border-radius:999px;background:var(--secondary);color:var(--on-secondary)}
+.banner{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--banner-bg);border:var(--card-border);border-radius:var(--r-card);padding:12px 16px}
+.banner p{margin:0;font-size:15px}
+.banner b{font-size:18px}
+.opinion{margin-top:24px;border:2px dashed var(--muted);border-radius:12px;padding:12px 16px;background:var(--surface)}
+.opinion p{margin:2px 0;color:var(--muted);font-size:14px}
+.opinion strong{color:var(--text)}
+.shared{max-width:1400px;margin:0 auto;padding:0 24px 48px}
+.shared-box{background:#FFFFFF;border-radius:16px;padding:24px}
+.shared-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:24px}
+.list{list-style:none;margin:0;padding:0;font-size:15px;max-height:320px;overflow:auto;border:1px solid #E7D8C9;border-radius:12px}
+.list li{padding:6px 12px;border-bottom:1px solid #F5EDE4}
+.list li.hit{background:#FFEDD5;font-weight:700;border-left:4px solid #C2410C}
+@media (prefers-reduced-motion: reduce){.btn{transition:none}}
+
+.dir-a{--bg:#FFF7ED;--surface:#FFFFFF;--text:#1C1917;--muted:#57534E;--primary:#C2410C;--primary-hover:#9A3412;--primary-text:#C2410C;--on-primary:#FFFFFF;--secondary:#0F766E;--on-secondary:#FFFFFF;--error:#B91C1C;--error-bg:#FEF2F2;--disabled-bg:#E7E5E4;--disabled-text:#78716C;--focus:#1D4ED8;
+--font:"Noto Sans TC","Microsoft JhengHei UI","Microsoft JhengHei",sans-serif;--font-head:var(--font);
+--r-btn:12px;--r-input:10px;--r-card:16px;--r-tab:999px;--btn-h:44px;--spin-h:56px;--spin-bg:#C2410C;--spin-fg:#FFFFFF;
+--shadow-card:0 1px 2px rgba(28,25,23,.06),0 4px 12px rgba(28,25,23,.08);--card-border:0;--result-border:2px solid #C2410C;--btn-border:0;--btn-shadow:0 1px 2px rgba(28,25,23,.12);
+--ghost-border:1px solid #57534E;--danger-border:1px solid #B91C1C;--disabled-border:0;--input-border:1px solid #57534E;--tab-border:1px solid #E7D8C9;
+--badge-bg:#FFEDD5;--badge-fg:#9A3412;--banner-bg:#FFEDD5;}
+.dir-b{--bg:#F3F3F3;--surface:#FFFFFF;--text:#1A1A1A;--muted:#5C5C5C;--primary:#005FB8;--primary-hover:#004A8F;--primary-text:#005FB8;--on-primary:#FFFFFF;--secondary:#0F7B0F;--on-secondary:#FFFFFF;--error:#C42B1C;--error-bg:#FDE7E9;--disabled-bg:#F0F0F0;--disabled-text:#8A8A8A;--focus:#1A1A1A;
+--font:"Segoe UI Variable Text","Segoe UI","Microsoft JhengHei UI","Microsoft JhengHei",sans-serif;--font-head:"Segoe UI Variable Display","Segoe UI","Microsoft JhengHei UI","Microsoft JhengHei",sans-serif;
+--r-btn:4px;--r-input:4px;--r-card:8px;--r-tab:4px;--btn-h:36px;--spin-h:48px;--spin-bg:#005FB8;--spin-fg:#FFFFFF;
+--shadow-card:0 2px 4px rgba(0,0,0,.04);--card-border:1px solid #E5E5E5;--result-border:1px solid #E5E5E5;--btn-border:1px solid rgba(0,0,0,.06);--btn-shadow:none;
+--ghost-border:1px solid #D1D1D1;--danger-border:1px solid #C42B1C;--disabled-border:1px solid #E5E5E5;--input-border:1px solid #8A8A8A;--tab-border:1px solid #E5E5E5;
+--badge-bg:#E5E5E5;--badge-fg:#1A1A1A;--banner-bg:#FFF4CE;}
+.dir-c{--bg:#FFFBEB;--surface:#FFFFFF;--text:#1F1A17;--muted:#57534E;--primary:#6D28D9;--primary-hover:#5B21B6;--primary-text:#6D28D9;--on-primary:#FFFFFF;--secondary:#FACC15;--on-secondary:#1F1A17;--error:#B91C1C;--error-bg:#FEF2F2;--disabled-bg:#E7E5E4;--disabled-text:#78716C;--focus:#2563EB;
+--font:"Noto Sans TC","Microsoft JhengHei UI","Microsoft JhengHei",sans-serif;--font-head:"Huninn","jf-openhuninn-2.0","jf open 粉圓 2.0","Noto Sans TC","Microsoft JhengHei UI",sans-serif;
+--r-btn:12px;--r-input:10px;--r-card:16px;--r-tab:12px;--btn-h:44px;--spin-h:60px;--spin-bg:#FACC15;--spin-fg:#1F1A17;
+--shadow-card:4px 4px 0 #1F1A17;--card-border:2px solid #1F1A17;--result-border:2px solid #1F1A17;--btn-border:2px solid #1F1A17;--btn-shadow:4px 4px 0 #1F1A17;
+--ghost-border:2px solid #1F1A17;--danger-border:2px solid #B91C1C;--disabled-border:2px dashed #78716C;--input-border:2px solid #1F1A17;--tab-border:2px solid #1F1A17;
+--badge-bg:#FACC15;--badge-fg:#1F1A17;--banner-bg:#FEF9C3;}
+</style></head><body>
+<header class="page-head"><h1>Hunger 視覺風格方向：並排比較</h1>
+<p>版本 v0.1（2026-12-16，UI/UX Agent）。完整說明、token 與取捨見 <code>docs/design/style-directions.md</code>。</p>
+<div class="note"><p><strong>閱讀前提醒</strong></p>
+<p>1. 本頁完全離線：沒有外部字型、CDN、腳本或網路請求，只會使用這台電腦已安裝的字型。若未安裝 Noto Sans TC、jf open 粉圓（Huninn）或 Segoe UI Variable，會以微軟正黑體等系統字型代替；實際字型效果以選定後的 OpenPencil 設計稿為準。</p>
+<p>2. 對比值以 WCAG 2.x 公式實算。停用按鈕依 WCAG 屬「非作用中元件」不受 4.5:1 限制，但停用原因文字一律使用一般文字色。</p>
+<p>3. 「焦點示意」按鈕是靜態示意；也可以按 Tab 實際看焦點框。轉盤為靜態示意，不會轉動；示意尺寸 340px，實際設計為 480px。</p></div></header>
+<main class="grid">
+<section class="dir dir-a" aria-labelledby="h-a">
+<span class="rank">推薦第 1</span><h2 id="h-a">方向 A：暖食小館</h2><p class="sub">Warm Soft UI</p>
+<p class="pitch">像一張溫暖的餐館點餐卡：奶油底、食慾橘、柔和圓角與淡陰影，親切但不吵。</p><p class="font-note">字型：Noto Sans TC（SIL OFL 1.1，需打包）；退回 Microsoft JhengHei UI</p>
+<h3>色票</h3><div class="sw">
+<div style="background:#C2410C;color:#FFFFFF"><b>主色 primary</b>#C2410C</div>
+<div style="background:#9A3412;color:#FFFFFF"><b>主色 hover</b>#9A3412</div>
+<div style="background:#0F766E;color:#FFFFFF"><b>輔色 secondary</b>#0F766E</div>
+<div style="background:#FFF7ED;color:#1C1917"><b>背景 bg</b>#FFF7ED</div>
+<div style="background:#FFFFFF;color:#1C1917"><b>卡片 surface</b>#FFFFFF</div>
+<div style="background:#1C1917;color:#FFFFFF"><b>文字 text</b>#1C1917</div>
+<div style="background:#57534E;color:#FFFFFF"><b>輔助字 muted</b>#57534E</div>
+<div style="background:#B91C1C;color:#FFFFFF"><b>錯誤 error</b>#B91C1C</div>
+<div style="background:#E7E5E4;color:#78716C"><b>停用底</b>#E7E5E4</div>
+<div style="background:#1D4ED8;color:#FFFFFF"><b>焦點 focus</b>#1D4ED8</div>
+</div><h3>文字對比範例（WCAG 實算）</h3><div class="cr">
+<div style="color:var(--text);background:var(--bg)">內文 #1C1917 / 背景 #FFF7ED<span>16.47:1</span></div>
+<div style="color:var(--muted);background:var(--bg)">輔助字 #57534E / 背景 #FFF7ED<span>7.19:1</span></div>
+<div style="color:var(--on-primary);background:var(--primary)">白字 / 主色 #C2410C<span>5.18:1</span></div>
+<div style="color:var(--error);background:var(--surface)">錯誤 #B91C1C / 卡片 #FFFFFF<span>6.47:1</span></div>
+<div style="color:var(--disabled-text);background:var(--disabled-bg)">停用字 #78716C / 停用底 #E7E5E4<span>3.82:1（豁免）</span></div>
+</div>
+<h3>時段分頁與「不足 3 個」提示</h3><div class="tabs" role="tablist" aria-label="時段">
+<button class="tab" role="tab" aria-selected="false">早餐<span class="count">4</span></button>
+<button class="tab" role="tab" aria-selected="true">午餐<span class="count">12</span></button>
+<button class="tab" role="tab" aria-selected="false">晚餐<span class="count">6</span></button>
+<button class="tab" role="tab" aria-selected="false">宵夜<span class="count">1</span></button>
+</div><div class="banner" style="margin-top:12px"><p>宵夜至少需要 3 個餐點才能轉盤，<b>還差 2 個</b></p><button class="btn btn-primary"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>新增餐點</button></div>
+<h3>轉盤示意（12 個 8 字名稱，結果停在第 1 項）</h3><div class="panel wheel-wrap">
+<svg viewBox="0 -14 340 354" width="340" height="354" role="img" aria-label="方向 A：暖食小館 轉盤示意">
+<g transform="rotate(-15.000 170.0 170.0)">
+<path d="M170.00 170.00 L170.00 10.00 A160.00 160.00 0 0 1 250.00 31.44 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2"/>
+<path d="M170.00 170.00 L250.00 31.44 A160.00 160.00 0 0 1 308.56 90.00 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L308.56 90.00 A160.00 160.00 0 0 1 330.00 170.00 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L330.00 170.00 A160.00 160.00 0 0 1 308.56 250.00 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L308.56 250.00 A160.00 160.00 0 0 1 250.00 308.56 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L250.00 308.56 A160.00 160.00 0 0 1 170.00 330.00 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L170.00 330.00 A160.00 160.00 0 0 1 90.00 308.56 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L90.00 308.56 A160.00 160.00 0 0 1 31.44 250.00 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L31.44 250.00 A160.00 160.00 0 0 1 10.00 170.00 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L10.00 170.00 A160.00 160.00 0 0 1 31.44 90.00 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L31.44 90.00 A160.00 160.00 0 0 1 90.00 31.44 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L90.00 31.44 A160.00 160.00 0 0 1 170.00 10.00 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<text transform="rotate(-75.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="700" fill="#1C1917">紅燒半筋半肉牛麵</text>
+<text transform="rotate(-45.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1C1917">三杯雞腿便當套餐</text>
+<text transform="rotate(-15.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1C1917">起司鮪魚蛋餅套餐</text>
+<text transform="rotate(15.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1C1917">麻辣鴨血臭豆腐鍋</text>
+<text transform="rotate(45.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1C1917">日式炸豬排咖哩飯</text>
+<text transform="rotate(75.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1C1917">泰式打拋豬肉蓋飯</text>
+<text transform="rotate(105.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1C1917">韓式起司部隊火鍋</text>
+<text transform="rotate(315.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1C1917">大腸包小腸烤香腸</text>
+<text transform="rotate(345.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1C1917">越南牛肉河粉大碗</text>
+<text transform="rotate(375.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1C1917">鮮肉小籠包十顆裝</text>
+<text transform="rotate(405.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1C1917">黑胡椒鐵板麵加蛋</text>
+<text transform="rotate(435.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1C1917">海南雞飯配冬瓜湯</text>
+</g>
+<circle cx="170.0" cy="170.0" r="160.00" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+<circle cx="170.0" cy="170.0" r="26" fill="#C2410C" stroke="#FFFFFF" stroke-width="2"/>
+<text x="170.0" y="170.0" dominant-baseline="central" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">轉</text>
+<path d="M158.0 -12 L182.0 -12 L170.0 18 Z" fill="#C2410C" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>
+<button class="result"><span><small>午餐就吃</small><strong>紅燒半筋半肉牛麵</strong></span><span class="go">在 Google Maps 搜尋<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></span></button></div>
+<h3>按鈕：正常／焦點／停用</h3><div class="btns">
+<button class="btn btn-spin">轉盤！</button>
+<button class="btn btn-primary is-focus">新增（焦點示意）</button>
+<button class="btn btn-ghost">取消</button><button class="btn btn-danger"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>刪除</button>
+</div><div class="btns" style="margin-top:16px">
+<div class="stack"><button class="btn btn-spin" disabled aria-describedby="r1-a">轉盤！</button><p class="reason" id="r1-a"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>還差 2 個餐點才能轉</p></div>
+<div class="stack"><button class="btn btn-primary" disabled aria-describedby="r2-a">新增</button><p class="reason" id="r2-a"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>至少勾選一個時段</p></div>
+</div>
+<h3>表單：錯誤與「新加」標示</h3><div class="panel"><div class="field"><label for="n-a">餐點名稱</label><input id="n-a" value="招牌紅燒半筋半肉麵" aria-invalid="true" aria-describedby="e-a"><div class="row"><span class="err" id="e-a"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>名稱最多 8 個字</span><span>9／8</span></div></div><div class="checks" role="group" aria-label="適用時段"><label><input type="checkbox">早餐</label><label><input type="checkbox" checked>午餐<span class="new-tag">新加</span></label><label><input type="checkbox" checked>晚餐</label><label><input type="checkbox">宵夜</label></div><p class="reason">「新加」＝「餐點已存在」流程中自動加勾的時段（顏色＋文字，不只靠顏色）</p></div>
+<div class="opinion"><p><strong>意見（方向 A：暖食小館）</strong></p><p>喜歡／不喜歡的地方：</p><p>想混搭的元素：</p><p>（本頁不需互動，請直接回覆主 agent）</p></div>
+</section><section class="dir dir-b" aria-labelledby="h-b">
+<span class="rank">推薦第 2</span><h2 id="h-b">方向 B：Fluent 原生</h2><p class="sub">Windows 11 Native</p>
+<p class="pitch">看起來就像 Windows 11 內建 App：Mica 灰底、系統藍、微軟正黑體，安靜、熟悉、不用學。</p><p class="font-note">字型：Segoe UI Variable ＋ Microsoft JhengHei UI（Windows 內建，不打包）</p>
+<h3>色票</h3><div class="sw">
+<div style="background:#005FB8;color:#FFFFFF"><b>主色 primary</b>#005FB8</div>
+<div style="background:#004A8F;color:#FFFFFF"><b>主色 hover</b>#004A8F</div>
+<div style="background:#0F7B0F;color:#FFFFFF"><b>輔色 secondary</b>#0F7B0F</div>
+<div style="background:#F3F3F3;color:#1A1A1A"><b>背景 bg</b>#F3F3F3</div>
+<div style="background:#FFFFFF;color:#1A1A1A"><b>卡片 surface</b>#FFFFFF</div>
+<div style="background:#1A1A1A;color:#FFFFFF"><b>文字 text</b>#1A1A1A</div>
+<div style="background:#5C5C5C;color:#FFFFFF"><b>輔助字 muted</b>#5C5C5C</div>
+<div style="background:#C42B1C;color:#FFFFFF"><b>錯誤 error</b>#C42B1C</div>
+<div style="background:#F0F0F0;color:#8A8A8A"><b>停用底</b>#F0F0F0</div>
+<div style="background:#1A1A1A;color:#FFFFFF"><b>焦點 focus</b>#1A1A1A</div>
+</div><h3>文字對比範例（WCAG 實算）</h3><div class="cr">
+<div style="color:var(--text);background:var(--bg)">內文 #1A1A1A / 背景 #F3F3F3<span>15.68:1</span></div>
+<div style="color:var(--muted);background:var(--bg)">輔助字 #5C5C5C / 背景 #F3F3F3<span>6.03:1</span></div>
+<div style="color:var(--on-primary);background:var(--primary)">白字 / 主色 #005FB8<span>6.31:1</span></div>
+<div style="color:var(--error);background:var(--surface)">錯誤 #C42B1C / 卡片 #FFFFFF<span>5.66:1</span></div>
+<div style="color:var(--disabled-text);background:var(--disabled-bg)">停用字 #8A8A8A / 停用底 #F0F0F0<span>3.03:1（豁免）</span></div>
+</div>
+<h3>時段分頁與「不足 3 個」提示</h3><div class="tabs" role="tablist" aria-label="時段">
+<button class="tab" role="tab" aria-selected="false">早餐<span class="count">4</span></button>
+<button class="tab" role="tab" aria-selected="true">午餐<span class="count">12</span></button>
+<button class="tab" role="tab" aria-selected="false">晚餐<span class="count">6</span></button>
+<button class="tab" role="tab" aria-selected="false">宵夜<span class="count">1</span></button>
+</div><div class="banner" style="margin-top:12px"><p>宵夜至少需要 3 個餐點才能轉盤，<b>還差 2 個</b></p><button class="btn btn-primary"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>新增餐點</button></div>
+<h3>轉盤示意（12 個 8 字名稱，結果停在第 1 項）</h3><div class="panel wheel-wrap">
+<svg viewBox="0 -14 340 354" width="340" height="354" role="img" aria-label="方向 B：Fluent 原生 轉盤示意">
+<g transform="rotate(-15.000 170.0 170.0)">
+<path d="M170.00 170.00 L170.00 6.00 A164.00 164.00 0 0 1 252.00 27.97 Z" fill="#CCE4F7" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L252.00 27.97 A164.00 164.00 0 0 1 312.03 88.00 Z" fill="#DFF6DD" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L312.03 88.00 A164.00 164.00 0 0 1 334.00 170.00 Z" fill="#FFF4CE" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L334.00 170.00 A164.00 164.00 0 0 1 312.03 252.00 Z" fill="#F9E0EC" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L312.03 252.00 A164.00 164.00 0 0 1 252.00 312.03 Z" fill="#E5E0F7" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L252.00 312.03 A164.00 164.00 0 0 1 170.00 334.00 Z" fill="#D6EFF1" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L170.00 334.00 A164.00 164.00 0 0 1 88.00 312.03 Z" fill="#CCE4F7" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L88.00 312.03 A164.00 164.00 0 0 1 27.97 252.00 Z" fill="#DFF6DD" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L27.97 252.00 A164.00 164.00 0 0 1 6.00 170.00 Z" fill="#FFF4CE" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L6.00 170.00 A164.00 164.00 0 0 1 27.97 88.00 Z" fill="#F9E0EC" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L27.97 88.00 A164.00 164.00 0 0 1 88.00 27.97 Z" fill="#E5E0F7" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L88.00 27.97 A164.00 164.00 0 0 1 170.00 6.00 Z" fill="#D6EFF1" stroke="#FFFFFF" stroke-width="1"/>
+<path d="M170.00 170.00 L170.00 7.50 A162.50 162.50 0 0 1 251.25 29.27 Z" fill="none" stroke="#005FB8" stroke-width="3" stroke-linejoin="round"/>
+<text transform="rotate(-75.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="700" fill="#1A1A1A">紅燒半筋半肉牛麵</text>
+<text transform="rotate(-45.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1A1A1A">三杯雞腿便當套餐</text>
+<text transform="rotate(-15.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1A1A1A">起司鮪魚蛋餅套餐</text>
+<text transform="rotate(15.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1A1A1A">麻辣鴨血臭豆腐鍋</text>
+<text transform="rotate(45.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1A1A1A">日式炸豬排咖哩飯</text>
+<text transform="rotate(75.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1A1A1A">泰式打拋豬肉蓋飯</text>
+<text transform="rotate(105.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1A1A1A">韓式起司部隊火鍋</text>
+<text transform="rotate(315.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1A1A1A">大腸包小腸烤香腸</text>
+<text transform="rotate(345.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1A1A1A">越南牛肉河粉大碗</text>
+<text transform="rotate(375.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1A1A1A">鮮肉小籠包十顆裝</text>
+<text transform="rotate(405.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1A1A1A">黑胡椒鐵板麵加蛋</text>
+<text transform="rotate(435.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1A1A1A">海南雞飯配冬瓜湯</text>
+</g>
+<circle cx="170.0" cy="170.0" r="164.00" fill="none" stroke="#E5E5E5" stroke-width="1"/>
+<circle cx="170.0" cy="170.0" r="26" fill="#005FB8" stroke="#E5E5E5" stroke-width="2"/>
+<text x="170.0" y="170.0" dominant-baseline="central" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">轉</text>
+<path d="M158.0 -12 L182.0 -12 L170.0 18 Z" fill="#3B3B3B" stroke="#E5E5E5" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>
+<button class="result"><span><small>午餐就吃</small><strong>紅燒半筋半肉牛麵</strong></span><span class="go">在 Google Maps 搜尋<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></span></button></div>
+<h3>按鈕：正常／焦點／停用</h3><div class="btns">
+<button class="btn btn-spin">轉盤！</button>
+<button class="btn btn-primary is-focus">新增（焦點示意）</button>
+<button class="btn btn-ghost">取消</button><button class="btn btn-danger"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>刪除</button>
+</div><div class="btns" style="margin-top:16px">
+<div class="stack"><button class="btn btn-spin" disabled aria-describedby="r1-b">轉盤！</button><p class="reason" id="r1-b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>還差 2 個餐點才能轉</p></div>
+<div class="stack"><button class="btn btn-primary" disabled aria-describedby="r2-b">新增</button><p class="reason" id="r2-b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>至少勾選一個時段</p></div>
+</div>
+<h3>表單：錯誤與「新加」標示</h3><div class="panel"><div class="field"><label for="n-b">餐點名稱</label><input id="n-b" value="招牌紅燒半筋半肉麵" aria-invalid="true" aria-describedby="e-b"><div class="row"><span class="err" id="e-b"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>名稱最多 8 個字</span><span>9／8</span></div></div><div class="checks" role="group" aria-label="適用時段"><label><input type="checkbox">早餐</label><label><input type="checkbox" checked>午餐<span class="new-tag">新加</span></label><label><input type="checkbox" checked>晚餐</label><label><input type="checkbox">宵夜</label></div><p class="reason">「新加」＝「餐點已存在」流程中自動加勾的時段（顏色＋文字，不只靠顏色）</p></div>
+<div class="opinion"><p><strong>意見（方向 B：Fluent 原生）</strong></p><p>喜歡／不喜歡的地方：</p><p>想混搭的元素：</p><p>（本頁不需互動，請直接回覆主 agent）</p></div>
+</section><section class="dir dir-c" aria-labelledby="h-c">
+<span class="rank">推薦第 3</span><h2 id="h-c">方向 C：積木玩心</h2><p class="sub">Playful Block</p>
+<p class="pitch">像桌遊配件：鮮豔色塊、2px 深色粗框、硬邊位移陰影、圓潤粉圓體，轉盤就是主角。</p><p class="font-note">字型：標題 jf open 粉圓（Huninn，OFL 1.1）＋內文 Noto Sans TC（OFL 1.1），皆需打包</p>
+<h3>色票</h3><div class="sw">
+<div style="background:#6D28D9;color:#FFFFFF"><b>主色 primary</b>#6D28D9</div>
+<div style="background:#5B21B6;color:#FFFFFF"><b>主色 hover</b>#5B21B6</div>
+<div style="background:#FACC15;color:#1F1A17"><b>輔色 secondary</b>#FACC15</div>
+<div style="background:#FFFBEB;color:#1F1A17"><b>背景 bg</b>#FFFBEB</div>
+<div style="background:#FFFFFF;color:#1F1A17"><b>卡片 surface</b>#FFFFFF</div>
+<div style="background:#1F1A17;color:#FFFFFF"><b>文字 text</b>#1F1A17</div>
+<div style="background:#57534E;color:#FFFFFF"><b>輔助字 muted</b>#57534E</div>
+<div style="background:#B91C1C;color:#FFFFFF"><b>錯誤 error</b>#B91C1C</div>
+<div style="background:#E7E5E4;color:#78716C"><b>停用底</b>#E7E5E4</div>
+<div style="background:#2563EB;color:#FFFFFF"><b>焦點 focus</b>#2563EB</div>
+</div><h3>文字對比範例（WCAG 實算）</h3><div class="cr">
+<div style="color:var(--text);background:var(--bg)">內文 #1F1A17 / 背景 #FFFBEB<span>16.62:1</span></div>
+<div style="color:var(--muted);background:var(--bg)">輔助字 #57534E / 背景 #FFFBEB<span>7.36:1</span></div>
+<div style="color:var(--on-primary);background:var(--primary)">白字 / 主色 #6D28D9<span>7.10:1</span></div>
+<div style="color:var(--error);background:var(--surface)">錯誤 #B91C1C / 卡片 #FFFFFF<span>6.47:1</span></div>
+<div style="color:var(--disabled-text);background:var(--disabled-bg)">停用字 #78716C / 停用底 #E7E5E4<span>3.82:1（豁免）</span></div>
+</div>
+<h3>時段分頁與「不足 3 個」提示</h3><div class="tabs" role="tablist" aria-label="時段">
+<button class="tab" role="tab" aria-selected="false">早餐<span class="count">4</span></button>
+<button class="tab" role="tab" aria-selected="true">午餐<span class="count">12</span></button>
+<button class="tab" role="tab" aria-selected="false">晚餐<span class="count">6</span></button>
+<button class="tab" role="tab" aria-selected="false">宵夜<span class="count">1</span></button>
+</div><div class="banner" style="margin-top:12px"><p>宵夜至少需要 3 個餐點才能轉盤，<b>還差 2 個</b></p><button class="btn btn-primary"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>新增餐點</button></div>
+<h3>轉盤示意（12 個 8 字名稱，結果停在第 1 項）</h3><div class="panel wheel-wrap">
+<svg viewBox="0 -14 340 354" width="340" height="354" role="img" aria-label="方向 C：積木玩心 轉盤示意">
+<g transform="rotate(-15.000 170.0 170.0)">
+<path d="M170.00 170.00 L170.00 6.00 A164.00 164.00 0 0 1 252.00 27.97 Z" fill="#FACC15" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L252.00 27.97 A164.00 164.00 0 0 1 312.03 88.00 Z" fill="#F472B6" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L312.03 88.00 A164.00 164.00 0 0 1 334.00 170.00 Z" fill="#60A5FA" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L334.00 170.00 A164.00 164.00 0 0 1 312.03 252.00 Z" fill="#4ADE80" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L312.03 252.00 A164.00 164.00 0 0 1 252.00 312.03 Z" fill="#FB923C" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L252.00 312.03 A164.00 164.00 0 0 1 170.00 334.00 Z" fill="#A78BFA" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L170.00 334.00 A164.00 164.00 0 0 1 88.00 312.03 Z" fill="#FACC15" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L88.00 312.03 A164.00 164.00 0 0 1 27.97 252.00 Z" fill="#F472B6" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L27.97 252.00 A164.00 164.00 0 0 1 6.00 170.00 Z" fill="#60A5FA" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L6.00 170.00 A164.00 164.00 0 0 1 27.97 88.00 Z" fill="#4ADE80" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L27.97 88.00 A164.00 164.00 0 0 1 88.00 27.97 Z" fill="#FB923C" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L88.00 27.97 A164.00 164.00 0 0 1 170.00 6.00 Z" fill="#A78BFA" stroke="#1F1A17" stroke-width="2"/>
+<path d="M170.00 170.00 L170.00 8.50 A161.50 161.50 0 0 1 250.75 30.14 Z" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linejoin="round"/>
+<text transform="rotate(-75.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="700" fill="#1F1A17">紅燒半筋半肉牛麵</text>
+<text transform="rotate(-45.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1F1A17">三杯雞腿便當套餐</text>
+<text transform="rotate(-15.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1F1A17">起司鮪魚蛋餅套餐</text>
+<text transform="rotate(15.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1F1A17">麻辣鴨血臭豆腐鍋</text>
+<text transform="rotate(45.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1F1A17">日式炸豬排咖哩飯</text>
+<text transform="rotate(75.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1F1A17">泰式打拋豬肉蓋飯</text>
+<text transform="rotate(105.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="14" font-weight="500" fill="#1F1A17">韓式起司部隊火鍋</text>
+<text transform="rotate(315.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1F1A17">大腸包小腸烤香腸</text>
+<text transform="rotate(345.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1F1A17">越南牛肉河粉大碗</text>
+<text transform="rotate(375.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1F1A17">鮮肉小籠包十顆裝</text>
+<text transform="rotate(405.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1F1A17">黑胡椒鐵板麵加蛋</text>
+<text transform="rotate(435.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="14" font-weight="500" fill="#1F1A17">海南雞飯配冬瓜湯</text>
+</g>
+<circle cx="170.0" cy="170.0" r="164.00" fill="none" stroke="#1F1A17" stroke-width="4"/>
+<circle cx="170.0" cy="170.0" r="26" fill="#FACC15" stroke="#1F1A17" stroke-width="2"/>
+<text x="170.0" y="170.0" dominant-baseline="central" text-anchor="middle" font-size="16" font-weight="700" fill="#1F1A17">轉</text>
+<path d="M158.0 -12 L182.0 -12 L170.0 18 Z" fill="#1F1A17" stroke="#1F1A17" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>
+<button class="result"><span><small>午餐就吃</small><strong>紅燒半筋半肉牛麵</strong></span><span class="go">在 Google Maps 搜尋<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></span></button></div>
+<h3>按鈕：正常／焦點／停用</h3><div class="btns">
+<button class="btn btn-spin">轉盤！</button>
+<button class="btn btn-primary is-focus">新增（焦點示意）</button>
+<button class="btn btn-ghost">取消</button><button class="btn btn-danger"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>刪除</button>
+</div><div class="btns" style="margin-top:16px">
+<div class="stack"><button class="btn btn-spin" disabled aria-describedby="r1-c">轉盤！</button><p class="reason" id="r1-c"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>還差 2 個餐點才能轉</p></div>
+<div class="stack"><button class="btn btn-primary" disabled aria-describedby="r2-c">新增</button><p class="reason" id="r2-c"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>至少勾選一個時段</p></div>
+</div>
+<h3>表單：錯誤與「新加」標示</h3><div class="panel"><div class="field"><label for="n-c">餐點名稱</label><input id="n-c" value="招牌紅燒半筋半肉麵" aria-invalid="true" aria-describedby="e-c"><div class="row"><span class="err" id="e-c"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>名稱最多 8 個字</span><span>9／8</span></div></div><div class="checks" role="group" aria-label="適用時段"><label><input type="checkbox">早餐</label><label><input type="checkbox" checked>午餐<span class="new-tag">新加</span></label><label><input type="checkbox" checked>晚餐</label><label><input type="checkbox">宵夜</label></div><p class="reason">「新加」＝「餐點已存在」流程中自動加勾的時段（顏色＋文字，不只靠顏色）</p></div>
+<div class="opinion"><p><strong>意見（方向 C：積木玩心）</strong></p><p>喜歡／不喜歡的地方：</p><p>想混搭的元素：</p><p>（本頁不需互動，請直接回覆主 agent）</p></div>
+</section>
+</main>
+<section class="shared" aria-labelledby="h-shared"><div class="shared-box" style="font-family:'Noto Sans TC','Microsoft JhengHei UI','Microsoft JhengHei',sans-serif"><h2 id="h-shared" style="margin-top:0">三個方向共用：餐點很多時的轉盤策略（以方向 A 配色示意）</h2>
+<p>N ≤ 12：扇區名稱 16px；13–24：13px（下左；本頁為 340px 縮圖，按比例以 12px 示意，實際轉盤直徑 480px）；N ≥ 25：扇區不放字（下中）。不論 N 多少，結果一律以結果卡 32px 完整顯示，並在時段餐點清單中高亮、自動捲到可見處（下右）。配色 6 色循環，若最後一格與第一格同色改用備用色。</p>
+<div class="shared-grid"><div class="wheel-wrap"><svg viewBox="0 -14 340 354" width="340" height="354" role="img" aria-label="20 個餐點：名稱縮小仍完整">
+<g transform="rotate(-9.000 170.0 170.0)">
+<path d="M170.00 170.00 L170.00 10.00 A160.00 160.00 0 0 1 219.44 17.83 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2"/>
+<path d="M170.00 170.00 L219.44 17.83 A160.00 160.00 0 0 1 264.05 40.56 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L264.05 40.56 A160.00 160.00 0 0 1 299.44 75.95 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L299.44 75.95 A160.00 160.00 0 0 1 322.17 120.56 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L322.17 120.56 A160.00 160.00 0 0 1 330.00 170.00 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L330.00 170.00 A160.00 160.00 0 0 1 322.17 219.44 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L322.17 219.44 A160.00 160.00 0 0 1 299.44 264.05 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L299.44 264.05 A160.00 160.00 0 0 1 264.05 299.44 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L264.05 299.44 A160.00 160.00 0 0 1 219.44 322.17 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L219.44 322.17 A160.00 160.00 0 0 1 170.00 330.00 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L170.00 330.00 A160.00 160.00 0 0 1 120.56 322.17 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L120.56 322.17 A160.00 160.00 0 0 1 75.95 299.44 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L75.95 299.44 A160.00 160.00 0 0 1 40.56 264.05 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L40.56 264.05 A160.00 160.00 0 0 1 17.83 219.44 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L17.83 219.44 A160.00 160.00 0 0 1 10.00 170.00 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L10.00 170.00 A160.00 160.00 0 0 1 17.83 120.56 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L17.83 120.56 A160.00 160.00 0 0 1 40.56 75.95 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L40.56 75.95 A160.00 160.00 0 0 1 75.95 40.56 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L75.95 40.56 A160.00 160.00 0 0 1 120.56 17.83 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L120.56 17.83 A160.00 160.00 0 0 1 170.00 10.00 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<text transform="rotate(-81.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="700" fill="#1C1917">紅燒半筋半肉牛麵</text>
+<text transform="rotate(-63.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">三杯雞腿便當套餐</text>
+<text transform="rotate(-45.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">起司鮪魚蛋餅套餐</text>
+<text transform="rotate(-27.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">麻辣鴨血臭豆腐鍋</text>
+<text transform="rotate(-9.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">日式炸豬排咖哩飯</text>
+<text transform="rotate(9.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">泰式打拋豬肉蓋飯</text>
+<text transform="rotate(27.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">韓式起司部隊火鍋</text>
+<text transform="rotate(45.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">大腸包小腸烤香腸</text>
+<text transform="rotate(63.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">越南牛肉河粉大碗</text>
+<text transform="rotate(81.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">鮮肉小籠包十顆裝</text>
+<text transform="rotate(99.000 170.0 170.0)" x="208.00" y="170.00" dominant-baseline="central" text-anchor="start" font-size="12" font-weight="500" fill="#1C1917">黑胡椒鐵板麵加蛋</text>
+<text transform="rotate(297.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="12" font-weight="500" fill="#1C1917">海南雞飯配冬瓜湯</text>
+<text transform="rotate(315.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="12" font-weight="500" fill="#1C1917">蔥抓餅加蛋加起司</text>
+<text transform="rotate(333.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="12" font-weight="500" fill="#1C1917">鹹酥雞綜合大份量</text>
+<text transform="rotate(351.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="12" font-weight="500" fill="#1C1917">蚵仔麵線加大腸頭</text>
+<text transform="rotate(369.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="12" font-weight="500" fill="#1C1917">雞排珍奶雙人套餐</text>
+<text transform="rotate(387.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="12" font-weight="500" fill="#1C1917">原味蛋餅加熱豆漿</text>
+<text transform="rotate(405.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="12" font-weight="500" fill="#1C1917">燒肉丼飯加溫泉蛋</text>
+<text transform="rotate(423.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="12" font-weight="500" fill="#1C1917">鍋燒意麵加炸蝦捲</text>
+<text transform="rotate(441.000 170.0 170.0)" x="132.00" y="170.00" dominant-baseline="central" text-anchor="end" font-size="12" font-weight="500" fill="#1C1917">清蒸蝦仁肉圓兩顆</text>
+</g>
+<circle cx="170.0" cy="170.0" r="160.00" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+<circle cx="170.0" cy="170.0" r="26" fill="#C2410C" stroke="#FFFFFF" stroke-width="2"/>
+<text x="170.0" y="170.0" dominant-baseline="central" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">轉</text>
+<path d="M158.0 -12 L182.0 -12 L170.0 18 Z" fill="#C2410C" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
+</svg><p class="reason">20 個餐點，名稱仍完整</p></div>
+<div class="wheel-wrap"><svg viewBox="0 -14 340 354" width="340" height="354" role="img" aria-label="32 個餐點：扇區不放字">
+<g transform="rotate(-5.625 170.0 170.0)">
+<path d="M170.00 170.00 L170.00 10.00 A160.00 160.00 0 0 1 201.21 13.07 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2"/>
+<path d="M170.00 170.00 L201.21 13.07 A160.00 160.00 0 0 1 231.23 22.18 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L231.23 22.18 A160.00 160.00 0 0 1 258.89 36.96 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L258.89 36.96 A160.00 160.00 0 0 1 283.14 56.86 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L283.14 56.86 A160.00 160.00 0 0 1 303.04 81.11 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L303.04 81.11 A160.00 160.00 0 0 1 317.82 108.77 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L317.82 108.77 A160.00 160.00 0 0 1 326.93 138.79 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L326.93 138.79 A160.00 160.00 0 0 1 330.00 170.00 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L330.00 170.00 A160.00 160.00 0 0 1 326.93 201.21 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L326.93 201.21 A160.00 160.00 0 0 1 317.82 231.23 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L317.82 231.23 A160.00 160.00 0 0 1 303.04 258.89 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L303.04 258.89 A160.00 160.00 0 0 1 283.14 283.14 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L283.14 283.14 A160.00 160.00 0 0 1 258.89 303.04 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L258.89 303.04 A160.00 160.00 0 0 1 231.23 317.82 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L231.23 317.82 A160.00 160.00 0 0 1 201.21 326.93 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L201.21 326.93 A160.00 160.00 0 0 1 170.00 330.00 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L170.00 330.00 A160.00 160.00 0 0 1 138.79 326.93 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L138.79 326.93 A160.00 160.00 0 0 1 108.77 317.82 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L108.77 317.82 A160.00 160.00 0 0 1 81.11 303.04 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L81.11 303.04 A160.00 160.00 0 0 1 56.86 283.14 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L56.86 283.14 A160.00 160.00 0 0 1 36.96 258.89 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L36.96 258.89 A160.00 160.00 0 0 1 22.18 231.23 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L22.18 231.23 A160.00 160.00 0 0 1 13.07 201.21 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L13.07 201.21 A160.00 160.00 0 0 1 10.00 170.00 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L10.00 170.00 A160.00 160.00 0 0 1 13.07 138.79 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L13.07 138.79 A160.00 160.00 0 0 1 22.18 108.77 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L22.18 108.77 A160.00 160.00 0 0 1 36.96 81.11 Z" fill="#BBF7D0" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L36.96 81.11 A160.00 160.00 0 0 1 56.86 56.86 Z" fill="#BAE6FD" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L56.86 56.86 A160.00 160.00 0 0 1 81.11 36.96 Z" fill="#DDD6FE" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L81.11 36.96 A160.00 160.00 0 0 1 108.77 22.18 Z" fill="#FBCFE8" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L108.77 22.18 A160.00 160.00 0 0 1 138.79 13.07 Z" fill="#FED7AA" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+<path d="M170.00 170.00 L138.79 13.07 A160.00 160.00 0 0 1 170.00 10.00 Z" fill="#FDE68A" stroke="#FFF7ED" stroke-width="2" opacity="0.55"/>
+</g>
+<circle cx="170.0" cy="170.0" r="160.00" fill="none" stroke="#FFFFFF" stroke-width="8"/>
+<circle cx="170.0" cy="170.0" r="26" fill="#C2410C" stroke="#FFFFFF" stroke-width="2"/>
+<text x="170.0" y="170.0" dominant-baseline="central" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">轉</text>
+<path d="M158.0 -12 L182.0 -12 L170.0 18 Z" fill="#C2410C" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/>
+</svg><p class="reason">32 個餐點，扇區不放字，靠結果卡與清單</p></div>
+<div><p style="margin:0 0 8px;font-weight:700">午餐餐點清單（32）</p><ul class="list"><li class=hit>餐點 01（本次結果）</li><li>餐點 02</li><li>餐點 03</li><li>餐點 04</li><li>餐點 05</li><li>餐點 06</li><li>餐點 07</li><li>餐點 08</li><li>餐點 09</li><li>餐點 10</li><li>餐點 11</li><li>餐點 12</li><li>餐點 13</li><li>餐點 14</li><li>餐點 15</li><li>餐點 16</li><li>餐點 17</li><li>餐點 18</li><li>餐點 19</li><li>餐點 20</li><li>餐點 21</li><li>餐點 22</li><li>餐點 23</li><li>餐點 24</li><li>餐點 25</li><li>餐點 26</li><li>餐點 27</li><li>餐點 28</li><li>餐點 29</li><li>餐點 30</li><li>餐點 31</li><li>餐點 32</li></ul></div></div></div></section>
+</body></html>
