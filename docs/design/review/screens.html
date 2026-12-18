@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hunger 設計稿審核頁 v2（31 張）</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#FFF7ED;color:#1C1917;font-family:"Noto Sans TC","Microsoft JhengHei UI","Microsoft JhengHei",sans-serif;line-height:1.6}
+header,main{max-width:1360px;margin:0 auto;padding:24px}
+h1{margin:0 0 8px;font-size:28px}
+h2{font-size:22px;margin:40px 0 16px;padding-bottom:8px;border-bottom:2px solid #1C1917}
+.note{background:#fff;border:2px solid #1C1917;border-radius:16px;box-shadow:4px 4px 0 #1C1917;padding:12px 20px}
+.note p{margin:4px 0}
+nav ul{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:16px 0 0}
+nav a{display:inline-block;padding:6px 12px;border:2px solid #1C1917;border-radius:12px;background:#fff;color:#1C1917;text-decoration:none;font-weight:700}
+nav a:focus-visible,.card a:focus-visible{outline:2px solid #1D4ED8;outline-offset:3px}
+.grid{display:grid;gap:24px}
+.card{background:#fff;border:2px solid #1C1917;border-radius:16px;box-shadow:4px 4px 0 #1C1917;padding:20px;margin-bottom:24px}
+.card h3{margin:0 0 4px;font-size:20px;display:flex;align-items:center;gap:10px}
+.num{display:inline-block;min-width:36px;text-align:center;background:#C2410C;color:#fff;border-radius:999px;padding:0 8px;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:12px;font-size:14px;color:#57534E;margin:0 0 12px}
+.us{font-weight:700;color:#0F766E}
+.card img{display:block;max-width:100%;height:auto;border:1px solid #E7D8C9;border-radius:8px}
+.state{margin:12px 0}
+.opinion{border:2px dashed #57534E;border-radius:12px;padding:8px 16px;color:#57534E;font-size:14px}
+.opinion p{margin:2px 0}
+.opinion b{color:#1C1917}
+</style></head><body>
+<header><h1>Hunger 設計稿審核頁</h1>
+<div class="note">
+<p><b>v2（2026-12-17）</b>：依 Amber 審核意見，轉盤按鈕移進結果區右側（全部畫面），轉盤動畫以 OpenPencil 原型動畫（畫面 03a）＋分鏡 03a–03d 呈現；各張的「v2 修改」寫在狀態說明裡。</p>
+<p>共 31 張，依 User Story 分組。圖片為 OpenPencil「Hunger Design」逐張匯出的 PNG（<code>docs/design/exports/</code>），點圖可看原尺寸。</p>
+<p>設計 token、互動規則與決策紀錄見 <code>docs/design/README.md</code>；本頁完全離線，不需要網路。</p>
+<p>「意見」區只是提示，請直接回覆主 agent。</p>
+</div>
+<nav aria-label="分組"><ul><li><a href="#g0">US-01／US-05 時段與轉盤（9）</a></li><li><a href="#g1">US-06 首次引導與不足 3 個（6）</a></li><li><a href="#g2">US-02／US-03 新增與編輯（10）</a></li><li><a href="#g3">US-04 刪除（2）</a></li><li><a href="#g4">US-07 資料讀取失敗（2）</a></li><li><a href="#g5">US-09／US-11 開啟地圖失敗（1）</a></li><li><a href="#g6">G7 最小視窗尺寸（1）</a></li></ul></nav></header>
+<main><section aria-labelledby="g0"><h2 id="g0">US-01／US-05 時段與轉盤</h2><article class="card" id="s01">
+<h3><span class="num">01</span>主畫面・午餐可轉</h3>
+<p class="meta"><span class="us">US-01、US-05</span><code>exports/01-main-idle.png</code><span>1280×800</span></p>
+<a href="../exports/01-main-idle.png"><img src="../exports/01-main-idle.png" width="1280" height="800" loading="lazy" alt="01 主畫面・午餐可轉"></a>
+<p class="state"><b>狀態說明：</b>開啟時自動預選時段；未轉過，結果區為虛線佔位、不可點；轉盤按鈕示範焦點框。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（01）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s02">
+<h3><span class="num">02</span>切換到晚餐</h3>
+<p class="meta"><span class="us">US-01</span><code>exports/02-period-switch-dinner.png</code><span>1280×800</span></p>
+<a href="../exports/02-period-switch-dinner.png"><img src="../exports/02-period-switch-dinner.png" width="1280" height="800" loading="lazy" alt="02 切換到晚餐"></a>
+<p class="state"><b>狀態說明：</b>共用餐點（如滷肉飯）在午餐與晚餐都出現；清單每列顯示所屬時段標籤。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（02）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s03a">
+<h3><span class="num">03a</span>轉動・起轉 0.0s（原型動畫）</h3>
+<p class="meta"><span class="us">US-05、US-01 AC6、US-03 AC7、US-04 AC5</span><code>exports/03a-spin-start.png</code><span>1280×800</span></p>
+<a href="../exports/03a-spin-start.png"><img src="../exports/03a-spin-start.png" width="1280" height="800" loading="lazy" alt="03a 轉動・起轉 0.0s（原型動畫）"></a>
+<p class="state"><b>狀態說明：</b>按下轉盤瞬間：轉盤按鈕「轉動中…」停用並在結果區右側；時段分頁、新增、編輯、刪除、操作引導全部停用。此 Frame 帶 OpenPencil 原型動畫（3 秒時間軸、圓盤 rotation 關鍵影格），見 4.2。v2 修改：原 03 改為 03a，按鈕移進結果區右側並加上動畫。已知限制：OpenPencil 預覽中圓盤以固定速度循環旋轉，與設定不符、根因未查（Amber 2026-12-18 決定不追）；實作與 QA 以 README 4.2 規格及 03a–03d 分鏡為準</p>
+<div class="opinion"><p><b>意見（03a）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s03b">
+<h3><span class="num">03b</span>轉動・高速 0.6s</h3>
+<p class="meta"><span class="us">US-05</span><code>exports/03b-spin-fast.png</code><span>1280×800</span></p>
+<a href="../exports/03b-spin-fast.png"><img src="../exports/03b-spin-fast.png" width="1280" height="800" loading="lazy" alt="03b 轉動・高速 0.6s"></a>
+<p class="state"><b>狀態說明：</b>已轉過約 1.5 圈，圓盤加 3px 動態模糊示意高速；其餘同 03a。v2 新增分鏡</p>
+<div class="opinion"><p><b>意見（03b）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s03c">
+<h3><span class="num">03c</span>轉動・減速 2.2s</h3>
+<p class="meta"><span class="us">US-05</span><code>exports/03c-spin-slow.png</code><span>1280×800</span></p>
+<a href="../exports/03c-spin-slow.png"><img src="../exports/03c-spin-slow.png" width="1280" height="800" loading="lazy" alt="03c 轉動・減速 2.2s"></a>
+<p class="state"><b>狀態說明：</b>距停止約 52°，名稱已可辨識、逐漸接近結果。v2 新增分鏡</p>
+<div class="opinion"><p><b>意見（03c）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s03d">
+<h3><span class="num">03d</span>停在結果 3.0s</h3>
+<p class="meta"><span class="us">US-05、G6</span><code>exports/03d-spin-stop.png</code><span>1280×800</span></p>
+<a href="../exports/03d-spin-stop.png"><img src="../exports/03d-spin-stop.png" width="1280" height="800" loading="lazy" alt="03d 停在結果 3.0s"></a>
+<p class="state"><b>狀態說明：</b>結果扇區停在指針正下方並加粗框、其他扇區淡化；結果卡淡入中（200ms，圖為 50%），控制項恢復可用；之後即為 04。v2 新增分鏡</p>
+<div class="opinion"><p><b>意見（03d）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s04">
+<h3><span class="num">04</span>結果</h3>
+<p class="meta"><span class="us">US-05、US-09、G5</span><code>exports/04-result.png</code><span>1280×800</span></p>
+<a href="../exports/04-result.png"><img src="../exports/04-result.png" width="1280" height="800" loading="lazy" alt="04 結果"></a>
+<p class="state"><b>狀態說明：</b>結果扇區停在指針下並加粗框，其他扇區淡化；結果卡 32px 完整名稱＋「在 Google Maps 搜尋」；清單該列高亮「本次結果」。v2 修改：「再轉一次」移進結果卡右側；左半邊為 Google Maps 點擊區，以分隔線區隔</p>
+<div class="opinion"><p><b>意見（04）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s05">
+<h3><span class="num">05</span>餐點很多（30 個）</h3>
+<p class="meta"><span class="us">US-05、PRD 第 10 節</span><code>exports/05-many-meals-30.png</code><span>1280×800</span></p>
+<a href="../exports/05-many-meals-30.png"><img src="../exports/05-many-meals-30.png" width="1280" height="800" loading="lazy" alt="05 餐點很多（30 個）"></a>
+<p class="state"><b>狀態說明：</b>25 個以上扇區不放字；結果靠結果卡與清單高亮（清單自動捲到該列）。v2 修改：「再轉一次」移進結果卡右側；左半邊為 Google Maps 點擊區，以分隔線區隔</p>
+<div class="opinion"><p><b>意見（05）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s06">
+<h3><span class="num">06</span>13–24 個（20 個）</h3>
+<p class="meta"><span class="us">US-05</span><code>exports/06-meals-20.png</code><span>1280×800</span></p>
+<a href="../exports/06-meals-20.png"><img src="../exports/06-meals-20.png" width="1280" height="800" loading="lazy" alt="06 13–24 個（20 個）"></a>
+<p class="state"><b>狀態說明：</b>扇區名稱改 13px、自半徑 66px 起排，8 字完整。v2 修改：「再轉一次」移進結果卡右側；左半邊為 Google Maps 點擊區，以分隔線區隔</p>
+<div class="opinion"><p><b>意見（06）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article></section><section aria-labelledby="g1"><h2 id="g1">US-06 首次引導與不足 3 個</h2><article class="card" id="s07">
+<h3><span class="num">07</span>首次引導 1／3 時段</h3>
+<p class="meta"><span class="us">US-06 AC6、US-08 AC3</span><code>exports/07-onboarding-1-periods.png</code><span>1280×800</span></p>
+<a href="../exports/07-onboarding-1-periods.png"><img src="../exports/07-onboarding-1-periods.png" width="1280" height="800" loading="lazy" alt="07 首次引導 1／3 時段"></a>
+<p class="state"><b>狀態說明：</b>聚光燈＋說明卡：時段自動預選與切換。v2 修改：停用的轉盤按鈕與原因移進不足提示卡右側</p>
+<div class="opinion"><p><b>意見（07）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s08">
+<h3><span class="num">08</span>首次引導 2／3 新增</h3>
+<p class="meta"><span class="us">US-06 AC6</span><code>exports/08-onboarding-2-add.png</code><span>1280×800</span></p>
+<a href="../exports/08-onboarding-2-add.png"><img src="../exports/08-onboarding-2-add.png" width="1280" height="800" loading="lazy" alt="08 首次引導 2／3 新增"></a>
+<p class="state"><b>狀態說明：</b>聚光「新增餐點」：至少 3 個、8 字、可多選時段。v2 修改：停用的轉盤按鈕與原因移進不足提示卡右側</p>
+<div class="opinion"><p><b>意見（08）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s09">
+<h3><span class="num">09</span>首次引導 3／3 轉盤</h3>
+<p class="meta"><span class="us">US-06 AC6、US-09</span><code>exports/09-onboarding-3-spin.png</code><span>1280×800</span></p>
+<a href="../exports/09-onboarding-3-spin.png"><img src="../exports/09-onboarding-3-spin.png" width="1280" height="800" loading="lazy" alt="09 首次引導 3／3 轉盤"></a>
+<p class="state"><b>狀態說明：</b>聚光「轉盤！」：補滿 3 個後轉、點結果開地圖；「開始新增餐點」結束引導。v2 修改：聚光燈改指向結果區右側的轉盤按鈕，說明文字同步改為「按結果區右邊的轉盤！」「點結果的左半邊開地圖」</p>
+<div class="opinion"><p><b>意見（09）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s10">
+<h3><span class="num">10</span>引導後・空餐點庫</h3>
+<p class="meta"><span class="us">US-06 AC6</span><code>exports/10-empty-after-onboarding.png</code><span>1280×800</span></p>
+<a href="../exports/10-empty-after-onboarding.png"><img src="../exports/10-empty-after-onboarding.png" width="1280" height="800" loading="lazy" alt="10 引導後・空餐點庫"></a>
+<p class="state"><b>狀態說明：</b>四個時段計數 0（紅色警示徽章）；轉盤停用；「還差 3 個」＋新增入口；清單空狀態。v2 修改：停用的轉盤按鈕與原因移進不足提示卡右側</p>
+<div class="opinion"><p><b>意見（10）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s11">
+<h3><span class="num">11</span>不足 3 個・彈跳視窗</h3>
+<p class="meta"><span class="us">US-06 AC1–3、US-03 AC3</span><code>exports/11-not-enough-popup.png</code><span>1280×800</span></p>
+<a href="../exports/11-not-enough-popup.png"><img src="../exports/11-not-enough-popup.png" width="1280" height="800" loading="lazy" alt="11 不足 3 個・彈跳視窗"></a>
+<p class="state"><b>狀態說明：</b>「宵夜還不能轉盤」：至少 3 個、目前 1 個、還差 2 個；「新增宵夜餐點」（預設焦點、預勾宵夜）／「稍後再說」。v2 修改：停用的轉盤按鈕與原因移進不足提示卡右側</p>
+<div class="opinion"><p><b>意見（11）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s12">
+<h3><span class="num">12</span>不足 3 個・頁內提示</h3>
+<p class="meta"><span class="us">US-06 AC1、AC2、AC7</span><code>exports/12-not-enough-inline.png</code><span>1280×800</span></p>
+<a href="../exports/12-not-enough-inline.png"><img src="../exports/12-not-enough-inline.png" width="1280" height="800" loading="lazy" alt="12 不足 3 個・頁內提示"></a>
+<p class="state"><b>狀態說明：</b>關閉彈窗後常駐：轉盤停用＋原因「還差 2 個才能轉」；提示卡＋新增入口；清單以虛線列標「還需要第 2、3 個餐點」。v2 修改：停用的轉盤按鈕與原因移進不足提示卡右側</p>
+<div class="opinion"><p><b>意見（12）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article></section><section aria-labelledby="g2"><h2 id="g2">US-02／US-03 新增與編輯</h2><article class="card" id="s13">
+<h3><span class="num">13</span>新增・預設</h3>
+<p class="meta"><span class="us">US-02 AC1、AC3、Q17</span><code>exports/13-add-default.png</code><span>1280×800</span></p>
+<a href="../exports/13-add-default.png"><img src="../exports/13-add-default.png" width="1280" height="800" loading="lazy" alt="13 新增・預設"></a>
+<p class="state"><b>狀態說明：</b>預勾目前時段（午餐）；名稱空白 → 新增停用，原因「名稱不可空白」；名稱欄焦點；字數說明含 G1。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（13）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s14">
+<h3><span class="num">14</span>新增・可送出</h3>
+<p class="meta"><span class="us">US-02 AC2、AC4</span><code>exports/14-add-valid.png</code><span>1280×800</span></p>
+<a href="../exports/14-add-valid.png"><img src="../exports/14-add-valid.png" width="1280" height="800" loading="lazy" alt="14 新增・可送出"></a>
+<p class="state"><b>狀態說明：</b>「牛肉麵」、勾午餐＋晚餐，新增可按；字數「3／8」。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（14）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s15">
+<h3><span class="num">15</span>新增・超過 8 字</h3>
+<p class="meta"><span class="us">US-02 AC7、G1</span><code>exports/15-add-too-long.png</code><span>1280×800</span></p>
+<a href="../exports/15-add-too-long.png"><img src="../exports/15-add-too-long.png" width="1280" height="800" loading="lazy" alt="15 新增・超過 8 字"></a>
+<p class="state"><b>狀態說明：</b>「9／8」紅字；欄位錯誤「名稱最多 8 個字（目前 9 個字）」；新增停用。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（15）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s16">
+<h3><span class="num">16</span>新增・未勾時段</h3>
+<p class="meta"><span class="us">US-02 AC6、US-03 AC5</span><code>exports/16-add-no-period.png</code><span>1280×800</span></p>
+<a href="../exports/16-add-no-period.png"><img src="../exports/16-add-no-period.png" width="1280" height="800" loading="lazy" alt="16 新增・未勾時段"></a>
+<p class="state"><b>狀態說明：</b>時段選項紅框＋錯誤「至少勾選一個時段」；新增停用；焦點在午餐選項。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（16）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s17">
+<h3><span class="num">17</span>新增・餐點已存在（改為修改既有）</h3>
+<p class="meta"><span class="us">US-02 AC5、Q7、G4</span><code>exports/17-add-existing.png</code><span>1280×800</span></p>
+<a href="../exports/17-add-existing.png"><img src="../exports/17-add-existing.png" width="1280" height="800" loading="lazy" alt="17 新增・餐點已存在（改為修改既有）"></a>
+<p class="state"><b>狀態說明：</b>標題改「修改既有餐點」；綠色提示說明不會新增第二筆；既有的晚餐＋自動加勾的午餐（「新加」標籤）；主按鈕「儲存時段」；改名可回到新增。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（17）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s18">
+<h3><span class="num">18</span>新增・已在目前時段</h3>
+<p class="meta"><span class="us">G3、N1</span><code>exports/18-add-existing-same-period.png</code><span>1280×800</span></p>
+<a href="../exports/18-add-existing-same-period.png"><img src="../exports/18-add-existing-same-period.png" width="1280" height="800" loading="lazy" alt="18 新增・已在目前時段"></a>
+<p class="state"><b>狀態說明：</b>提示「「滷肉飯」已經在午餐清單中」＋「帶我去看」（焦點）；未變更時「儲存時段」停用，原因「已在午餐清單中，沒有可儲存的變更」。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（18）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s19">
+<h3><span class="num">19</span>帶我去看</h3>
+<p class="meta"><span class="us">G3</span><code>exports/19-show-me-highlight.png</code><span>1280×800</span></p>
+<a href="../exports/19-show-me-highlight.png"><img src="../exports/19-show-me-highlight.png" width="1280" height="800" loading="lazy" alt="19 帶我去看"></a>
+<p class="state"><b>狀態說明：</b>表單關閉，清單捲到「滷肉飯」並高亮，標「你剛才輸入的」。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（19）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s20">
+<h3><span class="num">20</span>編輯・預設</h3>
+<p class="meta"><span class="us">US-03 AC1、AC2、AC6</span><code>exports/20-edit-default.png</code><span>1280×800</span></p>
+<a href="../exports/20-edit-default.png"><img src="../exports/20-edit-default.png" width="1280" height="800" loading="lazy" alt="20 編輯・預設"></a>
+<p class="state"><b>狀態說明：</b>預填「鍋貼」，加勾宵夜；顯示原本的時段；只有按「儲存」才套用。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（20）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s21">
+<h3><span class="num">21</span>編輯・名稱已存在</h3>
+<p class="meta"><span class="us">US-03 AC4、Q7</span><code>exports/21-edit-name-exists.png</code><span>1280×800</span></p>
+<a href="../exports/21-edit-name-exists.png"><img src="../exports/21-edit-name-exists.png" width="1280" height="800" loading="lazy" alt="21 編輯・名稱已存在"></a>
+<p class="state"><b>狀態說明：</b>名稱改成「滷肉飯 」→ 欄位錯誤「餐點已存在：已有「滷肉飯」」；儲存停用。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（21）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s27">
+<h3><span class="num">27</span>儲存失敗（新增／編輯）</h3>
+<p class="meta"><span class="us">N2、US-07 AC2</span><code>exports/27-save-failed.png</code><span>1280×800</span></p>
+<a href="../exports/27-save-failed.png"><img src="../exports/27-save-failed.png" width="1280" height="800" loading="lazy" alt="27 儲存失敗（新增／編輯）"></a>
+<p class="state"><b>狀態說明：</b>表單保留輸入；錯誤框「儲存失敗，資料沒有變更」；「重試」（焦點）／「取消」。v2 修改：轉盤按鈕移進虛線結果區右側</p>
+<div class="opinion"><p><b>意見（27）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article></section><section aria-labelledby="g3"><h2 id="g3">US-04 刪除</h2><article class="card" id="s22">
+<h3><span class="num">22</span>刪除確認</h3>
+<p class="meta"><span class="us">US-04 AC1–4</span><code>exports/22-delete-confirm.png</code><span>1280×800</span></p>
+<a href="../exports/22-delete-confirm.png"><img src="../exports/22-delete-confirm.png" width="1280" height="800" loading="lazy" alt="22 刪除確認"></a>
+<p class="state"><b>狀態說明：</b>列出所屬時段（午餐、宵夜）；錯誤樣式提醒「刪除後宵夜只剩 0 個，還差 3 個才能轉盤」；預設焦點在「取消」；刪除為紅底。v2 修改：停用的轉盤按鈕與原因移進不足提示卡右側</p>
+<div class="opinion"><p><b>意見（22）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s28">
+<h3><span class="num">28</span>刪除失敗</h3>
+<p class="meta"><span class="us">N2、US-04</span><code>exports/28-delete-failed.png</code><span>1280×800</span></p>
+<a href="../exports/28-delete-failed.png"><img src="../exports/28-delete-failed.png" width="1280" height="800" loading="lazy" alt="28 刪除失敗"></a>
+<p class="state"><b>狀態說明：</b>刪除確認保留，加錯誤框「刪除失敗，資料沒有變更」；「重試刪除」（焦點）／「取消」。v2 修改：停用的轉盤按鈕與原因移進不足提示卡右側</p>
+<div class="opinion"><p><b>意見（28）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article></section><section aria-labelledby="g4"><h2 id="g4">US-07 資料讀取失敗</h2><article class="card" id="s23">
+<h3><span class="num">23</span>資料讀取失敗</h3>
+<p class="meta"><span class="us">US-07 AC6、G2</span><code>exports/23-data-load-error.png</code><span>1280×800</span></p>
+<a href="../exports/23-data-load-error.png"><img src="../exports/23-data-load-error.png" width="1280" height="800" loading="lazy" alt="23 資料讀取失敗"></a>
+<p class="state"><b>狀態說明：</b>取代主畫面的錯誤頁：說明沒有清除任何資料；「重試」（焦點）／「保留舊檔後重新開始」</p>
+<div class="opinion"><p><b>意見（23）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article><article class="card" id="s24">
+<h3><span class="num">24</span>重新開始・再確認</h3>
+<p class="meta"><span class="us">G2</span><code>exports/24-data-reset-confirm.png</code><span>1280×800</span></p>
+<a href="../exports/24-data-reset-confirm.png"><img src="../exports/24-data-reset-confirm.png" width="1280" height="800" loading="lazy" alt="24 重新開始・再確認"></a>
+<p class="state"><b>狀態說明：</b>三步說明：舊檔改名保留、建立空白餐點庫並重新顯示引導；「取消」（焦點）／「保留舊檔並重新開始」</p>
+<div class="opinion"><p><b>意見（24）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article></section><section aria-labelledby="g5"><h2 id="g5">US-09／US-11 開啟地圖失敗</h2><article class="card" id="s25">
+<h3><span class="num">25</span>開啟地圖失敗</h3>
+<p class="meta"><span class="us">US-09 AC5、G8、US-11</span><code>exports/25-map-open-error.png</code><span>1280×800</span></p>
+<a href="../exports/25-map-open-error.png"><img src="../exports/25-map-open-error.png" width="1280" height="800" loading="lazy" alt="25 開啟地圖失敗"></a>
+<p class="state"><b>狀態說明：</b>結果卡上方錯誤提示（role=alert）＋「複製餐點名稱」（焦點）／「關閉」；註明這次不記錄。v2 修改：「再轉一次」移進結果卡右側；左半邊為 Google Maps 點擊區，以分隔線區隔</p>
+<div class="opinion"><p><b>意見（25）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article></section><section aria-labelledby="g6"><h2 id="g6">G7 最小視窗尺寸</h2><article class="card" id="s26">
+<h3><span class="num">26</span>最小尺寸 1024×720</h3>
+<p class="meta"><span class="us">G7</span><code>exports/26-min-size-1024.png</code><span>1024×720</span></p>
+<a href="../exports/26-min-size-1024.png"><img src="../exports/26-min-size-1024.png" width="1024" height="720" loading="lazy" alt="26 最小尺寸 1024×720"></a>
+<p class="state"><b>狀態說明：</b>結果狀態；轉盤 400px（名稱 14px、自半徑 38px 起排）、清單 340px；不破版。v2 修改：「再轉一次」移進結果卡右側；左半邊為 Google Maps 點擊區，以分隔線區隔；1024×720 下不破版</p>
+<div class="opinion"><p><b>意見（26）</b></p><p>是否符合 User Story／決策：</p><p>需要調整的地方：</p></div>
+</article></section></main>
+</body></html>
