@@ -24,7 +24,7 @@
 
 - 修正內容：QA 在 Issue 留言附 QA 最後 commit 完整 SHA 與各驗收測試檔測試數量；Engineer 比對基準一律用該 SHA，測試設定、`package.json` scripts、`.github/workflows/` 不得排除或篩掉 `tests/acceptance/`，PR 描述附這些檔的 diff 摘要與驗收測試實跑數量。
 - 複查結論：**通過**。三個面向皆無問題；比對基準不再由 Engineer 自選，觀察 B 缺口已補。觀察 A 經 Amber 決定維持現狀。
-- 非阻擋建議 C（留言來源驗證）：repo 公開，任何人都能在 Issue 留言。Engineer 從 Issue 留言取 SHA 時，應只採用 repo 擁有者帳號的留言（`gh issue view <n> --json comments` 檢查 `author.login`），SHA 須符合 `^[0-9a-f]{40}$`，並以 `git merge-base --is-ancestor <SHA> HEAD` 確認為目前分支祖先後才使用，避免比對基準被換掉或留言字串被帶入 shell。**Amber 2026-12-22 決定本次一併補進 hunger-engineer 第 4 步。** 第二次複查：**通過**，五個要點皆正確寫入、無新問題。
+- 非阻擋建議 C（留言來源驗證）：repo 公開，任何人都能在 Issue 留言。Engineer 從 Issue 留言取 SHA 時，應只採用 repo 擁有者帳號的留言（`gh issue view <n> --json comments` 檢查 `author.login`），SHA 須符合 `^[0-9a-f]{40}$`，並以 `git merge-base --is-ancestor <SHA> HEAD` 確認為目前分支祖先後才使用，避免比對基準被換掉或留言字串被帶入 shell。**Amber 2026-12-22 決定本次一併補進 hunger-engineer 第 4 步。** 第二次複查：**通過**，五個要點皆正確寫入、無新問題。複查員另提文字建議「SHA 與測試數量都取自同一則通過作者驗證的留言」，Amber 決定採用，且指示此一句文字修正不需再次資安複查。
 
 ## 未修發現
 
