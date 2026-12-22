@@ -1,6 +1,6 @@
 # Hunger 多 Agent 開發流程計畫
 
-> 建立：2026-12-11　狀態：**已核准（2026-12-11）**：第 3 節 skills 全部核准；7 份 agent 定義檔於 2026-12-14 核准並放入 `.claude/agents/`
+> 建立：2026-12-11　狀態：**已核准（2026-12-11）**：第 3 節 skills 全部核准；7 份 agent 定義檔於 2026-12-14 核准並放入 `.claude/agents/`；2026-12-22 加入「QA 驗收測試先行」（第 2、3、7 節，hunger-qa／hunger-engineer 同步修改）
 > 決策來源：memory `hunger-project-decisions`、專案 `CLAUDE.md`
 
 ## 1. 目標與驗收
@@ -14,7 +14,8 @@
 graph LR
   PM[① PM] -->|Amber 審核| UX[② UI/UX]
   UX -->|Amber 審核| SC[③ Spec Creator]
-  SC -->|Amber 審核後開 Issue| EN[④ Engineer]
+  SC -->|Amber 審核後開 Issue| QAP[⑤ QA 驗收測試先行]
+  QAP -->|qa-ready／Amber 審核後加 ready| EN[④ Engineer]
   EN -->|PR 前| SEC[⑥ 資安檢查]
   SEC -->|無問題才開 PR／Amber 合併| QA[⑤ QA]
   QA -->|Amber 審核| LC[主 agent 完整性檢查]
@@ -23,7 +24,9 @@ graph LR
   SEC -.退回.-> EN
 ```
 
-> 資安檢查放在每張 Issue 開 PR 前，所以實際順序是 Engineer → 資安 → PR → QA。QA 驗的是已經合併的整體功能。
+> 資安檢查放在每張 Issue 開 PR 前，所以實際順序是 QA 驗收測試先行 → Engineer → 資安 → PR → QA。QA 驗的是已經合併的整體功能。
+>
+> **QA 驗收測試先行**（Amber 2026-12-21 裁決 Q2、N4、N5；2026-12-22 寫入本計畫）：每張 Issue 開工前，QA 開 feature branch（`feat/<編號>-<簡述>`），依 Issue「驗收測試」寫 `tests/acceptance/` 並 commit，在 Issue 留言寫分支名、加 `qa-ready`；Amber 審核後主 agent 加 `ready`。Engineer 在同一分支實作、不可改 `tests/acceptance/`，QA 測試與實作同一個 PR 合併。合併後的 QA 關卡保留不變。詳見 `docs/specs/issues/README.md` §4。
 
 ## 3. 各角色：交付物與可用 skills
 
@@ -35,7 +38,7 @@ graph LR
 | ② | UI/UX designer | 符合 PRD／User Story 的設計稿 | `ui-ux-pro-max:ui-ux-pro-max`、OpenPencil MCP。**開工前先檢查 OpenPencil MCP 能不能用** | OpenPencil 文件，加上 `docs/design/`（畫面清單、匯出圖、設計 token） |
 | ③ | Spec Creator | GitHub Issue 的開立（流程內部先出草稿供 Amber 審核，核准後才開） | `spec-issue-creator`（自建，含驗證腳本）、`gh` CLI。缺標籤時由主 agent 執行 `issue-develop-init` | `docs/specs/issues/*.md` 加 GitHub Issues |
 | ④ | Engineer | 符合設計稿的程式碼，含單元測試 | 建議：`work-issue`（領 Issue 到 PR）、`mattpocock-skills:tdd`（測試先行）、`mattpocock-skills:code-review`（自審） | feature branch 加 PR |
-| ⑤ | QA | 驗證功能是否符合 PRD／User Story 和設計稿，並考量 Edge case | 建議：`pm-execution:test-scenarios`（從 Story 產生測試情境）、Playwright（Electron 整合測試）、`run`（實際啟動 App） | `tests/integration/`、`docs/qa/report.md` |
+| ⑤ | QA | 驗證功能是否符合 PRD／User Story 和設計稿，並考量 Edge case；每張 Issue 開工前先寫驗收測試 | 建議：`pm-execution:test-scenarios`（從 Story 產生測試情境）、Playwright（Electron 整合測試）、`run`（實際啟動 App） | 開工前：`tests/acceptance/`（Issue 的 feature branch）；合併後：`tests/integration/`、`docs/qa/report.md` |
 | ⑥ | 資安檢查員 | 確保 Engineer 交付的程式碼安全 | 建議：`security-review`（每個 PR 前檢查 diff）、`security-audit`（Launch 前全庫一次）、subagent `security-auditor` | `docs/security/<PR或日期>.md`，結果是「通過／退回」。Launch 稽核：agent 回傳三份報告，由主 agent 寫入 `docs/security/<日期>-audit/`，並跑 `validate-findings.cjs` 驗證。資安 agent 不派子 agent，改由主 agent 平行派 security-auditor，資安 agent 負責彙整與驗證。未修發現放 `docs/security/private/`（gitignore），修好才進版控（2026-12-14 核准） |
 | ⑦ | Launcher | 打包前先由主 agent 檢查功能完整性，再打包發佈 | `pm-execution:release-notes`、GitHub Actions、electron-builder | GitHub Release（Windows 安裝檔）加 release notes |
 
@@ -69,11 +72,11 @@ graph LR
 
 Engineer 階段一開始先手動完成「專案骨架 + CI」Issue。下面三項都成立時，**主 agent 主動通知 Amber 開啟 `/loop`**：
 
-- [ ] 4 個標籤已建立（ready／in-progress／in-review／needs-human）
+- [ ] 4 個標籤已建立（ready／in-progress／in-review／needs-human），另有 `qa-ready`
 - [ ] 骨架加 CI 的 PR 已合併
-- [ ] 至少 1 張 ready Issue
+- [ ] 至少 1 張同時有 `qa-ready` 與 `ready` 的 Issue
 
-/loop 的範圍：領取 ready Issue → 實作 → 資安檢查 → 開 PR → 讀取 Actions 結果，失敗就修正 → 標成 in-review 後停止，不進 QA。
+/loop 的範圍：領取同時有 `qa-ready` 與 `ready` 的 Issue（在 QA 的分支上） → 實作 → 資安檢查 → 開 PR → 讀取 Actions 結果，失敗就修正 → 標成 in-review 後停止，不進 QA。
 
 ## 8. 其他待辦
 
