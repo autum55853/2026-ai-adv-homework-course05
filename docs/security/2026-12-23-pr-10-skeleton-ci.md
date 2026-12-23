@@ -41,3 +41,20 @@
 ## 備註
 
 - Issue #10 DoD「打包後一定不會啟用 `HUNGER_TEST_FAULTS`」：依 D3 列複查，可勾選。
+
+## 增量複查（2026-12-23，`git diff 47464ec..HEAD`）
+
+- 範圍：b57f9d5（devServerUrl 抽成共用模組）、b7a6779（postinstall 下載 Electron）、25a5880（.gitignore 加 `.vitest/`）；b4ea2cf 是本報告入庫，略過
+- 結論：**通過**
+
+| 項目 | 結果 | 依據 |
+|---|---|---|
+| postinstall | 符合 | `package.json:11` 的 `"postinstall": "install-electron"` 指到本機 `node_modules/.bin/install-electron`，即 `electron/install.js`（Electron 自帶），不會從 registry 抓其他套件。`package-lock.json` 在此範圍沒有變動，無新增依賴或 install script。下載的執行檔以套件內附 `checksums.json` 驗證 |
+| CI | 符合 | 移除獨立的 `npx install-electron` 步驟，改由 `npm ci` 的 postinstall 下載。`.github/workflows/ci.yml:8-9` 仍為 `permissions: contents: read`，觸發仍為 `pull_request`，無 secrets |
+| devServerUrl | 符合 | `src/shared/dev-server-url.ts:4` 打包版或未設變數回傳 null；`:5-10` 網址不合法（含空字串）回傳 null、不丟例外；`:11` 只接受 `http:` 且 `hostname === 'localhost'`，`https`、`127.0.0.1`、`localhost.evil.com` 皆回傳 null。`src/main/index.ts:33` 只傳入 `app.isPackaged` 與 `ELECTRON_RENDERER_URL`。打包版不論環境變數為何都不會載入外部 URL |
+| 單元測試 | 符合 | `tests/unit/dev-server-url.test.ts` 涵蓋上述情境，實跑 6/6 通過 |
+| 版控衛生 | 符合 | `.gitignore:7` 加入 `.vitest/`，未被 git 追蹤；diff 內沒有 email 或本機路徑 |
+
+前次「不阻擋的建議」第 1 項（`.vitest/`）已處理；第 2～4 項 Amber 裁決本 PR 不做（2026-12-23）。
+
+備註（功能面，非資安）：`postinstall` 依賴 devDependencies 裡的 electron。Launch 階段若以 `--omit=dev` 安裝，會因找不到 `install-electron` 而失敗，請在 electron-builder 階段確認安裝方式。
