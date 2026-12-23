@@ -35,13 +35,25 @@ async function launchApp(): Promise<Launched> {
   return { app, page, userDataDir };
 }
 
-async function closeApp({ app, userDataDir }: Launched): Promise<void> {
+// 關閉 App 並刪除暫存目錄。清理失敗（例如 Windows 上行程未結束而 EBUSY）時「回傳」錯誤而不是拋出：
+// 在 finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤。呼叫端的寫法：
+//   finally { cleanupError = await closeApp(launched); }
+//   if (cleanupError) throw cleanupError;   // 只有 try 區塊成功才會執行到這行
+// 所以原本的斷言錯誤優先保留（清理失敗只記錄），沒有原錯誤時清理失敗仍讓測試失敗（W-7：行程沒結束屬於 App 的缺陷）。
+async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
   await app.close().catch(() => undefined);
-  fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try {
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    return undefined;
+  } catch (error) {
+    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
+    return error;
+  }
 }
 
 test('啟動後顯示 Hunger 視窗與頁首品牌', async () => {
   const launched = await launchApp();
+  let cleanupError: unknown;
   try {
     const { app, page } = launched;
 
@@ -66,20 +78,31 @@ test('啟動後顯示 Hunger 視窗與頁首品牌', async () => {
       expect(box!.x + box!.width / 2).toBeLessThan(innerWidth / 2);
     }
   } finally {
-    await closeApp(launched);
+    cleanupError = await closeApp(launched);
   }
+  if (cleanupError) throw cleanupError;
 });
 
 test('主視窗啟用 contextIsolation、sandbox 並關閉 nodeIntegration', async () => {
   const launched = await launchApp();
+  let cleanupError: unknown;
   try {
     const { app, page } = launched;
 
-    // 以 Electron 官方 API webContents.getLastWebPreferences() 讀取主視窗的 webPreferences。
+    // webContents.getLastWebPreferences() 是 Electron 內部方法，不是公開 API（不在官方 API 文件與
+    // electron.d.ts，只存在於 Electron 原始碼；Issue #10 測試工具契約 W-6、Amber 裁決 K2 保留），
+    // 也不是 App 提供的測試 hook：App 不需要、也不得為 AC-3 新增任何測試用 hook。它回傳實際生效的值；
+    // 因為公開型別沒有這個方法，所以在測試內用型別斷言呼叫。
+    // Electron 升級後若方法被移除或改名，optional call 會讓 prefs 變成 undefined，下方嚴格相等會失敗，不會誤判為通過。
     // Issue 要求明確設定這三項，所以用嚴格相等（不接受 undefined 的預設值）。
     const prefs = await app.evaluate(({ BrowserWindow }) => {
+      // 型別只在編譯期存在（Playwright 轉譯後會移除），欄位型別依 Issue W-6 與 Electron WebPreferences。
+      type LastWebPreferences =
+        | { contextIsolation?: boolean; nodeIntegration?: boolean; sandbox?: boolean }
+        | undefined;
+      type WebContentsWithLastPrefs = { getLastWebPreferences?: () => LastWebPreferences };
       const wins = BrowserWindow.getAllWindows();
-      const p = wins[0].webContents.getLastWebPreferences();
+      const p = (wins[0].webContents as unknown as WebContentsWithLastPrefs).getLastWebPreferences?.();
       return {
         windowCount: wins.length,
         contextIsolation: p?.contextIsolation,
@@ -96,12 +119,14 @@ test('主視窗啟用 contextIsolation、sandbox 並關閉 nodeIntegration', asy
     const hasRequire = await page.evaluate(() => typeof (window as unknown as { require?: unknown }).require);
     expect(hasRequire).toBe('undefined');
   } finally {
-    await closeApp(launched);
+    cleanupError = await closeApp(launched);
   }
+  if (cleanupError) throw cleanupError;
 });
 
 test('拒絕開新視窗、導向與對外連線', async () => {
   const launched = await launchApp();
+  let cleanupError: unknown;
   try {
     const { app, page } = launched;
 
@@ -164,12 +189,14 @@ test('拒絕開新視窗、導向與對外連線', async () => {
     expect(qa.sent).toEqual([]);
     expect(qa.external).toEqual([]);
   } finally {
-    await closeApp(launched);
+    cleanupError = await closeApp(launched);
   }
+  if (cleanupError) throw cleanupError;
 });
 
 test('啟動期間沒有任何 http 或 https 請求', async () => {
   const launched = await launchApp();
+  let cleanupError: unknown;
   try {
     const { app, page } = launched;
     const isRemote = (url: string) => /^https?:/i.test(url);
@@ -208,12 +235,14 @@ test('啟動期間沒有任何 http 或 https 請求', async () => {
     );
     expect(sent).toEqual([]);
   } finally {
-    await closeApp(launched);
+    cleanupError = await closeApp(launched);
   }
+  if (cleanupError) throw cleanupError;
 });
 
 test('未打包時以 HUNGER_TEST_USER_DATA_DIR 作為 userData', async () => {
   const launched = await launchApp();
+  let cleanupError: unknown;
   try {
     const { app, userDataDir } = launched;
     const info = await app.evaluate(({ app: electronApp }) => ({
@@ -223,6 +252,7 @@ test('未打包時以 HUNGER_TEST_USER_DATA_DIR 作為 userData', async () => {
     expect(info.isPackaged).toBe(false);
     expect(path.resolve(info.userData)).toBe(path.resolve(userDataDir));
   } finally {
-    await closeApp(launched);
+    cleanupError = await closeApp(launched);
   }
+  if (cleanupError) throw cleanupError;
 });
