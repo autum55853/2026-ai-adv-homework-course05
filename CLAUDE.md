@@ -30,7 +30,7 @@ Hunger：Windows 11 桌面 App（Electron，資料只存本機），用轉盤決
 
 ## Project commands
 
-- 需要 Node >=24.15（CI 與本機用 Node 26）。首次 `npm ci` 後執行 `npx install-electron` 下載 Electron 執行檔（Electron 45 沒有 postinstall）。
+- 需要 Node >=24.15（CI 與本機用 Node 26）。`npm ci`／`npm install` 的 postinstall 會執行 `install-electron` 下載 Electron 執行檔（Electron 45 本身沒有 postinstall，由本專案 package.json 補上）。
 - Dev：`npm run dev`（electron-vite dev，HMR）；`npm start`（build 後啟動 App）
 - Lint：`npm run lint`（ESLint，`noInlineConfig`，不可用註解停用規則）
 - Build：`npm run build`（`tsc --noEmit` + `electron-vite build`，輸出 `out/`）

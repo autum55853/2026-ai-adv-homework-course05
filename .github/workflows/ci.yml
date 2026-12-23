@@ -28,10 +28,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Electron 45 沒有 postinstall，執行檔要明確下載
-      - name: Install Electron binary
-        run: npx install-electron
-
       - name: Lint
         run: npm run lint
 

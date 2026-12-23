@@ -8,6 +8,7 @@
     "node": ">=24.15"
   },
   "scripts": {
+    "postinstall": "install-electron",
     "dev": "electron-vite dev",
     "start": "npm run build && electron .",
     "lint": "eslint src tests",
