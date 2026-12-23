@@ -4,6 +4,7 @@ dist/
 release/
 out/
 coverage/
+.vitest/
 *.log
 
 # test artifacts (Playwright traces, screenshots, videos)

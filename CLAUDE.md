@@ -30,8 +30,13 @@ Hunger：Windows 11 桌面 App（Electron，資料只存本機），用轉盤決
 
 ## Project commands
 
-- 尚未建立：Build／Test（`test:unit`、`test:integration`）／Lint 指令，由 Engineer 的「專案骨架加 CI」Issue 定義後回填於此。
-- 查詢 CI：`gh run list -L 5`
+- 需要 Node >=24.15（CI 與本機用 Node 26）。`npm ci`／`npm install` 的 postinstall 會執行 `install-electron` 下載 Electron 執行檔（Electron 45 本身沒有 postinstall，由本專案 package.json 補上）。
+- Dev：`npm run dev`（electron-vite dev，HMR）；`npm start`（build 後啟動 App）
+- Lint：`npm run lint`（ESLint，`noInlineConfig`，不可用註解停用規則）
+- Build：`npm run build`（`tsc --noEmit` + `electron-vite build`，輸出 `out/`）
+- Test：`npm run test:unit`（Vitest，覆蓋率 100%，main／preload 排除）、`npm run test:integration`（Playwright `_electron`，需先 build）、`npm test`（build + 兩者）
+- 測試用環境變數見 `.env.example`（僅未打包時生效）
+- 查詢 CI：`gh run list -L 5`、`gh pr checks`
 
 ## Environment facts (fill in after your first real session, never from memory)
 

@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # 目標平台是 Windows 11，CI 只在 windows-latest 跑（Issue #10 AC-7）
+    runs-on: windows-latest
+    timeout-minutes: 20
+    # 測試專用變數，CI 不指定值（驗收測試會自行設定 userData 並關閉故障注入）；見 .env.example
+    env:
+      HUNGER_TEST_USER_DATA_DIR: ''
+      HUNGER_TEST_FAULTS: ''
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Unit tests (coverage 100%)
+        run: npm run test:unit
+
+      - name: Integration tests
+        run: npm run test:integration
+
+      - name: Upload test artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-artifacts
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
