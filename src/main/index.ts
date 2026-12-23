@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow } from 'electron';
+import { devServerUrl } from '../shared/dev-server-url';
 import { testOverrides } from '../shared/test-overrides';
 
 // 測試用覆寫：判斷集中在 testOverrides，這裡只傳入 app.isPackaged 與 process.env，依回傳值行動。
@@ -7,15 +8,6 @@ import { testOverrides } from '../shared/test-overrides';
 const overrides = testOverrides(app.isPackaged, process.env);
 if (overrides.userDataDir !== null) {
   app.setPath('userData', overrides.userDataDir);
-}
-
-// 只有 `electron-vite dev` 會設定 ELECTRON_RENDERER_URL；未打包且網址為本機 dev server 時才使用。
-// .env.example、CI、測試都不設定這個變數，所以測試與正式版一律從 build 產物載入（E-3）。
-function devServerUrl(): string | null {
-  const raw = process.env['ELECTRON_RENDERER_URL'];
-  if (app.isPackaged || raw === undefined) return null;
-  const url = new URL(raw);
-  return url.protocol === 'http:' && url.hostname === 'localhost' ? url.href : null;
 }
 
 function createMainWindow(): void {
@@ -37,7 +29,8 @@ function createMainWindow(): void {
     event.preventDefault();
   });
 
-  const devUrl = devServerUrl();
+  // 測試、CI 與正式版不會設定 ELECTRON_RENDERER_URL，一律從 build 產物載入（E-3）。
+  const devUrl = devServerUrl(app.isPackaged, process.env['ELECTRON_RENDERER_URL']);
   if (devUrl !== null) {
     void win.loadURL(devUrl);
   } else {
