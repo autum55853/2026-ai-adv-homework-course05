@@ -2,6 +2,7 @@
 
 > 版本：v3（2026-12-25，Spec Creator「契約批次」；已套用 Amber 2026-12-25 的 14 項裁決，以及第三輪審查與資安意見、復原類 locked 與 test-overrides 合併順序兩項新裁決）。
 > 修訂 v3.1（2026-12-25，第四輪）：§3.3 表 C1、C2 補讀取成功狀態的回傳，C3 補讀取失敗狀態的回傳；§3.3.2 明列復原類方法；§3.1.2、§3.1.4 補 `retryMapLog()` 在讀取失敗狀態回傳 `locked`。狀態：**定稿（Amber 2026-12-25 核准）**。
+> 修訂 v3.2（2026-12-25，後續清單資安建議，Amber 核准）：§5.10 註明 stdout／stderr 也不得含編碼後的名稱與 Google Maps 網址；#23 AC-16 同步加嚴。
 > 用途：#11–#28 共用的資料格式、preload API、測試用環境變數、測試鉤子、視窗尺寸、DOM／無障礙定位與測試啟動方式。各 Issue 只寫「依本文件 §N」加上該 Issue 特有的內容。
 > 依據：GitHub Issue #10–#28（規格唯一來源）、`docs/pm/prd.md` v0.8.1、`docs/pm/user-stories.md` v0.8.1、`docs/design/README.md`（含 §8）、`docs/specs/2026-12-21-spec-decisions.md`、`docs/security/`、main 已合併的 #10 程式（`src/main/index.ts`、`src/preload/index.ts`、`src/shared/test-overrides.ts`）、QA 在 `feat/11-*`～`feat/28-*` 各分支已 commit 的驗收測試（以下簡稱「QA 現行寫法」）。
 > 裁決紀錄見契約批次的 decisions（A-01、A-02、DC-01～DC-09、S-02）。標「待 UI/UX 確認」的項目不在契約內，測試不得依賴。
@@ -189,7 +190,7 @@
 - **5.7 減少動畫與深色模式**（#10 不變）：`page.emulateMedia({ reducedMotion })`、`page.emulateMedia({ colorScheme: 'dark' })`；renderer 以 CSS 媒體查詢／`matchMedia` 偵測。
 - **5.8 離線**（#10 不變）：`session.defaultSession.enableNetworkEmulation({ offline: true })`。
 - **5.9 淺色外觀**（#28）：main 設 `nativeTheme.themeSource = 'light'`；BrowserWindow 的 `backgroundColor` 設 `#FFF7ED`（`getBackgroundColor()` 讀回 `#RRGGBB` 格式，測試以不分大小寫比對 `#FFF7ED`；官方說明只寫 Hex 格式、未寫大小寫）；`body` 有效背景 `#FFF7ED`；CSS 不寫 `prefers-color-scheme: dark` 樣式。
-- **5.10 stdout／stderr**（#23 AC-16）：main 不輸出餐點名稱與紀錄內容。
+- **5.10 stdout／stderr**（#23 AC-16）：main 不輸出餐點名稱與紀錄內容，含編碼後的名稱（`encodeURIComponent` 結果）與 Google Maps 網址（SEC-A #6）。
 
 ## §6 視窗尺寸
 
