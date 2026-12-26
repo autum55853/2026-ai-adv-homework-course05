@@ -1,4 +1,6 @@
 // QA 驗收測試：Issue #20 AC-1 至 AC-11（十一條都是 integration，沒有單元測試），另加六個「額外」測試（見下方「額外測試」）
+// AC-19（2026-12-26，契約 v3.4 §7.6，缺口 (b)）：檔尾追加一個 integration 測試，結果卡內「＋ 新增午餐餐點」與結果保留彈窗兩個入口各一次（各自全新啟動）。
+//   （AC-18 屬契約批次 qa-sync、Q-05 的改名也屬 qa-sync，都不在本次 commit 範圍，另行處理。）
 // 依據：Issue #20「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/04、01、29、30、45 與 docs/design/README.md §4.2「結果卡生命週期（G5）」、§4.4、§8.3、§8.4。
 //
@@ -1506,6 +1508,64 @@ test('額外：結果保留彈窗以文字節點顯示結果名稱', async () =>
     expect(await readResult(page)).toEqual(result);
   } finally {
     cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// =====================================================================================================================
+// AC-19（契約 v3.4 §7.6，缺口 (b)，2026-12-26）：結果保留但不足時，補到第 3 個後焦點移到「再轉一次」
+// =====================================================================================================================
+
+// 在已開啟的新增表單新增第 3 個午餐餐點（雞腿飯），並確認：「新增午餐餐點」消失、焦點在可以按的「再轉一次」、結果仍是原本的
+async function addThirdLunchAndExpectRespinFocused(page: Page, result: MealResult, how: string): Promise<void> {
+  const dialog = addDialogOf(page);
+  await expect(dialog, `${how}：應開啟新增表單`).toBeVisible();
+  expect(await checkedPeriods(dialog), `${how}：表單只預勾「午餐」`).toEqual(['午餐']);
+  await nameInput(dialog).fill('雞腿飯');
+  const add = addButton(dialog);
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect(dialog, `${how}：新增成功後表單關閉`).toBeHidden();
+
+  await expect(cardAddButton(page, '午餐'), `${how}：補到 3 個後「新增午餐餐點」消失`).toHaveCount(0);
+  const respin = page.getByRole('button', { name: RESPIN, exact: true });
+  await expect(respin, `${how}：「再轉一次」可以按`).toBeEnabled();
+  await expect(respin).toHaveJSProperty('disabled', false);
+  await expect(respin, `${how}：焦點在「再轉一次」`).toBeFocused();
+  await expectNoPopup(page, `${how}：補到第 3 個後不應跳窗`);
+  // 結果不變，結果卡回到一般外觀
+  await expectNormalCard(page, '午餐', result, how);
+}
+
+test('結果保留時補到第三個後焦點移到再轉一次', async () => {
+  test.setTimeout(240_000);
+
+  // --- 入口一：結果卡內的「＋ 新增午餐餐點」（午餐 2 個、結果保留、彈窗已關閉）---
+  const viaCard = await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐' });
+  let cleanupError: unknown;
+  try {
+    const { page } = viaCard;
+    const state = await dropLunchToTwo(page, LUNCH);
+    await expectKeptNotEnough(page, state, '結果卡入口：補之前');
+    await cardAddButton(page, '午餐').click();
+    await addThirdLunchAndExpectRespinFocused(page, state.result, '結果卡入口');
+  } finally {
+    cleanupError = await closeApp(viaCard);
+  }
+  if (cleanupError) throw cleanupError;
+
+  // --- 入口二：結果保留彈窗「午餐只剩 2 個餐點」的「新增午餐餐點」---
+  const viaPopup = await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐' });
+  try {
+    const { page } = viaPopup;
+    const result = await spinOnce(page);
+    expect(LUNCH, '午餐的結果應是午餐的餐點').toContain(result.name);
+    await deleteMeal(page, pickOther(LUNCH, result.name));
+    const popup = await expectKeptPopup(page, '午餐', 2, result.name);
+    await popup.getByRole('button', { name: /^[＋+]?\s*新增午餐餐點$/ }).click();
+    await addThirdLunchAndExpectRespinFocused(page, result, '彈窗入口');
+  } finally {
+    cleanupError = await closeApp(viaPopup);
   }
   if (cleanupError) throw cleanupError;
 });
