@@ -1,4 +1,4 @@
-// QA 驗收測試：Issue #19 AC-1 至 AC-6、AC-11（都是 integration，沒有單元測試），另加四個「額外」測試（見下方「額外測試」）
+// QA 驗收測試：Issue #19 AC-1 至 AC-6、AC-11、AC-12（都是 integration，沒有單元測試），另加四個「額外」測試（見下方「額外測試」）
 // 依據：Issue #19「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/27、28、49、51 與 docs/design/README.md §4.6「儲存失敗」、§4.7「刪除失敗」、§4.10、§8.3「對話框」。
 //
@@ -31,8 +31,8 @@
 //    標題文字與內文各是一個文字元素（用 getByText exact 比對）；警示圖示不可靠偵測，不斷言。
 //    頁尾按鈕：儲存失敗時主要按鈕（＋ 新增／✓ 儲存／✓ 儲存時段）消失、改為「重試」（圖示不算名稱）；刪除失敗時「刪除」消失、改為「重試刪除」；
 //    「取消」保留。「重試」「重試刪除」按下後若再失敗，錯誤框仍在、焦點是否回到重試鈕 Issue 沒寫，所以只在第一次失敗斷言取得焦點。
-//  - 刪除失敗內文「〇〇與〇〇」：只有 1 或 2 個時段的寫法在 Issue 有範例（2 個＝「午餐與宵夜」）；3 個以上的連接方式 Issue 沒寫，本檔不測。
-//    時段依 早餐、午餐、晚餐、宵夜 順序列出（假設）。
+//  - 刪除失敗內文列出多個時段的連接詞（U-11、契約 §3.2、AC-12）：兩個「A與B」、三個「A、B與C」、四個「早餐、午餐、晚餐與宵夜」，
+//    寬版與窄版都適用；時段依 早餐、午餐、晚餐、宵夜 順序列出。joinLabels() 實作這個規則，AC-12 另以逐字字串斷言，不單靠 helper。
 //  - 「資料沒有變更」的判定：資料檔位元組與失敗前完全相同、資料目錄沒有暫存檔、各時段計數與清單與失敗前相同。
 //    資料檔 JSON 結構與暫存檔名稱 Issue 未定義：測試不假設結構（只蒐集字串值），暫存檔以「資料目錄中除了 hunger-meals.json 以外
 //    名稱含 hunger／meals 或副檔名像暫存檔的項目」判定（同 #12、#17）。
@@ -71,12 +71,18 @@ const SAVE_FAILED_BODY = '無法寫入這台電腦的資料檔。你輸入的內
 const SAVE_FAILED_BODY_NARROW = '你輸入的內容還在。可以按「重試」再存一次，或取消。';
 const DELETE_FAILED_TITLE = '刪除失敗，資料沒有變更';
 
+// 「仍在…」的時段連接詞（契約 §3.2、U-11，寬版與窄版都適用）：1 個「A」、2 個「A與B」、3 個「A、B與C」、4 個「早餐、午餐、晚餐與宵夜」
+function joinLabels(labels: readonly Label[]): string {
+  if (labels.length <= 2) return labels.join('與');
+  return `${labels.slice(0, -1).join('、')}與${labels[labels.length - 1]}`;
+}
+
 function deleteFailedBody(name: string, labels: readonly Label[]): string {
-  return `無法寫入這台電腦的資料檔，「${name}」仍在${labels.join('與')}。可以再試一次，或取消。`;
+  return `無法寫入這台電腦的資料檔，「${name}」仍在${joinLabels(labels)}。可以再試一次，或取消。`;
 }
 
 function deleteFailedBodyNarrow(name: string, labels: readonly Label[]): string {
-  return `「${name}」仍在${labels.join('與')}。可以重試，或取消。`;
+  return `「${name}」仍在${joinLabels(labels)}。可以重試，或取消。`;
 }
 
 // 刪除確認框的其餘內容（#17；DC-06＝A：寫入失敗時全部照常顯示）
@@ -1337,6 +1343,82 @@ test('刪除失敗時確認框其餘內容不變', async () => {
     expect(strayTempEntries(userDataDir), '窄版刪除失敗後不得留下暫存檔').toEqual([]);
     await cancelButton(narrow).click();
     await expect(narrow).toBeHidden();
+  } finally {
+    cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// =====================================================================================================================
+// AC-12（QA 依 U-11、契約 §3.2 補寫）
+
+test('刪除失敗內文以頓號與「與」列出三個以上時段', async () => {
+  test.setTimeout(180_000);
+  // 「漢堡」勾早餐、午餐、宵夜（三個時段）；「全時段餐」勾四個時段
+  const launched = await launchWithMeals({
+    meals: [
+      { name: '漢堡', periods: ['早餐', '午餐', '宵夜'] },
+      { name: '全時段餐', periods: ['早餐', '午餐', '晚餐', '宵夜'] },
+    ],
+    tab: '早餐',
+  });
+  let cleanupError: unknown;
+  try {
+    const { app, page, userDataDir } = launched;
+    const baseline = await captureBaseline(page, userDataDir, '早餐');
+    expect(baseline.badges).toEqual({ 早餐: 2, 午餐: 2, 晚餐: 1, 宵夜: 2 });
+    await setFaults(app, ['meals-write']);
+
+    // --- AC-12（寬版，三個時段）：逐字斷言「早餐、午餐與宵夜」 ---
+    expect(await isNarrowDialog(page), '寬版：W 應不小於 640').toBe(false);
+    const hamburger = await openDelete(page, '漢堡');
+    await confirmDeleteButton(hamburger).click();
+    await expectDeleteFailed(hamburger, '漢堡', ['早餐', '午餐', '宵夜']);
+    await expect(
+      hamburger.getByRole('alert').getByText('無法寫入這台電腦的資料檔，「漢堡」仍在早餐、午餐與宵夜。可以再試一次，或取消。', { exact: true }),
+      '寬版三個時段內文',
+    ).toBeVisible();
+    await expectUnchangedWhileOpen(page, userDataDir, baseline, '寬版三個時段刪除失敗');
+    await cancelButton(hamburger).click();
+    await expect(hamburger).toBeHidden();
+
+    // --- AC-12（寬版，四個時段）：逐字斷言「早餐、午餐、晚餐與宵夜」 ---
+    const all = await openDelete(page, '全時段餐');
+    await confirmDeleteButton(all).click();
+    await expectDeleteFailed(all, '全時段餐', ['早餐', '午餐', '晚餐', '宵夜']);
+    await expect(
+      all.getByRole('alert').getByText('無法寫入這台電腦的資料檔，「全時段餐」仍在早餐、午餐、晚餐與宵夜。可以再試一次，或取消。', { exact: true }),
+      '寬版四個時段內文',
+    ).toBeVisible();
+    await expectUnchangedWhileOpen(page, userDataDir, baseline, '寬版四個時段刪除失敗');
+    await cancelButton(all).click();
+    await expect(all).toBeHidden();
+
+    // --- AC-12（外框 480×600）：先在寬版開啟確認框再縮小視窗，之後才按「刪除」（契約 §6.2.4） ---
+    const narrowThree = await openDelete(page, '漢堡');
+    await shrinkToNarrow(app, page);
+    expect(await isNarrowDialog(page), '窄版：W 應小於 640').toBe(true);
+    await confirmDeleteButton(narrowThree).click();
+    await expectDeleteFailed(narrowThree, '漢堡', ['早餐', '午餐', '宵夜']);
+    await expect(
+      narrowThree.getByRole('alert').getByText('「漢堡」仍在早餐、午餐與宵夜。可以重試，或取消。', { exact: true }),
+      '窄版三個時段內文',
+    ).toBeVisible();
+    await cancelButton(narrowThree).click();
+    await expect(narrowThree).toBeHidden();
+
+    const narrowFour = await openDelete(page, '全時段餐');
+    await confirmDeleteButton(narrowFour).click();
+    await expectDeleteFailed(narrowFour, '全時段餐', ['早餐', '午餐', '晚餐', '宵夜']);
+    await expect(
+      narrowFour.getByRole('alert').getByText('「全時段餐」仍在早餐、午餐、晚餐與宵夜。可以重試，或取消。', { exact: true }),
+      '窄版四個時段內文',
+    ).toBeVisible();
+    // 窄版的主畫面版面屬 #27，不在本檔斷言：只確認資料檔位元組不變、沒有暫存檔
+    expect(sameBytes(userDataDir, baseline.bytes), '窄版刪除失敗後資料檔不得改變').toBe(true);
+    expect(strayTempEntries(userDataDir), '窄版刪除失敗後不得留下暫存檔').toEqual([]);
+    await cancelButton(narrowFour).click();
+    await expect(narrowFour).toBeHidden();
   } finally {
     cleanupError = await closeApp(launched);
   }
