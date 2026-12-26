@@ -29,9 +29,10 @@
 //       (b) renderer 用自己的時鐘算時段送給 main → 以 page.clock.setFixedTime 讓 renderer 的時鐘在「轉出後、點擊前」跨過時段邊界（14:58→15:01 或 20:58→21:01）。
 //   - 其他測試不需要時間控制。
 //
-// 轉盤結果是隨機的，沒有亂數種子契約。處理方式同 #22：
-//   - 需要特定結果（「牛肉麵」）的測試用 spinUntil 反覆轉到為止；三個餐點、每次機率 1/3，最多轉 40 次，仍轉不到的機率 (2/3)^40 ≈ 9×10^-8。
-//   - AC-5 統計分布：午餐三個餐點轉 45 次（減少動畫），斷言「三個餐點每個都出現」（任一個沒出現的機率 ≤ 3×(2/3)^45 ≈ 3.6×10^-8），
+// 轉盤結果是隨機的。處理方式同 #22（契約 §4.4、followups Q-18＝A-01 的 B）：
+//   - 需要特定結果（「牛肉麵」）的測試以共用模組的 forceNextResult(page, k, n) 把 Math.random 替換成回傳 (k + 0.5) / n 後只轉一次
+//     （k 為 0 起算、依建立順序的扇區，n 為該時段的餐點數；spinForced() 另外斷言轉出的名稱）。
+//   - AC-5 統計分布必須維持真實亂數、不可替換：午餐三個餐點轉 45 次（減少動畫），斷言「三個餐點每個都出現」（任一個沒出現的機率 ≤ 3×(2/3)^45 ≈ 3.6×10^-8），
 //     且「牛肉麵」至少 4 次、至多 35 次（二項分布 n=45、p=1/3：少於 4 次的機率 ≈ 2.4×10^-5；多於 35 次的機率可忽略）。
 //
 // 假設（Issue 未明確定義；見回報的「契約缺口」）：
@@ -50,7 +51,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, fakeOpenExternal, launchApp, liftFaults, setFaults } from './support/hunger-app';
+import { LABELS, closeApp, fakeOpenExternal, forceNextResult, launchApp, liftFaults, setFaults } from './support/hunger-app';
 import type { Label, Launched, MealSeed, OpenMode } from './support/hunger-app';
 
 interface ProcessOutput {
@@ -447,21 +448,16 @@ async function spinOnce(page: Page): Promise<MealResult> {
   return shown;
 }
 
-// 反覆轉到符合條件為止（機率與次數見檔頭）
-async function spinUntil(
-  page: Page,
-  accept: (result: MealResult) => boolean,
-  what: string,
-  maxSpins = 40,
-): Promise<MealResult> {
-  for (let i = 0; i < maxSpins; i++) {
-    const result = await spinOnce(page);
-    if (accept(result)) return result;
-  }
-  throw new Error(`轉了 ${maxSpins} 次仍沒有轉到${what}`);
+// 指定結果轉一次：目前時段共 n 個餐點、要轉到第 k 個（0 起算、依建立順序，契約 §2.2.3、§4.4.3）；
+// 轉出的名稱必須是 expectedName（依種子順序算出的那個餐點）。
+async function spinForced(page: Page, k: number, n: number, expectedName: string): Promise<MealResult> {
+  await forceNextResult(page, k, n);
+  const result = await spinOnce(page);
+  expect(result.name, `指定第 ${k + 1}／${n} 個，應轉出「${expectedName}」`).toBe(expectedName);
+  return result;
 }
 
-// 午餐三個餐點、轉到「牛肉麵」的標準起手式（失敗機率見檔頭）
+// 午餐三個餐點、轉到「牛肉麵」（建立順序第 1 個）的標準起手式
 async function launchLunchAtBeef(extra: Partial<LaunchPlan> = {}): Promise<Launched> {
   return spinToBeef(await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐', ...extra }));
 }
@@ -473,7 +469,7 @@ async function launchLunchAtBeefWithOutput(): Promise<LaunchedWithOutput> {
 
 async function spinToBeef<T extends Launched>(launched: T): Promise<T> {
   try {
-    await spinUntil(launched.page, (result) => result.name === BEEF, `「${BEEF}」`);
+    await spinForced(launched.page, 0, LUNCH.length, BEEF);
   } catch (error) {
     await closeApp(launched);
     throw error;
@@ -863,7 +859,7 @@ test('重開 App 後舊紀錄不因天數被刪除', async () => {
     expect(recordsOf(userDataDir), '所有紀錄都仍在').toEqual(old);
 
     // 重開後再成功開一次地圖：舊紀錄仍都在（未滿 10 筆，不剔除）
-    await spinUntil(page, (result) => result.name === BEEF, `「${BEEF}」`);
+    await spinForced(page, 0, LUNCH.length, BEEF);
     await clickResult(page, BEEF);
     await expect.poll(() => recordsOf(userDataDir)?.length ?? 0, { message: '應新增一筆' }).toBe(4);
     expect((recordsOf(userDataDir) ?? []).slice(0, 3), '30 天前的舊紀錄不因天數被刪除').toEqual(old);
@@ -924,7 +920,7 @@ test('紀錄時段以結果卡為準', async () => {
     await fakeOpenExternal(app, 'success');
 
     await page.clock.setFixedTime(spinTime);
-    await spinUntil(page, (result) => result.name === BEEF, `「${BEEF}」`);
+    await spinForced(page, 0, LUNCH.length, BEEF);
     expect(await readResult(page)).toEqual({ label, name: BEEF });
 
     // renderer 的時鐘跨過時段邊界後才點擊
