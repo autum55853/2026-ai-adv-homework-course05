@@ -917,6 +917,36 @@ test('找不到資料畫面期間拒絕所有寫入', async () => {
   });
 });
 
+test('讀取成功時呼叫重新開始被拒絕且不建立空白餐點庫', async () => {
+  // AC-16：Given 餐點庫讀取成功、停在主畫面，When 經 preload 直接呼叫 resetMeals()，
+  //        Then 回傳 { ok: false, error: 'locked' }，不建立空白餐點庫，hunger-meals.json 位元組不變、餐點清單照舊（契約 §3.1.4）
+  await runTest(async (ctx) => {
+    const { page, userDataDir } = await ctx.launch({ meals: LUNCH.map((name) => ({ name, periods: ['午餐'] })), tab: '午餐' });
+    for (const name of LUNCH) {
+      await expect(page.getByRole('button', { name: `編輯 ${name}`, exact: true }), `讀取成功的主畫面：「${name}」在清單中`).toBeVisible();
+    }
+    await expect(missingTitle(page), '讀取成功：不是找不到資料畫面').toHaveCount(0);
+    const before = readBytes(userDataDir, MEALS_FILE);
+    expect(before, '起點：有效餐點庫檔存在').not.toBeNull();
+    const beforeSnapshot = dataSnapshot(userDataDir);
+
+    const reset = await page.evaluate(async () => {
+      const api = (window as unknown as { hunger?: { resetMeals?: () => Promise<unknown> } }).hunger;
+      if (api === undefined || typeof api.resetMeals !== 'function') return 'missing';
+      return api.resetMeals();
+    });
+    expect(reset, '讀取成功時呼叫 resetMeals()：回傳 { ok: false, error: "locked" }').toEqual({ ok: false, error: 'locked' });
+    await settle(page, 1500);
+
+    expectBytesEqual(readBytes(userDataDir, MEALS_FILE), before, 'hunger-meals.json 位元組不變（沒有建立空白餐點庫）');
+    expect(dataSnapshot(userDataDir), '資料檔相關項目沒有新增、修改或改名').toEqual(beforeSnapshot);
+    for (const name of LUNCH) {
+      await expect(page.getByRole('button', { name: `編輯 ${name}`, exact: true }), `呼叫後：「${name}」仍在清單中`).toBeVisible();
+    }
+    await expect(missingTitle(page), '呼叫後仍不是找不到資料畫面').toHaveCount(0);
+  });
+});
+
 test('窄版找不到資料畫面與確認對話框完整顯示', async () => {
   // AC-6：Given 視窗外框為 480×600，When 依序顯示「找不到餐點資料」畫面與其確認對話框，Then 標題、說明、路徑與按鈕都看得到也按得到，
   //        錯誤頁的按鈕整列堆疊（主要在上），頁面只出現垂直捲軸（設計稿 58、59、US-08 AC7）
