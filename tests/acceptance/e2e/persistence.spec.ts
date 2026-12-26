@@ -9,8 +9,9 @@
 //    種子會多寫一個 hunger-settings.json（§2.3），它是 §2.7.1 的正式檔，不算暫存檔或殘留。
 //  - 資料檔固定為 userData 根目錄下的 `hunger-meals.json`（Issue 明定）；其 JSON 結構未定義，
 //    所以測試無法預先寫入合法資料，餐點一律經由畫面新增；對 JSON 只做「可解析」與「遞迴蒐集字串值」檢查。
-//  - 暫存檔名稱未定義（Issue 只說「同一目錄的暫存檔」），所以以「資料目錄中除了 hunger-meals.json
-//    以外沒有任何與餐點庫相關或副檔名像暫存檔的項目」判定；Chromium 自己的檔案（Cache、Local Storage…）不在此限。
+//  - 暫存檔與殘留的判定依契約 §2.6.2、§2.7：暫存檔名為 `<正式檔名>.<pid>-<8 位小寫十六進位>.tmp`；
+//    正式檔（§2.7.1）與舊檔（§2.7.2）是合法項目；其餘符合暫存檔格式或以 `hunger-` 開頭的項目都算殘留。
+//    Chromium 自己的檔案（Cache、Local Storage…）不屬於 App 資料，不算殘留（§2.7.4）。
 //  - AC-13 的「直接送出不合規請求」：以 renderer 呼叫 preload 暴露的 `window.hunger.addMeal(name, periods)`
 //    （位置參數：名稱字串、時段 id 陣列；時段 id 為 breakfast／lunch／dinner／latenight，沿用 #10／#11 的時段表）。
 //    方法名稱、參數形式與拒絕的表現方式（throw、reject 或回傳失敗物件）Issue 皆未定義，所以測試
@@ -29,6 +30,16 @@ import type { Label, Launched } from './support/hunger-app';
 
 const MEALS_FILE = 'hunger-meals.json';
 const SETTINGS_FILE = 'hunger-settings.json'; // 契約 §2.3：種子寫入的設定檔（§2.7.1 正式檔）
+
+// 契約 §2.7：App 的檔案名稱。正式檔（§2.7.1）、舊檔（§2.7.2，錨定完整比對）、暫存檔（§2.6.2：`<正式檔名>.<pid>-<8 位小寫十六進位>.tmp`）
+const OFFICIAL_FILES: readonly string[] = [MEALS_FILE, SETTINGS_FILE, 'hunger-map-log.json'];
+const OLD_FILE_RE = /^hunger-(meals|map-log)\.corrupt-\d{8}-\d{6}(-\d+)?\.json$/;
+const TEMP_FILE_RE = /^hunger-(meals|settings|map-log)\.json\.\d+-[0-9a-f]{8}\.tmp$/;
+
+// 契約 §2.7.3、§2.7.4：符合暫存檔正規表示式的項目，以及任何以 hunger- 開頭、但不是正式檔或舊檔的項目
+function isAppStray(name: string): boolean {
+  return TEMP_FILE_RE.test(name) || (name.startsWith('hunger-') && !OFFICIAL_FILES.includes(name) && !OLD_FILE_RE.test(name));
+}
 
 function makeUserDataDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
@@ -156,23 +167,19 @@ function collectStrings(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
-// 資料目錄中「像是餐點庫暫存檔或備份」的項目（不含正式檔 hunger-meals.json 本身）。
-// 暫存檔名稱 Issue 未定義，所以兩類都算：名稱帶有餐點庫檔名／hunger／meals 字樣；副檔名或後綴像暫存檔。
+// 資料目錄根目錄中 App 的殘留（契約 §2.7.3、§2.7.4，判定見 isAppStray）。
 function strayTempEntries(userDataDir: string): string[] {
-  return fs
-    .readdirSync(userDataDir)
-    .filter((name) => name !== MEALS_FILE && name !== SETTINGS_FILE)
-    .filter((name) => /hunger|meals/i.test(name) || /\.(tmp|temp|new|part|partial|swp|bak|old|orig|lock)$|~$|^\.#|^\.~/i.test(name));
+  return fs.readdirSync(userDataDir).filter((name) => isAppStray(name));
 }
 
-// 回傳 userData 目錄下所有項目（相對路徑，遞迴）中名稱符合「暫存檔」特徵者，用來檢查寫入失敗後沒有殘留
+// 回傳 userData 目錄下所有項目（相對路徑，遞迴）中名稱符合 isAppStray 者，用來檢查寫入失敗後沒有殘留
 function strayTempEntriesDeep(root: string): string[] {
   const found: string[] = [];
   const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       const rel = path.relative(root, full);
-      if (entry.name !== MEALS_FILE && /(hunger|meals).*\.(tmp|temp|new|part|partial|swp|bak|old|orig)$|^hunger-meals/i.test(entry.name)) {
+      if (isAppStray(entry.name)) {
         found.push(rel);
       }
       if (entry.isDirectory() && rel !== MEALS_FILE && !/^(Cache|Code Cache|GPUCache|DawnCache|Local Storage|Session Storage|Shared Dictionary|blob_storage|Network|IndexedDB|Service Worker|WebStorage)/.test(rel)) {
