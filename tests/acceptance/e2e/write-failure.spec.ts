@@ -16,14 +16,11 @@
 //   meals 是依建立順序排列的 { name, periods }[]（一個餐點可勾多個時段），與 #16、#17、#18 的 launchWithMeals 同形。
 //   selectTab() 內仍以 dismissNotEnoughPopup() 處理切換時段時的「〇〇還不能轉盤」彈窗。
 //
-// 故障注入（Issue 驗收測試欄指定）：不使用 HUNGER_TEST_FAULTS。寫入失敗一律在 App 啟動、餐點準備好「之後」才製造，
+// 故障注入（契約 §4.2.2、§4.3，followups Q-06）：寫入失敗一律在 App 啟動、餐點準備好「之後」才製造，
 //   所以準備資料的階段完全沒有故障，也不需要「先無故障準備、再帶故障重啟」：
-//   - Windows（目標平台、CI）：把 userData 內的 hunger-meals.json 設為唯讀（fs.chmodSync 0o444 即 Windows 的唯讀屬性）。
-//     以 rename 覆蓋唯讀檔會得到 EPERM，這正是 Issue 規格「rename 失敗（EPERM／EBUSY）時刪除暫存檔、保留原檔」的情境；
-//     解除唯讀（0o666）後再按「重試」即成功。
-//   - 其他平台（只有本機開發會遇到）：rename 覆蓋唯讀檔不會失敗，所以改成把 userData 目錄設為不可寫（0o555），
-//     效果是暫存檔也寫不進去；同樣可解除。
-//   closeApp() 刪目錄之前一律先解除，避免清理失敗。
+//   - 製造失敗：setFaults(app, ['meals-write'])（共用模組 support/hunger-app.ts）；解除：liftFaults(app)。
+//     main 每次寫入餐點庫時重新取值（§4.2.1），故障讓寫完暫存檔後的 rename 失敗：刪暫存檔、原檔不變、回報 write-failed。
+//   - 不再使用唯讀屬性、目錄權限（§4.3.2），所以關閉 App 前不必解除封鎖；關閉 App 後故障（只存在於該次執行的 process.env）也隨之消失。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
 //  - 時段分頁沿用 #11（role 為 tab、面板標題「〇〇的餐點」）；新增餐點沿用 #12（dialog「新增餐點」、textbox「餐點名稱」、
@@ -56,7 +53,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { LABELS, closeApp as closeAppShared, launchApp } from './support/hunger-app';
+import { LABELS, closeApp, launchApp, liftFaults, setFaults } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -107,21 +104,6 @@ async function closeOnly({ app }: Launched): Promise<void> {
   await app.close().catch(() => undefined);
 }
 
-// 關閉 App 並刪除暫存目錄（刪除前先解除寫入封鎖，再交給共用的 closeApp）。清理失敗時「回傳」錯誤而不是拋出
-// （理由同 skeleton.spec.ts：finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp(launched: Launched): Promise<unknown> {
-  await closeOnly(launched);
-  try {
-    allowWrites(launched.userDataDir);
-  } catch (error) {
-    console.warn(`解除寫入封鎖失敗：${launched.userDataDir}`, error);
-    return error;
-  }
-  return closeAppShared(launched);
-}
-
 async function resizeContent(app: ElectronApplication, page: Page, size: Size): Promise<void> {
   await app.evaluate(({ BrowserWindow }, s) => {
     BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
@@ -129,27 +111,6 @@ async function resizeContent(app: ElectronApplication, page: Page, size: Size): 
   await expect
     .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: '內容區尺寸應等於設定值' })
     .toEqual([size.width, size.height]);
-}
-
-// ---------- 製造與解除寫入失敗 ----------
-
-// 讓之後的寫入失敗（資料檔必須已存在，也就是至少寫入過一個餐點種子）。作法與原因見檔頭「故障注入」。
-function blockWrites(userDataDir: string): void {
-  const file = path.join(userDataDir, MEALS_FILE);
-  if (!fs.existsSync(file)) throw new Error('資料檔尚未建立，無法製造寫入失敗（launchWithMeals 至少要有一個餐點種子）');
-  if (process.platform === 'win32') fs.chmodSync(file, 0o444);
-  else fs.chmodSync(userDataDir, 0o555);
-}
-
-// 解除封鎖，讓之後的寫入（含「重試」）成功
-function allowWrites(userDataDir: string): void {
-  if (!fs.existsSync(userDataDir)) return;
-  const file = path.join(userDataDir, MEALS_FILE);
-  if (process.platform === 'win32') {
-    if (fs.existsSync(file)) fs.chmodSync(file, 0o666);
-  } else {
-    fs.chmodSync(userDataDir, 0o755);
-  }
 }
 
 // ---------- #14 的不足彈窗 ----------
@@ -710,11 +671,11 @@ test('新增與儲存時段失敗時保留輸入且資料不變', async () => {
   });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
+    const { app, page, userDataDir } = launched;
     const baseline = await captureBaseline(page, userDataDir, '午餐');
     expect(baseline.badges).toEqual({ 早餐: 0, 午餐: 3, 晚餐: 1, 宵夜: 0 });
     expect(baseline.rows).toEqual(['排骨飯', '雞腿飯', '炒麵']);
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
 
     // --- AC-1（一般新增）：勾午餐與晚餐，按「新增」但寫入失敗 ---
     const add = await openAdd(page);
@@ -770,10 +731,10 @@ test('編輯失敗後取消維持原名重試成功套用', async () => {
   });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
+    const { app, page, userDataDir } = launched;
     const baseline = await captureBaseline(page, userDataDir, '午餐');
     expect(baseline.rows).toEqual(['牛肉面', '排骨飯', '雞腿飯']);
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
 
     // --- AC-2 前半：把「牛肉面」改成「牛肉麵」，按儲存但寫入失敗；按「取消」 ---
     const first = await openEdit(page, '牛肉面');
@@ -809,7 +770,7 @@ test('編輯失敗後取消維持原名重試成功套用', async () => {
     await expectFormKept(reopened, '牛肉麵', ['午餐']);
     await expectUnchangedWhileOpen(page, userDataDir, baseline, '重試仍失敗');
 
-    allowWrites(userDataDir);
+    await liftFaults(app);
     await retryButton(reopened).click();
     await expect(reopened, '重試成功後表單關閉').toBeHidden();
 
@@ -843,11 +804,11 @@ test('刪除失敗時對話框保留且餐點仍在', async () => {
   });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
+    const { app, page, userDataDir } = launched;
     const baseline = await captureBaseline(page, userDataDir, '早餐');
     expect(baseline.badges).toEqual({ 早餐: 4, 午餐: 0, 晚餐: 0, 宵夜: 3 });
     expect(baseline.rows).toEqual(['漢堡', '蛋餅', '吐司', '飯糰']);
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
 
     // --- AC-3：確認刪除「漢堡」但寫入失敗 ---
     const dialog = await openDelete(page, '漢堡');
@@ -888,10 +849,10 @@ test('失敗後重開資料為失敗前內容且無暫存檔', async () => {
       tab: '午餐',
     });
     current = first;
-    const { page, userDataDir } = first;
+    const { app, page, userDataDir } = first;
     const baseline = await captureBaseline(page, userDataDir, '午餐');
     expect(baseline.badges).toEqual({ 早餐: 0, 午餐: 4, 晚餐: 0, 宵夜: 1 });
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
 
     // --- AC-4：新增失敗 → 取消 ---
     const add = await openAdd(page);
@@ -927,7 +888,6 @@ test('失敗後重開資料為失敗前內容且無暫存檔', async () => {
 
     // --- 關閉 App，再重新開啟 ---
     await closeOnly(first);
-    allowWrites(userDataDir);
     expect(sameBytes(userDataDir, baseline.bytes), '關閉 App 後資料檔位元組與失敗前相同').toBe(true);
     expect(() => readMealsJson(userDataDir), '資料檔可完整解析').not.toThrow();
     const strings = collectStrings(readMealsJson(userDataDir));
@@ -960,8 +920,8 @@ test('錯誤訊息只有固定文字', async () => {
   });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
-    blockWrites(userDataDir);
+    const { app, page, userDataDir } = launched;
+    await setFaults(app, ['meals-write']);
 
     // --- AC-5：四種寫入失敗（新增、儲存時段、編輯、刪除）的錯誤框都只有固定文字 ---
     const add = await openAdd(page);
@@ -1023,7 +983,7 @@ test('窄版儲存與刪除失敗畫面完整顯示', async () => {
   try {
     const { app, page, userDataDir } = launched;
     const baseline = await captureBaseline(page, userDataDir, '午餐');
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
 
     // --- AC-6（新增儲存失敗）：先在桌面寬度開啟並填好表單，縮小視窗後才按「新增」 ---
     const longName = '紅燒半筋半肉牛麵';
@@ -1085,9 +1045,9 @@ test('新增失敗後重試仍失敗再解除後重試成功', async () => {
   });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
+    const { app, page, userDataDir } = launched;
     const baseline = await captureBaseline(page, userDataDir, '午餐');
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
 
     const add = await openAdd(page);
     await nameInput(add).fill('牛肉麵');
@@ -1102,7 +1062,7 @@ test('新增失敗後重試仍失敗再解除後重試成功', async () => {
     await expectUnchangedWhileOpen(page, userDataDir, baseline, '新增重試仍失敗');
 
     // 解除後按「重試」：以同樣的內容再寫一次，成功則關閉表單並套用變更
-    allowWrites(userDataDir);
+    await liftFaults(app);
     await retryButton(add).click();
     await expect(add, '重試成功後表單關閉').toBeHidden();
     expect(await rowNames(page)).toEqual(['排骨飯', '雞腿飯', '炒麵', '牛肉麵']);
@@ -1133,10 +1093,10 @@ test('刪除失敗後重試仍失敗再解除後重試刪除成功', async () =>
   });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
+    const { app, page, userDataDir } = launched;
     const baseline = await captureBaseline(page, userDataDir, '早餐');
     expect(baseline.badges).toEqual({ 早餐: 4, 午餐: 0, 晚餐: 0, 宵夜: 4 });
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
 
     const dialog = await openDelete(page, '漢堡');
     await confirmDeleteButton(dialog).click();
@@ -1148,7 +1108,7 @@ test('刪除失敗後重試仍失敗再解除後重試刪除成功', async () =>
     await expectUnchangedWhileOpen(page, userDataDir, baseline, '刪除重試仍失敗');
 
     // 解除後按「重試刪除」：成功則關閉確認框，所有時段移除
-    allowWrites(userDataDir);
+    await liftFaults(app);
     await retryDeleteButton(dialog).click();
     await expect(dialog, '重試刪除成功後確認框關閉').toBeHidden();
     await expectNoPopup(page, '刪除後早餐仍有 3 個，不應跳窗');
@@ -1178,8 +1138,8 @@ test('刪除失敗文字以文字節點顯示名稱與時段', async () => {
   });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
-    blockWrites(userDataDir);
+    const { app, page } = launched;
+    await setFaults(app, ['meals-write']);
 
     // SEC-A #3：名稱 `<i>炸</i>`（剛好 8 個字）逐字顯示在錯誤框內，不會被解析成元素
     const dialog = await openDelete(page, '<i>炸</i>');
@@ -1207,7 +1167,7 @@ test('寫入失敗不清除轉盤結果成功後才清除', async () => {
   });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
+    const { app, page } = launched;
 
     // 先轉出一個結果（減少動畫時結果立即出現）
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1226,7 +1186,7 @@ test('寫入失敗不清除轉盤結果成功後才清除', async () => {
     expect(result?.label).toBe('午餐');
     const name = result?.name ?? '';
     expect(['排骨飯', '雞腿飯', '炒麵']).toContain(name);
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
 
     // 編輯作為結果的餐點，寫入失敗：結果必須維持（G5 的清除只在寫入成功後才發生）
     const edit = await openEdit(page, name);
@@ -1245,7 +1205,7 @@ test('寫入失敗不清除轉盤結果成功後才清除', async () => {
     expect(await readResult(page), '刪除失敗時結果不得清除').toEqual(result);
 
     // 解除後重試刪除成功：該結果清除（G5）
-    allowWrites(userDataDir);
+    await liftFaults(app);
     await retryDeleteButton(del).click();
     await expect(del).toBeHidden();
     await dismissNotEnoughPopup(page); // 午餐剩 2 個，#14 的彈窗可能出現
