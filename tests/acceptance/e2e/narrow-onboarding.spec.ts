@@ -19,7 +19,9 @@
 //  - 沿用 #21 的定位：說明卡＝同時含「略過引導」按鈕與步驟膠囊「n／3」的最內層元素；按鈕「略過引導／上一步／下一步／開始新增餐點」；
 //    聚光與遮罩沒有 DOM 契約，所以以截圖像素比對（聚光處與「結束引導後的同一畫面」相同、其餘處明顯較暗）。
 //  - 窄版步驟 2 的目標＝結果區的「新增〇〇餐點」按鈕（Issue AC-1）；桌面步驟 2 的目標是清單標題的「新增餐點」按鈕（#21）。
-//  - 說明卡內文：設計稿 54 寫「按「新增午餐餐點」」，#21 與 #28 Issue 說「文字不變」（「新增餐點」）。兩者衝突，所以窄版只斷言標題「新增餐點」，不斷言內文。
+//  - 說明卡內文（followups Q-21，DC-07、DC-08＝B、DC-09＝A）：窄版步驟 2（目前時段不足 3 個）內文是「每個時段至少要 3 個餐點才能轉盤。按「新增〇〇餐點」輸入名稱
+//    （最多 8 個字）並勾選適合的時段；同一個餐點可以勾好幾個時段，不用重複輸入。」（〇〇為目前時段），在 AC-1 測試斷言（STEPS 的 body）。
+//    步驟 1、3 沿用 #21 的文字（DC-07、DC-09＝A，沒有窄版專屬文字），本檔只斷言標題與按鈕。
 //  - 說明卡寬度＝min(W − 32, 640)，W 為內容寬；垂直捲軸可能占 15px，所以接受 innerWidth 或 documentElement.clientWidth 算出的寬度（誤差 ≤ 2px）。
 //  - 說明卡位置：目標下方的空間（扣掉說明卡高度與 24px 間距後）放得下就在目標下方，放不下（小於說明卡高度）就在目標上方；介於兩者之間不指定。
 //  - 「目標不在可視範圍」：Issue 沒定義怎麼造出；本檔把頁面縮放（webContents.setZoomFactor）調到 1.3／1.6／2.0，
@@ -53,15 +55,23 @@ interface WindowSize extends Size {
 }
 const MIN_OUTER: WindowSize = { kind: 'outer', width: 480, height: 600 };
 
-// 三步引導各步的標題與按鈕（Issue #21「三步聚光燈」逐字；內文見檔頭假設，窄版不斷言）
+// 三步引導各步的標題與按鈕（Issue #21「三步聚光燈」逐字）；步驟 2 另有窄版內文 body（Issue #28 規則「窄版步驟 2 的內文」，DC-08＝B），
+// 〇〇代入目前時段。只適用目前時段不足 3 個的情況（3 個以上時內文用桌面步驟 2 的文字，見 Issue #28 AC-10）；步驟 1、3 沒有窄版專屬文字，不斷言內文。
 interface StepSpec {
   n: 1 | 2 | 3;
   title: string;
   buttons: readonly string[];
+  body?: (label: Label) => string;
 }
 const STEPS: readonly StepSpec[] = [
   { n: 1, title: '先選時段', buttons: [SKIP, NEXT] },
-  { n: 2, title: '新增餐點', buttons: [SKIP, PREV, NEXT] },
+  {
+    n: 2,
+    title: '新增餐點',
+    buttons: [SKIP, PREV, NEXT],
+    body: (label) =>
+      `每個時段至少要 3 個餐點才能轉盤。按「新增${label}餐點」輸入名稱（最多 8 個字）並勾選適合的時段；同一個餐點可以勾好幾個時段，不用重複輸入。`,
+  },
   { n: 3, title: '轉盤決定', buttons: [SKIP, PREV, START] },
 ];
 
@@ -540,6 +550,12 @@ test('窄版引導步驟二指向結果區的新增按鈕', async () => {
     await expectStep(page, 2);
     await settleLayout(page);
     expect(await outerSizeOf(app), '視窗外框應仍為 480×600').toEqual([MIN_OUTER.width, MIN_OUTER.height]);
+
+    // 說明卡內文：窄版步驟 2 的文字，〇〇為目前時段（空餐點庫，目前時段必然不足 3 個；Issue #28 規則、DC-08＝B）
+    const label = await currentPeriod(page);
+    const body = STEPS[1].body;
+    if (body === undefined) throw new Error('STEPS[1] 應有窄版步驟 2 內文');
+    await expect(guideCard(page), `窄版步驟 2：內文應為「${body(label)}」`).toContainText(body(label));
 
     // 說明卡：寬同內容欄、完整在畫面內、頁面沒有水平溢出
     const vp = await viewportOf(page);
