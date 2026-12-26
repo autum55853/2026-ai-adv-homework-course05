@@ -1,0 +1,353 @@
+// 驗收測試共用的啟動模組（契約 docs/specs/test-contract.md §9.1，QA 負責維護）。
+// 這不是 *.spec.ts，Playwright 不會把它當成測試；各測試檔只從這裡 import 啟動、種子、尺寸、彈窗處理等 helper，
+// 不再各自複製。啟動一律經 launchApp(plan)，日後要改啟動方式只改這裡。
+//
+// 對應契約條文：
+//  - §9.2 LaunchPlan 形狀、§9.3 種子、§9.4 啟動後的步驟、§9.5 共用 helper
+//  - §2.2 hunger-meals.json、§2.3 hunger-settings.json（種子格式）、§2.6.2／§2.7 App 檔案辨識（appFiles）
+//  - §4.2.2 setFaults／liftFaults、§4.4.3 forceNextResult（Q-18）、§5.1 fakeOpenExternal、§6.2.4 applySize
+//
+// 契約沒有定義、本檔採用的解讀見各函式的註解（標「解讀」）；QA 回報已列為待釐清問題。
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { _electron as electron, expect } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
+
+// ---------- 型別與常數 ----------
+
+export const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
+export type Label = (typeof LABELS)[number];
+
+// 時段 id（契約 §3.2），順序即固定順序
+const PERIOD_IDS: Readonly<Record<Label, string>> = {
+  早餐: 'breakfast',
+  午餐: 'lunch',
+  晚餐: 'dinner',
+  宵夜: 'latenight',
+};
+
+// 視窗尺寸（契約 §6.2.4）：'outer'＝外框（setSize／getSize）；'content'＝內容區（setContentSize／innerWidth×innerHeight）
+export interface WindowSize {
+  kind: 'outer' | 'content';
+  width: number;
+  height: number;
+}
+
+const WIDE: WindowSize = { kind: 'content', width: 1280, height: 800 };
+
+export interface MealSeed {
+  name: string;
+  periods: readonly Label[];
+}
+
+export interface LaunchPlan {
+  // 依建立順序；給了就以種子寫入 hunger-meals.json，不經畫面新增。給空陣列＝空餐點庫（§9.3）；不給＝不寫餐點庫檔。
+  meals?: readonly MealSeed[];
+  // 預設 'completed'（寫入已完成的設定檔）；'show'＝不寫設定檔、meals 必須未給或為空（第一次使用，引導會出現）
+  onboarding?: 'completed' | 'show';
+  // 啟動後切到的時段；預設第一個餐點的第一個時段
+  tab?: Label;
+  // 沿用既有目錄（重開 App）；不給則新建暫存目錄
+  userDataDir?: string;
+  // 啟動前再放檔案（損毀檔、紀錄檔等）；在種子寫完之後執行，所以可以覆寫種子
+  beforeLaunch?: (userDataDir: string) => void;
+  // HUNGER_TEST_FAULTS（契約 §4.3）
+  faults?: readonly string[];
+  // false：不等主畫面（錯誤畫面情境）；預設 true
+  mainScreen?: boolean;
+  // 準備完成後調整尺寸（§6.2.4）；預設內容區 1280×800
+  size?: WindowSize;
+}
+
+export interface Launched {
+  app: ElectronApplication;
+  page: Page;
+  userDataDir: string;
+}
+
+// ---------- 種子（契約 §9.3、§2.2、§2.3） ----------
+
+// createdAt 的固定基準時間（§2.1.5 格式，本機時間位移固定為 +08:00）；每筆加 1 秒
+const SEED_BASE_MS = Date.parse('2026-12-25T12:00:00+08:00');
+const SEED_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+function seedTime(index: number): string {
+  return `${new Date(SEED_BASE_MS + index * 1000 + SEED_OFFSET_MS).toISOString().slice(0, 19)}+08:00`;
+}
+
+function seedId(index: number): string {
+  return `m-${String(index + 1).padStart(4, '0')}`;
+}
+
+function writeJson(file: string, value: unknown): void {
+  // UTF-8、無 BOM（§2.1.2）
+  fs.writeFileSync(file, JSON.stringify(value, null, 2), 'utf8');
+}
+
+// 依 plan 寫入 hunger-meals.json 與 hunger-settings.json（啟動前呼叫）
+function writeSeeds(userDataDir: string, plan: LaunchPlan): void {
+  fs.mkdirSync(userDataDir, { recursive: true });
+  const onboarding = plan.onboarding ?? 'completed';
+  if (onboarding === 'show' && plan.meals !== undefined && plan.meals.length > 0) {
+    throw new Error("launchApp：onboarding 為 'show'（第一次使用）時 meals 必須未給或為空（契約 §9.2）");
+  }
+  if (plan.meals !== undefined) {
+    writeJson(path.join(userDataDir, 'hunger-meals.json'), {
+      version: 1,
+      meals: plan.meals.map((meal, index) => ({
+        id: seedId(index),
+        name: meal.name,
+        // App 寫出時依 §3.2 的固定順序；種子也照這個順序
+        periods: LABELS.filter((label) => meal.periods.includes(label)).map((label) => PERIOD_IDS[label]),
+        createdAt: seedTime(index),
+      })),
+    });
+  }
+  if (onboarding === 'completed') {
+    writeJson(path.join(userDataDir, 'hunger-settings.json'), { version: 1, onboardingCompleted: true });
+  }
+}
+
+// ---------- 啟動與關閉 ----------
+
+// 啟動 App 並準備初始狀態（契約 §9.4）。唯一的啟動入口。
+//
+// 解讀（契約未明寫）：
+//  - plan.meals 未給＝不寫 hunger-meals.json（「引導已完成但餐點庫不存在」，§9.3），主畫面不會出現；
+//    要「空餐點庫」必須明確給 meals: []。
+//  - onboarding 為 'show' 時引導就是受測對象，所以不略過引導、不處理彈窗、不切分頁（只等分頁出現並調成預設尺寸）。
+export async function launchApp(plan: LaunchPlan = {}): Promise<Launched> {
+  const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
+  writeSeeds(userDataDir, plan);
+  plan.beforeLaunch?.(userDataDir);
+
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined) env[key] = value;
+  }
+  // 不要讓外部環境影響測試：故障注入只由 plan 指定；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
+  delete env.HUNGER_TEST_FAULTS;
+  delete env.ELECTRON_RUN_AS_NODE;
+  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
+  if (plan.faults !== undefined && plan.faults.length > 0) env.HUNGER_TEST_FAULTS = plan.faults.join(',');
+
+  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
+  const launched: Launched = { app, page: await app.firstWindow(), userDataDir };
+  try {
+    const { page } = launched;
+    await page.waitForLoadState('load');
+    // 一般動畫為預設（需要立即結果的測試再自行切成減少動畫）
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    if (plan.mainScreen === false) {
+      if (plan.size !== undefined) await applySize(app, page, plan.size);
+      return launched;
+    }
+    // 引導顯示時背景可能 inert／aria-hidden（契約 §7.1.3），所以用 CSS 選擇器數分頁
+    await expect(page.locator('[role="tab"]')).toHaveCount(4);
+    await applySize(app, page, WIDE);
+
+    if ((plan.onboarding ?? 'completed') === 'completed') {
+      // 種子已完成引導時引導不會出現，skipOnboardingIfShown 保留作保險；開啟時預選的時段依電腦時間，
+      // 可能停在不足時段，所以 dismissAnyPopup 仍必要（資料載入需要一點時間，所以多等一下）。
+      const skipped = await skipOnboardingIfShown(page, 1500);
+      await dismissAnyPopup(page, skipped ? 300 : 600);
+      const target = plan.tab ?? plan.meals?.[0]?.periods[0];
+      if (target !== undefined) await selectTab(page, target);
+    }
+    if (plan.size !== undefined) await applySize(app, page, plan.size);
+  } catch (error) {
+    await closeApp(launched);
+    throw error;
+  }
+  return launched;
+}
+
+// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：
+// finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
+//   finally { cleanupError = await closeApp(launched); }
+//   if (cleanupError) throw cleanupError;
+// 需要「關閉後同目錄重開」的測試，先自己 app.close()，最後一次再呼叫 closeApp。
+export async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
+  await app.close().catch(() => undefined);
+  try {
+    // 測試可能把資料檔做成資料夾，force 遞迴刪除即可
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    return undefined;
+  } catch (error) {
+    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
+    return error;
+  }
+}
+
+// ---------- 引導與彈窗（契約 §9.5） ----------
+
+// 看到「略過引導」就按；timeoutMs 內都沒出現回傳 false
+export async function skipOnboardingIfShown(page: Page, timeoutMs: number): Promise<boolean> {
+  const skip = page.getByRole('button', { name: '略過引導', exact: true });
+  try {
+    await skip.waitFor({ state: 'visible', timeout: timeoutMs });
+  } catch {
+    return false;
+  }
+  await skip.click();
+  await expect(skip).toBeHidden();
+  return true;
+}
+
+const ANY_POPUP = /(早餐|午餐|晚餐|宵夜)(還不能轉盤|只剩 \d 個餐點)/;
+
+// 名稱符合 ANY_POPUP 的 dialog 若出現就按「稍後再說」；timeoutMs 內都沒出現視為沒有
+export async function dismissAnyPopup(page: Page, timeoutMs: number): Promise<void> {
+  const popup = page.getByRole('dialog', { name: ANY_POPUP });
+  try {
+    await popup.waitFor({ state: 'visible', timeout: timeoutMs });
+  } catch {
+    return;
+  }
+  await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
+  await expect(popup).toBeHidden();
+}
+
+// 切到指定時段（§9.4 的「切到 tab」）；點分頁後可能跳不足彈窗，一併關掉
+async function selectTab(page: Page, label: Label): Promise<void> {
+  await page.locator('[role="tab"]').filter({ hasText: label }).click();
+  await dismissAnyPopup(page, 500);
+  await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
+}
+
+// ---------- 視窗尺寸（契約 §6.2.4） ----------
+
+function outerSizeOf(app: ElectronApplication): Promise<number[]> {
+  return app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize());
+}
+
+// 等版面重排完成（兩個 animation frame ＋ 一小段時間）
+async function settleLayout(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.waitForTimeout(200);
+}
+
+// 把視窗調成指定尺寸並等到讀回值相符、版面重排完成。
+// 'outer'：setSize 後 getSize 要等於指定值（低於最小尺寸時 Electron 會停在最小尺寸，所以比最小更小的情境
+// 〔#27 AC-1〕不用本函式驗證讀回值，由測試自己呼叫 setSize）。'content'：setContentSize 後 innerWidth×innerHeight 要等於指定值。
+export async function applySize(app: ElectronApplication, page: Page, size: WindowSize): Promise<void> {
+  if (size.kind === 'outer') {
+    await app.evaluate(({ BrowserWindow }, s) => {
+      BrowserWindow.getAllWindows()[0].setSize(s.width, s.height);
+    }, size);
+    await expect
+      .poll(() => outerSizeOf(app), { message: `外框尺寸應為 ${size.width}×${size.height}` })
+      .toEqual([size.width, size.height]);
+  } else {
+    await app.evaluate(({ BrowserWindow }, s) => {
+      BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
+    }, size);
+    await expect
+      .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), {
+        message: `內容區尺寸應為 ${size.width}×${size.height}`,
+      })
+      .toEqual([size.width, size.height]);
+  }
+  await settleLayout(page);
+}
+
+// ---------- 故障注入（契約 §4.2.2、§4.3） ----------
+
+// App 執行中加上故障：main 每次執行可注入故障的動作時重新取值（§4.2.1），不需要重啟
+export async function setFaults(app: ElectronApplication, faults: readonly string[]): Promise<void> {
+  await app.evaluate((_electron, value) => {
+    process.env.HUNGER_TEST_FAULTS = value;
+  }, faults.join(','));
+}
+
+// 解除故障
+export async function liftFaults(app: ElectronApplication): Promise<void> {
+  await app.evaluate(() => {
+    delete process.env.HUNGER_TEST_FAULTS;
+  });
+}
+
+// ---------- shell.openExternal（契約 §5.1） ----------
+
+export type OpenMode = 'success' | 'fail';
+
+// 'fail' 模式丟出的錯誤訊息；測試用它確認 App 不把錯誤訊息顯示在畫面上（#22）
+export const OPEN_FAIL_MESSAGE = 'QA-SIMULATED-LAUNCH-FAILURE-7f3a';
+
+// 把 main 的 shell.openExternal 換成記錄器：之後的呼叫只記錄 url、不開瀏覽器。
+// 'success'：回傳成功；'fail'：丟出錯誤（等同真實的 openExternal 回報失敗，Promise reject）。
+// 記錄放在 main 的 globalThis.__qaMaps（{ calls, mode, message }），沿用 QA 現行寫法，
+// 讓各測試檔既有的 openCalls／setOpenMode 繼續可用；重複呼叫會保留既有的 calls。
+export async function fakeOpenExternal(app: ElectronApplication, mode: OpenMode): Promise<void> {
+  await app.evaluate(
+    ({ shell }, arg) => {
+      const g = globalThis as unknown as { __qaMaps?: { calls: string[]; mode: string; message: string } };
+      const state = { calls: g.__qaMaps?.calls ?? [], mode: arg.mode, message: arg.message };
+      g.__qaMaps = state;
+      shell.openExternal = async (url: string) => {
+        state.calls.push(String(url));
+        if (state.mode === 'fail') throw new Error(state.message);
+      };
+    },
+    { mode, message: OPEN_FAIL_MESSAGE },
+  );
+}
+
+// ---------- App 檔案辨識（契約 §2.7） ----------
+
+// 契約 §2.6.2 的暫存檔名
+const TEMP_FILE_RE = /^hunger-(meals|settings|map-log)\.json\.\d+-[0-9a-f]{8}\.tmp$/;
+// 契約 §2.5.1 的舊檔名（錨定完整比對；N 從 2 起算）
+const BACKUP_FILE_RE = /^hunger-(map-log|meals)\.corrupt-\d{8}-\d{6}(-\d+)?\.json$/;
+const FORMAL_FILES: readonly string[] = ['hunger-meals.json', 'hunger-settings.json', 'hunger-map-log.json'];
+
+export interface AppFiles {
+  // §2.7.4 涵蓋的所有項目（正式檔、舊檔、暫存檔殘留，以及任何以 hunger- 開頭的項目），已排序
+  all: string[];
+  // §2.7.1 正式檔（存在者）
+  formal: string[];
+  // §2.7.2 舊檔（存在者）
+  backups: string[];
+  // §2.7.3 暫存檔殘留（符合 §2.6.2 的項目）
+  tempResidue: string[];
+}
+
+// 列出 userData 根目錄中屬於 App 資料的項目（含資料夾形式的項目）。
+// userData 中其他項目（Cache、Local Storage、Preferences 等）一律不列入（§2.7.4）。
+export function appFiles(dir: string): AppFiles {
+  const names = fs.readdirSync(dir).sort();
+  return {
+    all: names.filter((name) => name.startsWith('hunger-') || FORMAL_FILES.includes(name) || BACKUP_FILE_RE.test(name) || TEMP_FILE_RE.test(name)),
+    formal: names.filter((name) => FORMAL_FILES.includes(name)),
+    backups: names.filter((name) => BACKUP_FILE_RE.test(name)),
+    tempResidue: names.filter((name) => TEMP_FILE_RE.test(name)),
+  };
+}
+
+// ---------- 轉盤亂數（契約 §4.4、followups Q-18） ----------
+
+// 讓「下一次」轉盤轉到第 k 個（0 起算、依 §2.2.3 順序）扇區，n 為扇區總數：
+// 把頁面的全域 Math.random 換成回傳 (k + 0.5) / n 的函式（§4.4.3）。按下轉盤的當下 renderer 才取亂數（§4.4.2），
+// 所以呼叫本函式後只要照常按「轉盤！」一次即可。
+//
+// 解讀：替換是「一次性」的——被呼叫第一次後立刻還原成原本的 Math.random 並回傳指定值，
+// 之後的轉盤（含「再轉一次」）恢復真實亂數。重複呼叫不會疊加（永遠還原成最初的 Math.random）。
+// 若在按下轉盤之前頁面有別的程式呼叫了 Math.random，那次呼叫會用掉指定值（現行 renderer 沒有這種呼叫；
+// 日後如果有，回報主 agent 轉 Spec 處理）。
+export async function forceNextResult(page: Page, k: number, n: number): Promise<void> {
+  if (!Number.isInteger(n) || n < 1) throw new Error(`forceNextResult：n 必須是正整數（收到 ${n}）`);
+  if (!Number.isInteger(k) || k < 0 || k >= n) throw new Error(`forceNextResult：k 必須在 0 到 ${n - 1} 之間（收到 ${k}）`);
+  await page.evaluate(
+    (arg) => {
+      const g = globalThis as unknown as { __qaRandomOriginal?: () => number };
+      g.__qaRandomOriginal ??= Math.random;
+      const original = g.__qaRandomOriginal;
+      Math.random = () => {
+        Math.random = original;
+        return (arg.k + 0.5) / arg.n;
+      };
+    },
+    { k, n },
+  );
+}
