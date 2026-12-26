@@ -1,4 +1,4 @@
-// QA 驗收測試：Issue #19 AC-1 至 AC-6（六條都是 integration，沒有單元測試），另加四個「額外」測試（見下方「額外測試」）
+// QA 驗收測試：Issue #19 AC-1 至 AC-6、AC-11（都是 integration，沒有單元測試），另加四個「額外」測試（見下方「額外測試」）
 // 依據：Issue #19「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/27、28、49、51 與 docs/design/README.md §4.6「儲存失敗」、§4.7「刪除失敗」、§4.10、§8.3「對話框」。
 //
@@ -47,6 +47,11 @@
 //    對話框共用窄版規則（Issue #12）：寬 = 內容寬 − 32、最大高 = 內容高 − 32、置中；標題列與底部按鈕列固定、中間內容在對話框內垂直捲動。
 //    「錯誤框在可捲動內容區最上方」＝錯誤框的最近可垂直捲動祖先（overflow-y 為 auto／scroll、且不是對話框本身）存在，
 //    錯誤框是該區塊內最上面的內容，「取消」「重試」「重試刪除」不在該區塊內（固定在底部）。
+//  - 錯誤框內文的寬窄版（followups Q-20，DC-05＝B、契約 §6.2.6）：依「當下」的 W（window.innerWidth）< 640 擇一，
+//    expectSaveFailed／expectDeleteFailed 讀 innerWidth 決定期望的固定文字，另一組不得出現；AC-5 在 1280 寬度跑，斷言寬版；
+//    AC-6 在外框 480×600 跑，斷言窄版。
+//  - AC-11（DC-06＝A）：刪除失敗時確認框其餘內容不變——說明、時段標籤、各時段的「刪除後〇〇只剩 N 個，還差 M 個才能轉盤」、
+//    「只想讓它離開某個時段？請改用「編輯」取消勾選。」都沿用 #17 的文字，失敗前後都在；錯誤框在確認框最上方（說明之上）。
 //  - G5：作為結果的餐點被編輯或刪除並「成功」時，該結果清除（PRD G5）；寫入失敗時結果必須維持。減少動畫時結果立即出現（沿用 #13、#16）。
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -62,11 +67,21 @@ const MEALS_FILE = 'hunger-meals.json';
 // Issue「規則或規格」規定的固定文字
 const SAVE_FAILED_TITLE = '儲存失敗，資料沒有變更';
 const SAVE_FAILED_BODY = '無法寫入這台電腦的資料檔。你輸入的內容都還在，可以按「重試」再存一次，或按「取消」放棄。';
+// 對話框窄版（契約 §6.2.6：W = window.innerWidth < 640）的內文，逐字取自設計稿 49、51（followups Q-20，DC-05＝B）
+const SAVE_FAILED_BODY_NARROW = '你輸入的內容還在。可以按「重試」再存一次，或取消。';
 const DELETE_FAILED_TITLE = '刪除失敗，資料沒有變更';
 
 function deleteFailedBody(name: string, labels: readonly Label[]): string {
   return `無法寫入這台電腦的資料檔，「${name}」仍在${labels.join('與')}。可以再試一次，或取消。`;
 }
+
+function deleteFailedBodyNarrow(name: string, labels: readonly Label[]): string {
+  return `「${name}」仍在${labels.join('與')}。可以重試，或取消。`;
+}
+
+// 刪除確認框的其餘內容（#17；DC-06＝A：寫入失敗時全部照常顯示）
+const DELETE_DESCRIPTION = '會從整個餐點庫刪除，以下所有時段都會同時移除它：';
+const ONLY_REMOVE_NOTE = '只想讓它離開某個時段？請改用「編輯」取消勾選。';
 
 interface Size {
   width: number;
@@ -380,24 +395,41 @@ async function openDelete(page: Page, name: string): Promise<Locator> {
 
 // ---------- 失敗畫面的斷言 ----------
 
-// 儲存失敗（新增、編輯、撞名儲存時段）：表單保持開啟，頂部有錯誤框，頁尾改為「取消」「重試」且重試取得焦點，原本的主要按鈕消失
+// 對話框是否為窄版（契約 §6.2.6：W = window.innerWidth < 640，依「當下」的 W 判定）
+async function isNarrowDialog(page: Page): Promise<boolean> {
+  return page.evaluate(() => window.innerWidth < 640);
+}
+
+// 儲存失敗（新增、編輯、撞名儲存時段）：表單保持開啟，頂部有錯誤框，頁尾改為「取消」「重試」且重試取得焦點，原本的主要按鈕消失。
+// 錯誤框內文依當下的 W 擇一：寬版 SAVE_FAILED_BODY、窄版 SAVE_FAILED_BODY_NARROW（另一組不得出現）
 async function expectSaveFailed(dialog: Locator, primary: Locator): Promise<void> {
+  const narrow = await isNarrowDialog(dialog.page());
   const alert = dialog.getByRole('alert');
   await expect(alert, '表單頂部應出現錯誤框（role="alert"）').toHaveCount(1);
   await expect(alert.getByText(SAVE_FAILED_TITLE, { exact: true })).toBeVisible();
-  await expect(alert.getByText(SAVE_FAILED_BODY, { exact: true })).toBeVisible();
+  await expect(alert.getByText(narrow ? SAVE_FAILED_BODY_NARROW : SAVE_FAILED_BODY, { exact: true }), narrow ? '窄版內文' : '寬版內文').toBeVisible();
+  await expect(alert.getByText(narrow ? SAVE_FAILED_BODY : SAVE_FAILED_BODY_NARROW, { exact: true }), '另一組內文不得出現').toHaveCount(0);
   await expect(cancelButton(dialog)).toBeVisible();
   await expect(retryButton(dialog)).toBeVisible();
   await expect(retryButton(dialog), '「重試」應取得焦點').toBeFocused();
   await expect(primary, '原本的主要按鈕應改為「重試」').toHaveCount(0);
 }
 
-// 刪除失敗：確認對話框保留，加錯誤框，頁尾改為「取消」「重試刪除」且重試刪除取得焦點，「刪除」消失
+// 刪除失敗：確認對話框保留，加錯誤框，頁尾改為「取消」「重試刪除」且重試刪除取得焦點，「刪除」消失。
+// 錯誤框內文依當下的 W 擇一：寬版 deleteFailedBody、窄版 deleteFailedBodyNarrow（另一組不得出現）
 async function expectDeleteFailed(dialog: Locator, name: string, labels: readonly Label[]): Promise<void> {
+  const narrow = await isNarrowDialog(dialog.page());
   const alert = dialog.getByRole('alert');
   await expect(alert, '確認對話框內應出現錯誤框（role="alert"）').toHaveCount(1);
   await expect(alert.getByText(DELETE_FAILED_TITLE, { exact: true })).toBeVisible();
-  await expect(alert.getByText(deleteFailedBody(name, labels), { exact: true })).toBeVisible();
+  await expect(
+    alert.getByText(narrow ? deleteFailedBodyNarrow(name, labels) : deleteFailedBody(name, labels), { exact: true }),
+    narrow ? '窄版內文' : '寬版內文',
+  ).toBeVisible();
+  await expect(
+    alert.getByText(narrow ? deleteFailedBody(name, labels) : deleteFailedBodyNarrow(name, labels), { exact: true }),
+    '另一組內文不得出現',
+  ).toHaveCount(0);
   await expect(cancelButton(dialog)).toBeVisible();
   await expect(retryDeleteButton(dialog)).toBeVisible();
   await expect(retryDeleteButton(dialog), '「重試刪除」應取得焦點').toBeFocused();
@@ -996,6 +1028,9 @@ test('窄版儲存與刪除失敗畫面完整顯示', async () => {
     await addButton(add).click();
 
     await expectSaveFailed(add, addButton(add));
+    // AC-6：外框 480×600 時錯誤框內文是窄版文字（DC-05＝B；expectSaveFailed 依當下的 W 擇一，這裡再明確斷言一次）
+    expect(await isNarrowDialog(page), '外框 480×600 時 W 應小於 640').toBe(true);
+    await expect(add.getByRole('alert').getByText(SAVE_FAILED_BODY_NARROW, { exact: true }), '窄版儲存失敗內文').toBeVisible();
     await expectNarrowDialog(add, view, '窄版新增失敗');
     await expectFormKept(add, longName, ['午餐', '晚餐']);
     await expectNarrowFailure(
@@ -1019,6 +1054,11 @@ test('窄版儲存與刪除失敗畫面完整顯示', async () => {
     await confirmDeleteButton(del).click();
 
     await expectDeleteFailed(del, '鮮蝦餛飩麵', ['午餐', '宵夜']);
+    // AC-6：窄版刪除失敗內文（DC-05＝B）
+    await expect(
+      del.getByRole('alert').getByText(deleteFailedBodyNarrow('鮮蝦餛飩麵', ['午餐', '宵夜']), { exact: true }),
+      '窄版刪除失敗內文',
+    ).toBeVisible();
     await expectNarrowDialog(del, view2, '窄版刪除失敗');
     await expectNarrowFailure(del, view2, [], [cancelButton(del), retryDeleteButton(del)], '窄版刪除失敗');
     expect(sameBytes(userDataDir, baseline.bytes), '窄版刪除失敗後資料檔不得改變').toBe(true);
@@ -1212,6 +1252,91 @@ test('寫入失敗不清除轉盤結果成功後才清除', async () => {
     await expect
       .poll(() => readResult(page), { timeout: 2000, message: '刪除成功後作為結果的餐點之結果應清除' })
       .toBeNull();
+  } finally {
+    cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// =====================================================================================================================
+// AC-11（QA 依裁決 DC-06＝A 新增）
+
+// 確認框的其餘內容（#17）：說明、所屬時段標籤、各時段「刪除後〇〇只剩 N 個，還差 M 個才能轉盤」、「只想讓它離開某個時段？…」提示
+async function expectDeleteDialogContent(dialog: Locator, labels: readonly Label[], leftByLabel: Readonly<Partial<Record<Label, number>>>, where: string): Promise<void> {
+  await expect(dialog.getByText(DELETE_DESCRIPTION, { exact: true }), `${where}：說明`).toBeVisible();
+  for (const label of LABELS) {
+    await expect(dialog.getByText(label, { exact: true }), `${where}：時段標籤「${label}」`).toHaveCount(labels.includes(label) ? 1 : 0);
+  }
+  for (const label of labels) {
+    const left = leftByLabel[label] ?? 0;
+    await expect(
+      dialog.getByText(`刪除後${label}只剩 ${left} 個，還差 ${3 - left} 個才能轉盤`, { exact: true }),
+      `${where}：「${label}」不足提醒`,
+    ).toBeVisible();
+  }
+  await expect(dialog.getByText(/^刪除後(早餐|午餐|晚餐|宵夜)只剩 \d+ 個，還差 \d+ 個才能轉盤$/), `${where}：不足提醒共 ${labels.length} 條`).toHaveCount(labels.length);
+  await expect(dialog.getByText(ONLY_REMOVE_NOTE, { exact: true }), `${where}：編輯提示`).toBeVisible();
+}
+
+// 錯誤框在確認框最上方：整個錯誤框位於說明文字上方
+async function expectAlertAboveDescription(dialog: Locator, where: string): Promise<void> {
+  const alertBox = await dialog.getByRole('alert').boundingBox();
+  const descriptionBox = await dialog.getByText(DELETE_DESCRIPTION, { exact: true }).boundingBox();
+  expect(alertBox, `${where}：錯誤框應有版面`).not.toBeNull();
+  expect(descriptionBox, `${where}：說明應有版面`).not.toBeNull();
+  expect((alertBox?.y ?? 0) + (alertBox?.height ?? 0), `${where}：錯誤框應在說明上方`).toBeLessThanOrEqual((descriptionBox?.y ?? -1) + 1);
+}
+
+test('刪除失敗時確認框其餘內容不變', async () => {
+  test.setTimeout(180_000);
+  // 「漢堡」勾早餐與宵夜，兩個時段各剛好 3 個：刪除後各只剩 2 個、都還差 1 個
+  const launched = await launchWithMeals({
+    meals: [
+      { name: '漢堡', periods: ['早餐', '宵夜'] },
+      { name: '蛋餅', periods: ['早餐'] },
+      { name: '吐司', periods: ['早餐'] },
+      { name: '鹹酥雞', periods: ['宵夜'] },
+      { name: '滷味', periods: ['宵夜'] },
+    ],
+    tab: '早餐',
+  });
+  let cleanupError: unknown;
+  try {
+    const { app, page, userDataDir } = launched;
+    const baseline = await captureBaseline(page, userDataDir, '早餐');
+    expect(baseline.badges).toEqual({ 早餐: 3, 午餐: 0, 晚餐: 0, 宵夜: 3 });
+    await setFaults(app, ['meals-write']);
+    const left = { 早餐: 2, 宵夜: 2 } as const;
+
+    // --- AC-11（寬版）：失敗前後確認框的其餘內容相同，錯誤框在最上方 ---
+    expect(await isNarrowDialog(page), '寬版：W 應不小於 640').toBe(false);
+    const wide = await openDelete(page, '漢堡');
+    await expectDeleteDialogContent(wide, ['早餐', '宵夜'], left, '寬版失敗前');
+    await expect(wide.getByRole('alert'), '失敗前沒有錯誤框').toHaveCount(0);
+    await confirmDeleteButton(wide).click();
+    await expectDeleteFailed(wide, '漢堡', ['早餐', '宵夜']);
+    await expectDeleteDialogContent(wide, ['早餐', '宵夜'], left, '寬版失敗後');
+    await expectAlertAboveDescription(wide, '寬版失敗後');
+    await expectUnchangedWhileOpen(page, userDataDir, baseline, '寬版刪除失敗');
+    await cancelButton(wide).click();
+    await expect(wide).toBeHidden();
+
+    // --- AC-11（外框 480×600）：先在寬版開啟確認框再縮小視窗，之後才按「刪除」（契約 §6.2.4） ---
+    const narrow = await openDelete(page, '漢堡');
+    const view = await shrinkToNarrow(app, page);
+    expect(await isNarrowDialog(page), '窄版：W 應小於 640').toBe(true);
+    await expectDeleteDialogContent(narrow, ['早餐', '宵夜'], left, '窄版失敗前');
+    await expect(narrow.getByRole('alert'), '窄版失敗前沒有錯誤框').toHaveCount(0);
+    await expectNarrowDialog(narrow, view, '窄版刪除確認');
+    await confirmDeleteButton(narrow).click();
+    await expectDeleteFailed(narrow, '漢堡', ['早餐', '宵夜']);
+    await expectDeleteDialogContent(narrow, ['早餐', '宵夜'], left, '窄版失敗後');
+    await expectAlertAboveDescription(narrow, '窄版失敗後');
+    // 窄版的主畫面版面屬 #27，不在本檔斷言：只確認資料檔位元組不變、沒有暫存檔
+    expect(sameBytes(userDataDir, baseline.bytes), '窄版刪除失敗後資料檔不得改變').toBe(true);
+    expect(strayTempEntries(userDataDir), '窄版刪除失敗後不得留下暫存檔').toEqual([]);
+    await cancelButton(narrow).click();
+    await expect(narrow).toBeHidden();
   } finally {
     cleanupError = await closeApp(launched);
   }
