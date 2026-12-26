@@ -46,7 +46,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { launchApp, liftFaults, setFaults } from './support/hunger-app';
+import { appFiles, launchApp, liftFaults, setFaults } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const MEALS_FILE = 'hunger-meals.json';
@@ -606,6 +606,27 @@ async function callRetryMapLog(page: Page): Promise<unknown> {
   });
 }
 
+// 在 renderer 呼叫復原類方法（契約 §3.3 R：retryLoad、resetMeals）；方法不存在回傳 'missing'
+async function callRecoveryApis(page: Page): Promise<{ resetMeals: unknown; retryLoad: unknown }> {
+  return page.evaluate(async () => {
+    const api = (window as unknown as { hunger?: Record<string, unknown> }).hunger;
+    const call = async (name: string): Promise<unknown> => {
+      const fn = api?.[name];
+      return typeof fn === 'function' ? await (fn as () => Promise<unknown>).call(api) : 'missing';
+    };
+    return { resetMeals: await call('resetMeals'), retryLoad: await call('retryLoad') };
+  });
+}
+
+// userData 中屬於 App 資料的項目（契約 §2.7.4）→ 位元組（十六進位）；資料夾為 'dir'
+function appFileBytes(userDataDir: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const name of appFiles(userDataDir).all) {
+    const full = path.join(userDataDir, name);
+    result[name] = fs.statSync(full).isDirectory() ? 'dir' : fs.readFileSync(full).toString('hex');
+  }
+  return result;
+}
 
 // 列舉 window.hunger（含一層巢狀物件）中名稱開頭是寫入動詞、且不是重試／重新開始／確認類的函式，各以幾種參數呼叫。
 // 回傳實際呼叫過的 API 名稱。API 名稱沒有契約，所以用名稱規則列舉（見檔頭假設）。
@@ -907,6 +928,29 @@ test('讀取失敗畫面期間拒絕所有寫入', async () => {
 
     await ctx.stop();
     expect(dataSnapshot(seed.dir), '關閉 App 後資料目錄仍沒有變化').toEqual(before);
+  });
+});
+
+test('讀取成功時呼叫復原類 API 被拒絕且不動任何檔案', async () => {
+  // AC-20：Given 餐點庫讀取成功、停在主畫面，When 經 preload 直接呼叫 resetMeals()（與 retryLoad()），
+  //        Then 回傳 { ok: false, error: 'locked' }，userData 的檔案清單與每個檔案的位元組都不變（契約 §3.1.4）
+  await runTest(async (ctx) => {
+    const { page, userDataDir } = await ctx.launch({ meals: LUNCH.map((name) => ({ name, periods: ['午餐'] })), tab: '午餐' });
+    await expectLunchMealsIntact(page, '讀取成功的主畫面');
+    await expect(errorTitle(page), '讀取成功：不是讀取失敗畫面').toHaveCount(0);
+    const before = appFileBytes(userDataDir);
+    expect(Object.keys(before), '起點：有效種子的餐點庫與設定檔都在').toEqual(expect.arrayContaining([MEALS_FILE, SETTINGS_FILE]));
+
+    const results = await callRecoveryApis(page);
+    expect(results.resetMeals, '讀取成功時呼叫 resetMeals()：回傳 { ok: false, error: "locked" }').toEqual({ ok: false, error: 'locked' });
+    expect(results.retryLoad, '讀取成功時呼叫 retryLoad()：回傳 { ok: false, error: "locked" }').toEqual({ ok: false, error: 'locked' });
+    await settle(page, 1500);
+
+    expect(appFileBytes(userDataDir), '檔案清單與每個檔案的位元組都不變（沒有改名、沒有建新檔）').toEqual(before);
+    expect(appFiles(userDataDir).backups, '沒有出現 hunger-meals.corrupt-* 舊檔').toEqual([]);
+    expect(mealBackups(userDataDir), '沒有出現餐點庫舊檔').toEqual([]);
+    await expectLunchMealsIntact(page, '呼叫復原類 API 後');
+    await expect(errorTitle(page), '呼叫後仍不是讀取失敗畫面').toHaveCount(0);
   });
 });
 
