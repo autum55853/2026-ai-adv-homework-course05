@@ -1,5 +1,6 @@
-// QA 驗收測試：Issue #20 AC-1 至 AC-17、AC-19（皆為 integration，沒有單元測試；測試名稱與 Issue「驗收測試」欄逐字一致；AC-18 另行補寫）
+// QA 驗收測試：Issue #20 AC-1 至 AC-19（皆為 integration，沒有單元測試；測試名稱與 Issue「驗收測試」欄逐字一致）
 // AC-12～AC-17（2026-12-26，契約批次 qa-sync，Q-05）：原本以「額外：」前綴列出的六個測試已去掉前綴，與 Issue 驗收測試欄一致。
+// AC-18（2026-12-26，契約批次 qa-sync，U-05）：結果保留彈窗關閉後的焦點（刪除其他餐點造成 → 相鄰列「刪除」；彈窗「新增午餐餐點」開表單後取消 → 結果卡內「＋ 新增午餐餐點」）。
 // AC-19（2026-12-26，契約 v3.4 §7.6，缺口 (b)）：檔尾的 integration 測試，結果卡內「＋ 新增午餐餐點」與結果保留彈窗兩個入口各一次（各自全新啟動）。
 // 依據：Issue #20「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/04、01、29、30、45 與 docs/design/README.md §4.2「結果卡生命週期（G5）」、§4.4、§8.3、§8.4。
@@ -1501,6 +1502,81 @@ test('結果保留彈窗以文字節點顯示結果名稱', async () => {
     cleanupError = await closeApp(launched);
   }
   if (cleanupError) throw cleanupError;
+});
+
+// =====================================================================================================================
+// AC-18（契約批次 qa-sync，U-05；契約 §7.6、§7.8，2026-12-26）：結果保留彈窗關閉後的焦點
+// =====================================================================================================================
+
+// 午餐剛好 3 個，依建立順序為「牛肉麵」「鍋貼」「飯糰」
+const FOCUS_LUNCH = ['牛肉麵', '鍋貼', '飯糰'] as const;
+
+// 準備 AC-18 的起點：結果是「牛肉麵」，確認刪除「鍋貼」，跳出「午餐只剩 2 個餐點」（尚未關閉）。回傳彈窗。
+async function deleteGyozaUnderBeefResult(page: Page): Promise<Locator> {
+  const result = await spinUntil(page, (r) => r.name === '牛肉麵', '「牛肉麵」');
+  await deleteMeal(page, '鍋貼');
+  return expectKeptPopup(page, '午餐', 2, result.name);
+}
+
+test('結果保留彈窗關閉後焦點移到相鄰列或結果區的新增按鈕', async () => {
+  test.setTimeout(420_000);
+
+  // --- 以「稍後再說」、Esc、✕ 關閉：觸發的「刪除 鍋貼」已不存在 → 焦點在原位置的下一列「刪除 飯糰」 ---
+  const closers: readonly { how: string; close: (page: Page, popup: Locator) => Promise<void> }[] = [
+    {
+      how: '「稍後再說」',
+      close: async (_page, popup) => {
+        await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
+      },
+    },
+    {
+      how: 'Esc',
+      close: async (page) => {
+        await page.keyboard.press('Escape');
+      },
+    },
+    {
+      how: '✕',
+      close: async (_page, popup) => {
+        await popup.getByRole('button', { name: '關閉', exact: true }).click();
+      },
+    },
+  ];
+  for (const { how, close } of closers) {
+    const launched = await launchWithMeals({ meals: only('午餐', FOCUS_LUNCH), tab: '午餐' });
+    let cleanupError: unknown;
+    try {
+      const { page } = launched;
+      const popup = await deleteGyozaUnderBeefResult(page);
+      await close(page, popup);
+      await expect(popup, `以${how}關閉彈窗`).toBeHidden();
+      await expect(
+        page.getByRole('button', { name: '刪除 飯糰', exact: true }),
+        `以${how}關閉後，焦點應在原位置的下一列「刪除 飯糰」`,
+      ).toBeFocused();
+    } finally {
+      cleanupError = await closeApp(launched);
+    }
+    if (cleanupError) throw cleanupError;
+  }
+
+  // --- 在彈窗按「新增午餐餐點」開啟新增表單後按「取消」：焦點在結果區（結果卡內）的「＋ 新增午餐餐點」 ---
+  const viaForm = await launchWithMeals({ meals: only('午餐', FOCUS_LUNCH), tab: '午餐' });
+  let formCleanupError: unknown;
+  try {
+    const { page } = viaForm;
+    const popup = await deleteGyozaUnderBeefResult(page);
+    await popup.getByRole('button', { name: /^[＋+]?\s*新增午餐餐點$/ }).click();
+    const dialog = addDialogOf(page);
+    await expect(dialog, '按彈窗的「新增午餐餐點」應開啟新增表單').toBeVisible();
+    await expect(popup, '開啟新增表單後彈窗關閉').toBeHidden();
+    await cancelButton(dialog).click();
+    await expect(dialog).toBeHidden();
+    await expect(cardAddButton(page, '午餐'), '表單取消後，焦點應在結果區的「＋ 新增午餐餐點」').toBeFocused();
+  } finally {
+    formCleanupError = await closeApp(viaForm);
+  }
+  if (formCleanupError) throw formCleanupError;
 });
 
 // =====================================================================================================================
