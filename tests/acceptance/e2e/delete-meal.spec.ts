@@ -2,13 +2,13 @@
 // 依據：Issue #17「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/22、50、11 與 docs/design/README.md §4.4 第 2 點、§4.7、§4.10、§8.3「對話框」。
 //
-// 啟動方式（Amber 裁決）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態。
-//   目前實作＝全新 userData 目錄＋經畫面新增餐點。日後 Spec 定義「測試啟動契約」
-//   （餐點庫 JSON 種子＋引導完成標記＋關閉不足彈窗的 helper）後，只需要改 launchWithMeals() 這一個函式。
-//   重開 App（驗證重開後資料仍在）也走同一個函式：傳入 userDataDir 即沿用該目錄，不再新建。
-//   #14 的「不足 3 個」彈窗會在空時段跳出擋住操作：launchWithMeals() 與 selectTab() 內以 dismissNotEnoughPopup() 寬鬆處理
-//   （若出現「〇〇還不能轉盤」彈窗就按「稍後再說」，沒出現就繼續）；#21 首次引導若出現也在 launchWithMeals() 內處理。
+// 啟動方式（契約 §9，followups Q-02）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態；
+//   launchWithMeals() 把依建立順序排列的 { name, periods }[] 當成種子（§9.3，建立順序＝建立時間順序＝清單順序），
+//   交給共用模組 support/hunger-app.ts 的 launchApp(plan) 啟動（引導已完成、開啟時的不足彈窗與時段切換都由共用模組處理）。
+//   本檔驗收的是刪除，不是新增餐點，所以餐點不再經畫面新增。
+//   重開 App（驗證重開後資料仍在）也走同一個函式：傳入 userDataDir 且 meals 為空＝沿用該目錄、不重寫餐點庫（§9.2）。
 //   meals 是依建立順序排列的 { name, periods }[]（一個餐點可勾多個時段），與 #16 的 launchWithMeals 同形。
+//   selectTab() 內仍以 dismissNotEnoughPopup() 處理切換時段時的「〇〇還不能轉盤」彈窗。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
 //  - 時段分頁沿用 #11（getByRole('tab')、面板標題「〇〇的餐點」）；新增餐點沿用 #12（dialog「新增餐點」、textbox「餐點名稱」、
@@ -35,19 +35,11 @@
 //    確認框桌面寬 520–540；標題列與底部按鈕列固定、中間內容在框內垂直捲動；任何寬度都沒有水平捲軸。
 //  - 「在名稱含 HTML 的餐點上，標題與時段標籤以文字節點顯示」（SEC-A #3）：以名稱 `<i>炸</i>`（剛好 8 個字）驗證。
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
 const RESPIN = '再轉一次';
@@ -69,13 +61,8 @@ const WIDE: Size = { width: 1280, height: 800 };
 
 // ---------- 啟動與準備初始狀態（唯一入口） ----------
 
-interface MealSeed {
-  name: string;
-  periods: readonly Label[];
-}
-
 interface LaunchPlan {
-  // 依建立順序排列的餐點（建立時間順序＝清單順序）
+  // 依建立順序排列的餐點（建立時間順序＝清單順序）；沿用 userDataDir 重開時給空陣列＝不重寫餐點庫
   meals: readonly MealSeed[];
   // 視窗內容區尺寸；預設 1280×800
   size?: Size;
@@ -85,71 +72,21 @@ interface LaunchPlan {
   userDataDir?: string;
 }
 
-// 啟動 App 並準備初始狀態。目前：全新 userData＋經畫面新增餐點；日後換成「餐點庫種子＋引導完成標記」時只改這裡。
+// 啟動 App 並準備初始狀態：餐點以種子寫入，經共用 launchApp(plan) 啟動。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
-  const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // 不要讓外部環境影響測試：故障注入一律不開；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir };
-  try {
-    const { page } = launched;
-    await page.waitForLoadState('load');
-    // 一般動畫為預設：不受執行機器的「顯示動畫」系統設定影響
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await expect(page.getByRole('tab')).toHaveCount(4);
-    await resizeContent(app, page, plan.size ?? WIDE);
-
-    // 預留：#21 首次引導若出現，在這裡跳過。
-    // #14：開啟時預選時段不足 3 個會跳出彈窗擋住操作；若出現就按「稍後再說」。
-    await dismissNotEnoughPopup(page);
-
-    // 在開啟時的時段直接新增（表單的時段勾選由 addMealHere 明確設定，不依賴預勾的時段）
-    for (const meal of plan.meals) await addMealHere(page, meal.name, meal.periods);
-
-    const target = plan.tab ?? plan.meals[0]?.periods[0];
-    if (target !== undefined) await selectTab(page, target);
-  } catch (error) {
-    await closeApp(launched);
-    throw error;
-  }
-  return launched;
+  const size = plan.size ?? WIDE;
+  return launchApp({
+    // 重開（沿用目錄、meals 為空）不能重寫餐點庫：不給 meals 就是「沿用現有檔案」
+    meals: plan.userDataDir !== undefined && plan.meals.length === 0 ? undefined : plan.meals,
+    tab: plan.tab,
+    userDataDir: plan.userDataDir,
+    size: { kind: 'content', width: size.width, height: size.height },
+  });
 }
 
 // 只關閉 App，不刪目錄（需要重開的測試用）
 async function closeOnly({ app }: Launched): Promise<void> {
   await app.close().catch(() => undefined);
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：
-// finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp(launched: Launched): Promise<unknown> {
-  await closeOnly(launched);
-  try {
-    fs.rmSync(launched.userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    return undefined;
-  } catch (error) {
-    console.warn(`清理暫存目錄失敗：${launched.userDataDir}`, error);
-    return error;
-  }
-}
-
-async function resizeContent(app: ElectronApplication, page: Page, size: Size): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, s) => {
-    BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
-  }, size);
-  await expect
-    .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: '內容區尺寸應等於設定值' })
-    .toEqual([size.width, size.height]);
 }
 
 // ---------- #14 的不足彈窗 ----------
