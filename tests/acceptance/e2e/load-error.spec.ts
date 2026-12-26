@@ -597,6 +597,15 @@ async function expectNoLeaks(target: Locator, userDataDir: string, where: string
 
 // ---------- 寫入類 API（AC-4） ----------
 
+// 直接呼叫 window.hunger.retryMapLog()（契約 §3.3 C3）；方法不存在回傳 'missing'
+async function callRetryMapLog(page: Page): Promise<unknown> {
+  return page.evaluate(async () => {
+    const api = (window as unknown as { hunger?: { retryMapLog?: () => Promise<unknown> } }).hunger;
+    if (api === undefined || typeof api.retryMapLog !== 'function') return 'missing';
+    return api.retryMapLog();
+  });
+}
+
 
 // 列舉 window.hunger（含一層巢狀物件）中名稱開頭是寫入動詞、且不是重試／重新開始／確認類的函式，各以幾種參數呼叫。
 // 回傳實際呼叫過的 API 名稱。API 名稱沒有契約，所以用名稱規則列舉（見檔頭假設）。
@@ -885,6 +894,8 @@ test('讀取失敗畫面期間拒絕所有寫入', async () => {
 
     const called = await callWriteApis(page);
     expect(called, 'window.hunger.addMeal 應存在（沿用 #12 的假設）').toContain('addMeal');
+    // retryMapLog() 不在上面的列舉內（名稱含 retry，SAFE 排除；retryLoad／resetMeals 在讀取失敗狀態是合法動作）：另外直接呼叫（契約 §3.1.4）
+    expect(await callRetryMapLog(page), '讀取失敗狀態呼叫 retryMapLog()：回傳 { ok: false, error: "locked" }').toEqual({ ok: false, error: 'locked' });
     await settle(page, 1500);
 
     expect(dataSnapshot(seed.dir), `呼叫 ${called.join('、')} 後資料目錄沒有新增或修改任何檔案`).toEqual(before);
