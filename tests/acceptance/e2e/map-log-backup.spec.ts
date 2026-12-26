@@ -15,9 +15,11 @@
 //     「打包版本設了故障注入變數」：屬 #10 AC-9（單元），e2e 不跑打包版本。
 //     窄版提示列（內容寬度 < 960 的精簡文案、高 60）：窄版版面屬 #27，現階段無法驗證，留待 #27／#28 的驗收。
 //
-// 啟動方式（Amber 裁決）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #22、#23 同形）。
-//   目前實作＝（可選）先在 userData 目錄放好檔案（紀錄檔、舊檔）＋（可選）故障注入環境變數＋全新或指定的 userData 目錄＋跳過首次引導＋關閉不足彈窗＋經畫面新增餐點。
-//   日後 Spec 定義「測試啟動契約」後，只需要改 launchWithMeals() 這一個函式。
+// 啟動方式（契約 §9，followups Q-02）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #22、#23 同形，另加 faults、mainScreen）；
+//   launchWithMeals() 把依建立順序排列的 { name, periods }[] 當成種子（§9.3），引導以「已完成」種子寫入，
+//   預先放好的檔案（紀錄檔、舊檔）經 plan.beforeLaunch 在種子之後寫入，故障注入經 plan.faults，交給共用模組
+//   support/hunger-app.ts 的 launchApp(plan) 啟動。沿用目錄重開（userDataDir）或 mainScreen: false 時 meals 為空＝不寫餐點庫檔
+//   （後者的測試要自己在餐點庫位置建立資料夾，所以不能先寫種子）。
 //
 // 故障注入（Issue #24「測試用故障注入」、#10 契約；見回報的說明與契約缺口）：
 //   - AC-3 用 `HUNGER_TEST_FAULTS=maplog-delete-prev`（刪前一份舊檔失敗），AC-4 用 `maplog-rename`（改名損毀檔失敗）。
@@ -41,25 +43,11 @@
 //  - 其他（結果卡、新增餐點、首次引導、不足彈窗等入口）全部沿用 #11–#23 的假設，詳見 tests/acceptance/e2e/open-maps.spec.ts 與 map-log.spec.ts 檔頭。
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface ProcessOutput {
-  stdout: Buffer[];
-  stderr: Buffer[];
-}
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-  output: ProcessOutput;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { LABELS, closeApp, launchApp, liftFaults } from './support/hunger-app';
+import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const MEALS_FILE = 'hunger-meals.json';
 const MAP_LOG_FILE = 'hunger-map-log.json';
@@ -103,11 +91,6 @@ const PREV_B_NAME = 'hunger-map-log.corrupt-20261128-100000-2.json';
 const MEALS_OLD_NAME = 'hunger-meals.corrupt-20261201-080000.json';
 
 const BACKUP_RE = /^hunger-map-log\.corrupt-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-(\d+))?\.json$/;
-
-interface MealSeed {
-  name: string;
-  periods: readonly Label[];
-}
 
 // 每個餐點只勾同一個時段
 function only(label: Label, names: readonly string[]): MealSeed[] {
@@ -260,133 +243,19 @@ interface LaunchPlan {
   mainScreen?: boolean;
 }
 
-// 啟動 App 並準備初始狀態（與 #16–#23 的 launchWithMeals 同形，另加 faults、mainScreen）。
+// 啟動 App 並準備初始狀態（與 #16–#23 的 launchWithMeals 同形，另加 faults、mainScreen）：餐點與「引導已完成」以種子寫入，經共用 launchApp(plan) 啟動。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
-  const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  plan.beforeLaunch?.(userDataDir);
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // 不要讓外部環境影響測試：故障注入只由本測試指定；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-  if (plan.faults !== undefined && plan.faults.length > 0) env.HUNGER_TEST_FAULTS = plan.faults.join(',');
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const output: ProcessOutput = { stdout: [], stderr: [] };
-  const child = app.process();
-  child.stdout?.on('data', (chunk: Buffer | string) => output.stdout.push(Buffer.from(chunk)));
-  child.stderr?.on('data', (chunk: Buffer | string) => output.stderr.push(Buffer.from(chunk)));
-
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir, output };
-  try {
-    const { page } = launched;
-    await page.waitForLoadState('load');
-    // 一般動畫為預設（需要立即結果的測試再用 spinOnce 切成減少動畫）
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    if (plan.mainScreen === false) return launched;
-    // 引導顯示時背景可能 inert／aria-hidden，所以用 CSS 選擇器數分頁
-    await expect(page.locator('[role="tab"]')).toHaveCount(4);
-    await resizeContent(app, page, WIDE);
-
-    // #21：首次引導若出現就略過；之後才可能出現 #14 的不足彈窗（資料載入需要一點時間，所以多等一下）。
-    const skipped = await skipOnboardingIfShown(page, 1500);
-    await dismissAnyPopup(page, skipped ? 300 : 600);
-
-    // 在開啟時的時段直接新增（表單的時段勾選由 addMealHere 明確設定，不依賴預勾的時段）
-    for (const meal of plan.meals) await addMealHere(page, meal.name, meal.periods);
-
-    const target = plan.tab ?? plan.meals[0]?.periods[0];
-    if (target !== undefined) await selectTab(page, target);
-  } catch (error) {
-    await closeApp(launched);
-    throw error;
-  }
-  return launched;
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
-  try {
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    return undefined;
-  } catch (error) {
-    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
-    return error;
-  }
-}
-
-async function resizeContent(app: ElectronApplication, page: Page, size: Size): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, s) => {
-    BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
-  }, size);
-  await expect
-    .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: '內容區尺寸應等於設定值' })
-    .toEqual([size.width, size.height]);
-}
-
-// 故障注入的「障礙解除」：刪掉 main process 的 HUNGER_TEST_FAULTS（假設 main 每次執行整理流程都重新取值，見檔頭與回報缺口 G1）
-async function liftFaults(app: ElectronApplication): Promise<void> {
-  await app.evaluate(() => {
-    delete process.env.HUNGER_TEST_FAULTS;
+  // 沿用既有目錄重開、或 mainScreen: false（測試自己準備餐點庫位置）時，meals 為空＝不給 meals（不寫餐點庫檔）
+  const keepMealsFile = plan.meals.length === 0 && (plan.userDataDir !== undefined || plan.mainScreen === false);
+  return launchApp({
+    meals: keepMealsFile ? undefined : plan.meals,
+    tab: plan.tab,
+    userDataDir: plan.userDataDir,
+    beforeLaunch: plan.beforeLaunch,
+    faults: plan.faults,
+    mainScreen: plan.mainScreen,
+    size: { kind: 'content', width: WIDE.width, height: WIDE.height },
   });
-}
-
-// ---------- 首次引導（#21）：只需要「略過」 ----------
-
-function guideSkip(page: Page): Locator {
-  return page.getByRole('button', { name: '略過引導', exact: true });
-}
-
-// 若引導出現（timeoutMs 內）就略過；沒出現就直接回傳 false
-async function skipOnboardingIfShown(page: Page, timeoutMs = 1500): Promise<boolean> {
-  const skip = guideSkip(page);
-  try {
-    await skip.waitFor({ state: 'visible', timeout: timeoutMs });
-  } catch {
-    return false;
-  }
-  await skip.click();
-  await expect(skip).toBeHidden();
-  return true;
-}
-
-// ---------- 不足彈窗（#14 的「還不能轉盤」與 #20 的「只剩 K 個餐點」） ----------
-
-const ANY_POPUP = /(早餐|午餐|晚餐|宵夜)(還不能轉盤|只剩 \d 個餐點)/;
-
-function anyPopupOf(page: Page): Locator {
-  return page.getByRole('dialog', { name: ANY_POPUP });
-}
-
-// 若出現（切到或開啟時停在不足 3 個的時段）就按「稍後再說」；沒出現就直接回傳。timeoutMs 內都沒出現視為沒有。
-async function dismissAnyPopup(page: Page, timeoutMs = 500): Promise<void> {
-  const popup = anyPopupOf(page);
-  try {
-    await popup.waitFor({ state: 'visible', timeout: timeoutMs });
-  } catch {
-    return;
-  }
-  await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
-  await expect(popup).toBeHidden();
-}
-
-// ---------- 分頁 ----------
-
-function tabOf(page: Page, label: Label): Locator {
-  return page.locator('[role="tab"]').filter({ hasText: label });
-}
-
-// 切到指定時段；若跳出不足彈窗就關掉
-async function selectTab(page: Page, label: Label): Promise<void> {
-  await tabOf(page, label).click();
-  await dismissAnyPopup(page);
-  await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
 }
 
 // ---------- 表單：新增 ----------
