@@ -40,8 +40,8 @@
 //  - 紀錄檔 hunger-map-log.json 在 userData 目錄；結構 `{ "version": 1, "records": [ { time, period, name } ] }`（Issue #23「檔案結構（測試契約）」）。
 //    time 的格式要求（本檔的解讀）：`YYYY-MM-DDTHH:mm:ss` 之後可有小數秒，結尾是 `+HH:mm` 或 `-HH:mm`（不接受 `Z`）。
 //  - 預先放入的紀錄檔用 JSON.stringify(…, null, 2) 寫成；Issue 沒規定縮排，測試只比對「位元組有沒有變」與解析後的內容，不比對 App 寫出的格式。
-//  - 「寫入失敗」的造法沿用 #19：Windows 把紀錄檔設唯讀（rename 覆蓋會 EPERM）；其他平台（只有本機開發）rename 覆蓋唯讀檔不會失敗，改把 userData 目錄設為不可寫。
-//    以 root 身分執行的 Linux 環境無法造成寫入失敗（chmod 對 root 無效），不在支援範圍。
+//  - 「寫入失敗」的造法（契約 §4.2.2、§4.3，followups Q-07）：setFaults(app, ['maplog-write'])／liftFaults(app)；
+//    main 每次寫紀錄檔時重新取值，rename 前回報失敗、原檔不變，不再使用唯讀屬性或目錄權限（也不受 root 身分影響）。
 //  - 「紀錄寫入完成」沒有可觀察的訊號：正向斷言用輪詢紀錄檔；負向斷言（沒有寫、沒有被覆蓋）在 openExternal 被呼叫後固定多等約 1 秒再檢查。
 //  - 偽造時段測試沿用 #22 的假設：`window.hunger.openMaps(id, period)`，時段 id 為 breakfast／lunch／dinner／latenight。
 //  - 本機時鐘所屬時段的邊界沿用 #11：早餐 05:00–10:29、午餐 10:30–14:59、晚餐 15:00–20:59、宵夜 21:00–04:59。
@@ -50,7 +50,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, fakeOpenExternal, launchApp } from './support/hunger-app';
+import { LABELS, closeApp, fakeOpenExternal, launchApp, liftFaults, setFaults } from './support/hunger-app';
 import type { Label, Launched, MealSeed, OpenMode } from './support/hunger-app';
 
 interface ProcessOutput {
@@ -621,19 +621,6 @@ async function callHunger(page: Page, method: string, args: unknown[]): Promise<
   );
 }
 
-// ---------- 紀錄檔寫入失敗的造法（沿用 #19） ----------
-
-function lockLogWrites(userDataDir: string): void {
-  if (process.platform === 'win32') fs.chmodSync(logPathOf(userDataDir), 0o444);
-  else fs.chmodSync(userDataDir, 0o555);
-}
-
-function unlockLogWrites(userDataDir: string): void {
-  const file = logPathOf(userDataDir);
-  if (fs.existsSync(file)) fs.chmodSync(file, 0o666);
-  fs.chmodSync(userDataDir, 0o755);
-}
-
 // ---------- 測試 ----------
 
 test('開地圖成功後新增一筆只有三個欄位的紀錄', async () => {
@@ -819,7 +806,6 @@ test('紀錄寫入失敗仍開地圖且餐點庫不受影響', async () => {
   // AC-6：Given 紀錄寫入會失敗，When 我點擊結果，Then Google Maps 仍照常開啟，餐點庫不受影響，畫面不出現錯誤
   const launched = await launchLunchAtBeef({ beforeLaunch: (dir) => writeLog(dir, seedRecords(2)) });
   let cleanupError: unknown;
-  let locked = false;
   try {
     const { app, page, userDataDir } = launched;
     await fakeOpenExternal(app, 'success');
@@ -828,8 +814,7 @@ test('紀錄寫入失敗仍開地圖且餐點庫不受影響', async () => {
     expect(mealsBefore, '前提：餐點庫檔案存在').not.toBeNull();
 
     // 造成紀錄寫入失敗（做法見檔頭）
-    lockLogWrites(userDataDir);
-    locked = true;
+    await setFaults(app, ['maplog-write']);
 
     await clickResult(page, BEEF);
     await expect.poll(() => openCalls(app), { message: '寫入失敗時仍以 shell.openExternal 開啟地圖' }).toEqual([BEEF_URL]);
@@ -842,12 +827,10 @@ test('紀錄寫入失敗仍開地圖且餐點庫不受影響', async () => {
     await expectLunchMealsIntact(page, '紀錄寫入失敗後');
 
     // 排除障礙後，餐點庫仍可正常新增（沒有被紀錄的失敗拖累）
-    unlockLogWrites(userDataDir);
-    locked = false;
+    await liftFaults(app);
     await addMealHere(page, '新增麵', ['午餐']);
     expect(JSON.stringify(readMealsJson(userDataDir)), '解除障礙後新增餐點成功寫入餐點庫').toContain('新增麵');
   } finally {
-    if (locked) unlockLogWrites(launched.userDataDir);
     cleanupError = await closeApp(launched);
   }
   if (cleanupError) throw cleanupError;
