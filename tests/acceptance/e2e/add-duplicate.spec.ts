@@ -1,4 +1,6 @@
 // QA 驗收測試：Issue #18 AC-1 至 AC-14（十四條都是 integration，沒有單元測試），另加三個對應「規則或規格」「錯誤與邊界情境」的額外測試
+// AC-19（2026-12-26，契約 v3.4 §7.6，缺口 (a)）：檔尾追加一個 integration 測試，「稍後再說」、Esc、✕ 各跑一次（各自全新啟動）。
+//   （AC-18 屬契約批次 qa-sync，不在本次 commit 範圍，另行補寫。）
 // 依據：Issue #18「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/17、18、19、32、33、34、48 與 docs/design/README.md §4.6、§8.3「對話框」、§8.8、§8.9。
 //
@@ -1630,4 +1632,73 @@ test('main 端拒絕不合規的儲存時段請求', async () => {
     cleanupError = current === null ? undefined : await closeApp(current);
   }
   if (cleanupError) throw cleanupError;
+});
+
+// =====================================================================================================================
+// AC-19（契約 v3.4 §7.6，缺口 (a)，2026-12-26）：撞名流程儲存造成不足 → 關閉彈窗後焦點回到清單標題的「新增餐點」
+// =====================================================================================================================
+
+// 清單標題上的「新增餐點」按鈕（契約 §7.3：名稱為「新增餐點」；用 exact 與結果區、彈窗的「新增午餐餐點」區分，
+// 與本檔 openAdd() 的定位方式相同。契約沒有明寫這顆按鈕是否在 `meal-list-panel` 內，所以不限定在面板內）
+function listAddButton(page: Page): Locator {
+  return page.getByRole('button', { name: '新增餐點', exact: true });
+}
+
+test('撞名儲存造成不足時關閉彈窗後焦點回到清單的新增餐點', async () => {
+  test.setTimeout(240_000);
+  // 「稍後再說」、Esc、✕ 各一次；每一次都從同樣的起始狀態全新啟動（午餐補回 3 個需要重來）
+  for (const closer of ['稍後再說', 'Esc', '✕'] as const) {
+    // 午餐剛好 3 個，其中「滷肉飯」勾午餐與晚餐，我正在看午餐
+    const launched = await launchWithMeals({
+      meals: [
+        { name: '滷肉飯', periods: ['午餐', '晚餐'] },
+        { name: '牛肉麵', periods: ['午餐'] },
+        { name: '鍋貼', periods: ['午餐'] },
+      ],
+      tab: '午餐',
+    });
+    let cleanupError: unknown;
+    try {
+      const { page } = launched;
+      expect(await badgeCounts(page), `${closer}：起始狀態午餐 3 個`).toEqual({ 早餐: 0, 午餐: 3, 晚餐: 1, 宵夜: 0 });
+      await expect(buttonNamed(page, SPIN)).toBeEnabled();
+
+      // 按清單標題「新增餐點」、輸入「滷肉飯」進入撞名流程、取消午餐的勾選後按「儲存時段」
+      await listAddButton(page).click();
+      const dialog = formDialog(page);
+      await expect(dialog).toBeVisible();
+      await nameInput(dialog).fill('滷肉飯');
+      await expectModifyMode(page);
+      await periodBox(dialog, '午餐').uncheck();
+      expect(await checkedPeriods(dialog)).toEqual(['晚餐']);
+      await expectEnabledWithoutReason(dialog);
+      await saveButton(dialog).click();
+      await expect(dialog).toBeHidden();
+
+      // 立即跳出「午餐還不能轉盤」彈窗
+      const popup = popupOf(page, '午餐');
+      await expect(popup, `${closer}：撞名儲存造成午餐不足應跳窗`).toBeVisible();
+
+      // 關閉彈窗
+      if (closer === '稍後再說') {
+        await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
+      } else if (closer === 'Esc') {
+        await page.keyboard.press('Escape');
+      } else {
+        await closeButton(popup).click();
+      }
+      await expect(popup, `${closer}：彈窗應關閉`).toBeHidden();
+
+      // 焦點在清單標題的「新增餐點」（觸發元素＝開啟這張新增表單的按鈕，缺口 (a)），不是結果區的「新增午餐餐點」
+      await expect(listAddButton(page), `${closer}：關閉彈窗後焦點應回到清單標題的「新增餐點」`).toBeFocused();
+      await expect(page.getByRole('button', { name: /^[＋+]?\s*新增午餐餐點$/ }), `${closer}：焦點不在結果區的「新增午餐餐點」`).not.toBeFocused();
+
+      // 午餐已變成 2 個，頁內提示常駐
+      expect(await badgeCounts(page), `${closer}：午餐變成 2 個`).toEqual({ 早餐: 0, 午餐: 2, 晚餐: 1, 宵夜: 0 });
+      await expect(page.getByText('還差 1 個', { exact: true })).toBeVisible();
+    } finally {
+      cleanupError = await closeApp(launched);
+    }
+    if (cleanupError) throw cleanupError;
+  }
 });
