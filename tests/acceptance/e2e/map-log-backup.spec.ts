@@ -29,7 +29,8 @@
 //   - 故障注入不能讓檔案內容改變：兩種故障都只是「該步驟失敗」，所以失敗後的檔案狀態用真實檔案比對。
 //
 // 攔截 shell.openExternal、轉盤隨機性、時間：同 #23（見 map-log.spec.ts 檔頭）。
-//   - 轉盤結果是隨機的，需要特定結果（「牛肉麵」）用 spinUntil：三個餐點、每次機率 1/3，最多轉 40 次，仍轉不到的機率 (2/3)^40 ≈ 9×10^-8。
+//   - 轉盤結果是隨機的，需要特定結果（「牛肉麵」）以共用模組的 forceNextResult(page, k, n) 把 Math.random 替換成回傳 (k + 0.5) / n 後只轉一次
+//     （契約 §4.4、followups Q-18；k 為 0 起算、依建立順序的扇區，n 為該時段的餐點數，spinToBeef() 另外斷言轉出的名稱）。
 //   - 紀錄舊檔的檔名時間戳記（本地時間）在 main 以 new Date() 產生，e2e 只驗：格式正確、落在「啟動前後的本機時間」之內。
 //
 // 假設（Issue 未明確定義；見回報的「契約缺口」）：
@@ -46,7 +47,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, launchApp, liftFaults } from './support/hunger-app';
+import { LABELS, closeApp, forceNextResult, launchApp, liftFaults } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const MEALS_FILE = 'hunger-meals.json';
@@ -339,22 +340,12 @@ async function spinOnce(page: Page): Promise<MealResult> {
   return shown;
 }
 
-// 反覆轉到符合條件為止（機率與次數見檔頭）
-async function spinUntil(
-  page: Page,
-  accept: (result: MealResult) => boolean,
-  what: string,
-  maxSpins = 40,
-): Promise<MealResult> {
-  for (let i = 0; i < maxSpins; i++) {
-    const result = await spinOnce(page);
-    if (accept(result)) return result;
-  }
-  throw new Error(`轉了 ${maxSpins} 次仍沒有轉到${what}`);
-}
-
+// 午餐三個餐點（LUNCH，「牛肉麵」是建立順序第 1 個）指定轉到「牛肉麵」：forceNextResult(page, 0, 3) 後只轉一次，
+// 並斷言轉出的名稱就是「牛肉麵」（契約 §2.2.3、§4.4.3）
 async function spinToBeef(page: Page): Promise<void> {
-  await spinUntil(page, (result) => result.name === BEEF, `「${BEEF}」`);
+  await forceNextResult(page, 0, LUNCH.length);
+  const result = await spinOnce(page);
+  expect(result.name, `指定第 1／${LUNCH.length} 個，應轉出「${BEEF}」`).toBe(BEEF);
 }
 
 // 點擊目前的結果（名稱已知）
