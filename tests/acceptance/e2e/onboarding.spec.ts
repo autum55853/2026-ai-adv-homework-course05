@@ -448,13 +448,19 @@ function readBytes(file: string): Buffer | null {
   return fs.existsSync(file) ? fs.readFileSync(file) : null;
 }
 
-// 資料目錄中「像是餐點庫或設定檔的暫存檔、備份」的項目（兩個正式檔名不算）。
-// 暫存檔名稱 Issue 未定義，所以兩類都算：名稱帶有 hunger／meals 字樣；副檔名或後綴像暫存檔。
+// 契約 §2.7：App 的檔案名稱。正式檔（§2.7.1）、舊檔（§2.7.2，錨定完整比對）、暫存檔（§2.6.2：`<正式檔名>.<pid>-<8 位小寫十六進位>.tmp`）
+const OFFICIAL_FILES: readonly string[] = [MEALS_FILE, SETTINGS_FILE, 'hunger-map-log.json'];
+const OLD_FILE_RE = /^hunger-(meals|map-log)\.corrupt-\d{8}-\d{6}(-\d+)?\.json$/;
+const TEMP_FILE_RE = /^hunger-(meals|settings|map-log)\.json\.\d+-[0-9a-f]{8}\.tmp$/;
+
+// 資料目錄中 App 的殘留（契約 §2.7.3、§2.7.4）：符合暫存檔正規表示式的項目，以及任何以 hunger- 開頭、但不是正式檔或舊檔的項目。
+// Chromium 自己的項目（Cache、Local Storage、Preferences 等）不屬於 App 資料，不算殘留（§2.7.4）。
 function strayEntries(userDataDir: string): string[] {
   return fs
     .readdirSync(userDataDir)
-    .filter((name) => name !== MEALS_FILE && name !== SETTINGS_FILE)
-    .filter((name) => /hunger|meals/i.test(name) || /\.(tmp|temp|new|part|partial|swp|bak|old|orig|lock)$|~$|^\.#|^\.~/i.test(name));
+    .filter(
+      (name) => TEMP_FILE_RE.test(name) || (name.startsWith('hunger-') && !OFFICIAL_FILES.includes(name) && !OLD_FILE_RE.test(name)),
+    );
 }
 
 // 嘗試新增餐點（讀取失敗狀態下必須被拒絕）：先呼叫 preload API，再用畫面（寬鬆：做得到才做）。回傳 preload API 是否存在。
