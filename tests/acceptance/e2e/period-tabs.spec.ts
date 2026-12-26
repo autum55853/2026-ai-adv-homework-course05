@@ -3,7 +3,7 @@
 //       設計稿 docs/design/exports/01-main-idle.png、10-empty-after-onboarding.png、docs/design/README.md §3.1、§4.1。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
-//  - 啟動方式沿用 #10 的測試工具契約：`electron.launch({ args: ['.'] })`，每個測試使用全新的暫存 userData 目錄。
+//  - 啟動方式：經 support/hunger-app.ts 的 launchApp(plan)（契約 §9），每個測試使用全新的暫存 userData 目錄。
 //  - 「時段分頁」以 ARIA `tab` 角色定位（getByRole('tab')），以分頁上的可見文字（早餐／午餐／晚餐／宵夜）區分。
 //  - 「選中」以 Issue 規定的外觀判斷：選中的分頁底色為 color-primary #C2410C（computed style rgb(194, 65, 12)）。
 //    不依賴 aria-selected 或 class 名稱（Issue 沒有規定）。
@@ -12,60 +12,17 @@
 //    不比對圖示是哪一個（lucide-react 1.x 的 circle-alert 是 circle-exclamation-point 的別名，class 名稱不可靠）。
 //  - 清單面板標題以可見文字「〇〇的餐點」、副標「N 個・依新增時間排序」、空狀態標題「這個時段還沒有餐點」定位
 //    （文案取自 Issue 與設計稿 10）。
-//  - 「餐點庫是空的」= 全新的 userData 目錄（沒有任何資料檔）。
+//  - 「餐點庫是空的」= 完成引導的設定檔＋`{ "version": 1, "meals": [] }` 種子（契約 §9.3，launchApp({ meals: [] })）。
 //  - 時間以 Playwright `page.clock` 控制（Issue 與 docs 契約：renderer 以 `Date` 取得時間）。
-import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-// 四個時段，顯示順序與文字固定（PRD Q1）
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import type { Label } from './support/hunger-app';
 
 // Issue 規定的顏色（docs/design/README.md §3.1）換算成瀏覽器 computed style 的格式
 const SELECTED_BG = 'rgb(194, 65, 12)'; // color-primary #C2410C
 const ERROR_BG = 'rgb(254, 242, 242)'; // color-error-bg #FEF2F2
 const ERROR_FG = 'rgb(185, 28, 28)'; // color-error #B91C1C
-
-async function launchApp(): Promise<Launched> {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // 不要讓外部環境影響測試：故障注入一律不開；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const page = await app.firstWindow();
-  await page.waitForLoadState('load');
-  return { app, page, userDataDir };
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：
-// finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
-  try {
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    return undefined;
-  } catch (error) {
-    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
-    return error;
-  }
-}
 
 // 與實作無關的判斷依據：直接照 Issue 的時間表（半開區間，以當天第幾分鐘表示）。
 function expectedLabelAt(date: Date): Label {
@@ -151,7 +108,7 @@ async function reopenAt(page: Page, time: Date): Promise<void> {
 }
 
 test('只顯示早餐午餐晚餐宵夜四個分頁', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -182,14 +139,14 @@ test('只顯示早餐午餐晚餐宵夜四個分頁', async () => {
 });
 
 test('開啟時預選目前時間的時段', async () => {
-  const launched = await launchApp();
+  // 啟動「前」取一次時間（launchApp 會花幾秒等主畫面與彈窗）：預選發生在啟動過程中，剛好跨過時段邊界時，前後兩個結果都算對。
+  const beforeLaunch = new Date();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
 
     // --- 以目前電腦時間啟動（Issue AC-3）：被選中的分頁等於現在時間對應的時段 ---
-    // 啟動前後各取一次時間：剛好跨過時段邊界時，兩個結果都算對。
-    const beforeLaunch = new Date();
     await expect(page.getByRole('tab')).toHaveCount(4);
     const afterLaunch = new Date();
     const acceptable = new Set<string>([expectedLabelAt(beforeLaunch), expectedLabelAt(afterLaunch)]);
@@ -225,7 +182,7 @@ test('開啟時預選目前時間的時段', async () => {
 });
 
 test('點擊與鍵盤都能切換時段', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -280,7 +237,7 @@ test('點擊與鍵盤都能切換時段', async () => {
 });
 
 test('跨過時段邊界不自動切換', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -318,13 +275,13 @@ test('跨過時段邊界不自動切換', async () => {
 });
 
 test('空餐點庫時四個徽章皆為 0 且為錯誤樣式', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
     await expect(page.getByRole('tab')).toHaveCount(4);
 
-    // 全新的 userData（餐點庫是空的）：依序切到每個時段，每次都檢查四個分頁的徽章，
+    // 空餐點庫種子（餐點庫是空的）：依序切到每個時段，每次都檢查四個分頁的徽章，
     // 確保選中與未選中的分頁都是「0 + 錯誤樣式」。
     for (const current of LABELS) {
       await tabOf(page, current).click();
