@@ -31,7 +31,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import { LABELS, closeApp, forceNextResult, launchApp } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -327,13 +327,12 @@ async function regionMetrics(page: Page, name: string): Promise<RegionMetrics | 
   }, name);
 }
 
-// 用減少動畫反覆轉，直到結果是指定名稱（機率 1/N；轉 80 次仍沒轉到的機率可忽略）
-async function spinUntil(page: Page, wanted: string, maxSpins = 80): Promise<void> {
-  for (let i = 0; i < maxSpins; i++) {
-    const result = await spinInstant(page);
-    if (result.name === wanted) return;
-  }
-  throw new Error(`轉了 ${maxSpins} 次仍沒有轉到「${wanted}」`);
+// 用減少動畫指定結果轉一次（契約 §4.4、followups Q-18）：目前時段共 n 個餐點、要轉到第 k 個（0 起算、依建立順序），
+// 以共用模組的 forceNextResult(page, k, n) 替換 Math.random；轉出的名稱必須是 wanted（依種子順序算出的那個餐點）。
+async function spinForced(page: Page, k: number, n: number, wanted: string): Promise<void> {
+  await forceNextResult(page, k, n);
+  const result = await spinInstant(page);
+  expect(result.name, `指定第 ${k + 1}／${n} 個，應轉出「${wanted}」`).toBe(wanted);
 }
 
 // ---------- 資料目錄快照（AC-7） ----------
@@ -899,7 +898,8 @@ test('結果區寬度小於 700 時改用精簡版', async () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
 
     // 對照組：預設視窗（結果區寬度 ≥ 700）用寬版，高 112、名稱 32px
-    await spinUntil(page, longName);
+    // 午餐 3 個，8 字名稱是建立順序第 1 個（k＝0、n＝3）
+    await spinForced(page, 0, 3, longName);
     await page.waitForTimeout(300);
     const wide = await regionMetrics(page, longName);
     expect(wide, '寬版：應找得到結果卡與「再轉一次」按鈕').not.toBeNull();
@@ -915,7 +915,7 @@ test('結果區寬度小於 700 時改用精簡版', async () => {
     await expect.poll(() => page.evaluate(() => window.innerWidth), { message: '視窗內容寬應為 1024' }).toBe(1024);
 
     // 轉出 8 字名稱
-    await spinUntil(page, longName);
+    await spinForced(page, 0, 3, longName);
     await page.waitForTimeout(400);
 
     const compact = await regionMetrics(page, longName);
