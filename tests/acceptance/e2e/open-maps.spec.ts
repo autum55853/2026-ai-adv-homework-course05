@@ -1,4 +1,5 @@
-// QA 驗收測試：Issue #22 AC-1、AC-3 至 AC-14（十三條 integration；AC-2 為單元測試，見 tests/acceptance/unit/maps-url.test.ts），另加四個「額外」測試
+// QA 驗收測試：Issue #22 AC-1、AC-3 至 AC-13（十二條 integration；AC-2 為單元測試，見 tests/acceptance/unit/maps-url.test.ts），另加四個「額外」測試
+// （Issue 現行 AC-14 ＝「名稱含空格與符號時點擊結果的網址正確」，即下列第一個額外測試；原 AC-14「窄版開地圖失敗提示不蓋住結果卡」已依 Q-19／A-02＝A 搬到 #28 的 narrow-screens.spec.ts）
 // 依據：Issue #22「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/04、25、52、29、01、03a 與 docs/design/README.md §4.2 停下後第 4 點、§4.3、§8.3「對話框」最後兩點、§8.4；
 //       PRD v0.8.1 §6 F9、§7「對外連線」「離線」；資安 docs/security/2026-12-16-pr-pm-docs.md 第 3 節（SEC-A #1、#2、#4）、SEC-C #4、#5。
@@ -50,8 +51,6 @@
 //    則這個情境無法製造，測試改為斷言「結果卡已清除、沒有任何開啟或錯誤」，不視為失敗（缺口，見回報）。
 //  - 剪貼簿：`electronApp.evaluate` 讀寫 main 的 `clipboard`（Issue #10「故障注入與環境模擬」）；測試先寫入哨兵字串，確認複製是按下按鈕後才發生。
 //  - 離線：`session.defaultSession.enableNetworkEmulation({ offline: true })`（Issue #10 W-3；與 #13 同一手段）。
-//  - 視窗外框 480×600：`BrowserWindow.setSize(480, 600)`（官方文件：setSize 為含框架的視窗外框；setContentSize 才是內容區），
-//    並以 `getSize()` 驗證。窄版版面屬 #27，本 Issue 的直接相依只到 #20（見回報的相依風險）。
 //  - 焦點：以 document.activeElement 判斷；「再轉一次」以按鈕文字判斷。
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -86,7 +85,6 @@ interface Size {
   height: number;
 }
 const WIDE: Size = { width: 1280, height: 800 };
-const NARROW_FRAME: Size = { width: 480, height: 600 };
 
 const LUNCH = [BEEF, '滷肉飯', '排骨飯'] as const;
 
@@ -117,18 +115,6 @@ async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
     userDataDir: plan.userDataDir,
     size: { kind: 'content', width: size.width, height: size.height },
   });
-}
-
-// 把「視窗外框」（含 Windows 標題列與框線）設為指定尺寸：setSize 是外框，setContentSize 才是內容區
-async function resizeFrame(app: ElectronApplication, size: Size): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, s) => {
-    BrowserWindow.getAllWindows()[0].setSize(s.width, s.height);
-  }, size);
-  await expect
-    .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize()), {
-      message: '視窗外框尺寸應等於設定值',
-    })
-    .toEqual([size.width, size.height]);
 }
 
 // ---------- 不足彈窗（#14 的「還不能轉盤」與 #20 的「只剩 K 個餐點」） ----------
@@ -861,97 +847,6 @@ test('id 不存在時不開地圖且只顯示固定文字', async () => {
     await page.waitForTimeout(500);
     expect(await openCalls(app), '已刪除餐點的 id：不得呼叫 shell.openExternal').toEqual([]);
     expectNoMapRecord(userDataDir, result.name, '已刪除餐點的 id');
-  } finally {
-    cleanupError = await closeApp(launched);
-  }
-  if (cleanupError) throw cleanupError;
-});
-
-test('窄版開地圖失敗提示不蓋住結果卡', async () => {
-  // AC-14：Given 視窗外框為 480×600 且 shell.openExternal 回報失敗，When 我點擊結果，
-  //        Then 錯誤提示出現在結果卡正上方、不蓋住結果卡，「複製餐點名稱」與「關閉」都看得到也按得到，頁面只出現垂直捲軸（設計稿 52、US-08 AC7）
-  const launched = await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐' });
-  let cleanupError: unknown;
-  try {
-    const { app, page } = launched;
-    await fakeOpenExternal(app, 'fail');
-    await resizeFrame(app, NARROW_FRAME);
-    await expect.poll(() => page.evaluate(() => window.innerWidth), { message: '窄版內容寬應小於外框寬' }).toBeLessThanOrEqual(480);
-
-    const result = await spinOnce(page);
-    await clickResult(page, result.name);
-
-    const alert = failAlert(page);
-    await expect(alert).toBeVisible();
-    const copy = alert.getByRole('button', { name: COPY, exact: true });
-    const close = alert.getByRole('button', { name: CLOSE, exact: true });
-    await expect(copy).toBeVisible();
-    await expect(close).toBeVisible();
-
-    // 量測（文件座標＝視窗座標＋捲動量）：提示在結果卡正上方、與結果卡的兩個點擊區都不重疊
-    const metrics = await page.evaluate(() => {
-      const docRect = (element: Element) => {
-        const r = element.getBoundingClientRect();
-        return { left: r.left + window.scrollX, right: r.right + window.scrollX, top: r.top + window.scrollY, bottom: r.bottom + window.scrollY };
-      };
-      const alertElement = Array.from(document.querySelectorAll('[role="alert"]')).find((element) =>
-        (element.textContent ?? '').includes('無法開啟瀏覽器搜尋 Google Maps'),
-      );
-      const maps = document.querySelector('button[aria-label^="在 Google Maps 搜尋"]');
-      const respin = Array.from(document.querySelectorAll('button')).find((button) => (button.textContent ?? '').trim() === '再轉一次');
-      const html = document.documentElement;
-      return {
-        alert: alertElement === undefined ? null : docRect(alertElement),
-        maps: maps === null ? null : docRect(maps),
-        respin: respin === undefined ? null : docRect(respin),
-        innerWidth: window.innerWidth,
-        htmlScrollWidth: html.scrollWidth,
-        htmlClientWidth: html.clientWidth,
-        bodyScrollWidth: document.body.scrollWidth,
-      };
-    });
-    expect(metrics.alert, '應量得到錯誤提示').not.toBeNull();
-    expect(metrics.maps, '應量得到 Maps 點擊區').not.toBeNull();
-    expect(metrics.respin, '應量得到「再轉一次」').not.toBeNull();
-    if (metrics.alert === null || metrics.maps === null || metrics.respin === null) throw new Error('unreachable');
-
-    // 正上方：提示的下緣不低於結果卡內任一點擊區的上緣，且水平範圍與結果卡重疊
-    expect(metrics.alert.bottom, '提示在 Maps 點擊區上方').toBeLessThanOrEqual(metrics.maps.top + 1);
-    expect(metrics.alert.bottom, '提示在「再轉一次」上方').toBeLessThanOrEqual(metrics.respin.top + 1);
-    expect(Math.min(metrics.alert.right, metrics.maps.right) - Math.max(metrics.alert.left, metrics.maps.left), '提示與結果卡水平範圍重疊').toBeGreaterThan(0);
-    // 提示不超出內容寬（寬同內容欄）
-    expect(metrics.alert.left, '提示左緣不超出視窗').toBeGreaterThanOrEqual(-0.5);
-    expect(metrics.alert.right, '提示右緣不超出視窗').toBeLessThanOrEqual(metrics.innerWidth + 0.5);
-
-    // 只出現垂直捲軸：沒有水平方向的溢出
-    expect(metrics.htmlScrollWidth, '頁面不得有水平捲軸').toBeLessThanOrEqual(metrics.htmlClientWidth + 1);
-    expect(metrics.bodyScrollWidth, 'body 不得有水平溢出').toBeLessThanOrEqual(metrics.htmlClientWidth + 1);
-
-    // 看得到也按得到：兩個按鈕都在水平視窗內，且各自位於該點的最上層（沒有被其他元素蓋住）；結果卡的兩個點擊區也沒被提示蓋住
-    const topmost = async (locator: Locator): Promise<{ inViewportX: boolean; hit: boolean }> => {
-      await locator.scrollIntoViewIfNeeded();
-      return locator.evaluate((element) => {
-        const r = element.getBoundingClientRect();
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return { inViewportX: r.left >= -0.5 && r.right <= window.innerWidth + 0.5, hit: top !== null && element.contains(top) };
-      });
-    };
-    for (const [name, locator] of [
-      [COPY, copy],
-      [CLOSE, close],
-      ['Maps 點擊區', mapsButton(page, result.name)],
-      [RESPIN, page.getByRole('button', { name: RESPIN, exact: true })],
-    ] as const) {
-      const state = await topmost(locator);
-      expect(state.inViewportX, `「${name}」在水平視窗範圍內`).toBe(true);
-      expect(state.hit, `「${name}」沒有被其他元素蓋住`).toBe(true);
-    }
-
-    // 按得到：先複製、再關閉
-    await copy.click();
-    await expect.poll(() => readClipboard(app), { message: '窄版也能複製餐點名稱' }).toBe(result.name);
-    await close.click();
-    await expect(alert).toHaveCount(0);
   } finally {
     cleanupError = await closeApp(launched);
   }
