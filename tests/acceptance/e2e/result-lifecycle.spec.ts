@@ -13,11 +13,11 @@
 //   meals 是依建立順序排列的 { name, periods }[]（一個餐點可勾多個時段），與 #16–#19 的 launchWithMeals 同形。
 //   selectTab() 內仍以 dismissAnyPopup() 處理切換時段時的「〇〇還不能轉盤」「〇〇只剩 K 個餐點」彈窗。
 //
-// 轉盤結果是隨機的，而且目前沒有「亂數種子」契約（缺口）。本檔的處理方式：
-//   - 不需要特定結果的測試（AC-1、AC-2、AC-4、AC-6、AC-7…）：依實際轉出的結果「動態」決定要編輯、刪除哪一個「其他」餐點，不會機率性失敗。
-//   - 一定要特定結果的測試（AC-5 要讓午餐與晚餐的結果都是同一個餐點；E5 要讓結果不是某個餐點；E7 要轉到指定名稱）：
-//     用「重轉直到」。每次轉到目標的機率為 1/3（三個餐點）；最多轉 40 次，仍轉不到的機率 (2/3)^40 ≈ 9×10^-8，可忽略。
-//     「不是某個餐點」的目標機率為 2/3，失敗機率更低。
+// 轉盤結果是隨機的。本檔的處理方式（契約 §4.4、followups Q-18＝A-01 的 B）：
+//   - 不需要特定結果的測試（AC-1、AC-2、AC-4、AC-6、AC-7…）：維持真實亂數，依實際轉出的結果「動態」決定要編輯、刪除哪一個「其他」餐點，不會機率性失敗。
+//   - 一定要特定結果的測試（AC-5 要讓午餐與晚餐的結果都是同一個餐點；E5 要讓結果不是某個餐點；E7 要轉到指定名稱；AC-18 的起點）：
+//     以共用模組的 forceNextResult(page, k, n) 把 Math.random 替換成回傳 (k + 0.5) / n 後只轉一次（k 為 0 起算、依 §2.2.3 建立順序的扇區，
+//     n 為該時段的餐點數），不再「重轉直到」；spinForced() 另外斷言轉出的名稱就是預期的那個餐點。
 //   - 轉盤一律用減少動畫（page.emulateMedia({ reducedMotion: 'reduce' })），結果在按下後立即出現，不必等 3 秒動畫。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
@@ -54,7 +54,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, launchApp, liftFaults, setFaults } from './support/hunger-app';
+import { LABELS, closeApp, forceNextResult, launchApp, liftFaults, setFaults } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -410,13 +410,13 @@ async function spinOnce(page: Page): Promise<MealResult> {
   return heard;
 }
 
-// 反覆轉到符合條件為止（機率與次數見檔頭）
-async function spinUntil(page: Page, accept: (result: MealResult) => boolean, what: string, maxSpins = 40): Promise<MealResult> {
-  for (let i = 0; i < maxSpins; i++) {
-    const result = await spinOnce(page);
-    if (accept(result)) return result;
-  }
-  throw new Error(`轉了 ${maxSpins} 次仍沒有轉到${what}`);
+// 指定結果轉一次：目前時段共 n 個餐點、要轉到第 k 個（0 起算、依建立順序，契約 §2.2.3、§4.4.3）。
+// expectedName 是依種子順序算出的那個餐點的名稱；轉出的結果必須就是它，否則代表扇區順序或亂數取用方式與契約不符。
+async function spinForced(page: Page, k: number, n: number, expectedName: string): Promise<MealResult> {
+  await forceNextResult(page, k, n);
+  const result = await spinOnce(page);
+  expect(result.name, `指定第 ${k + 1}／${n} 個，應轉出「${expectedName}」`).toBe(expectedName);
+  return result;
 }
 
 // 從候選餐點中挑一個「不是結果」的餐點（動態決定要動哪一個「其他餐點」）
@@ -964,11 +964,12 @@ test('同一餐點為多個時段結果時全部清除', async () => {
     const { page } = launched;
 
     // 午餐與晚餐的結果都是「牛肉麵」，早餐是「蛋餅」，宵夜轉出任一個
-    const lunchBeef = await spinUntil(page, (r) => r.name === '牛肉麵', '「牛肉麵」');
+    // 午餐、晚餐都是 4 個（牛肉麵在建立順序第 1 個）；早餐 3 個（蛋餅第 1 個）
+    const lunchBeef = await spinForced(page, 0, 4, '牛肉麵');
     await selectEnoughTab(page, '晚餐');
-    const dinnerBeef = await spinUntil(page, (r) => r.name === '牛肉麵', '「牛肉麵」');
+    const dinnerBeef = await spinForced(page, 0, 4, '牛肉麵');
     await selectEnoughTab(page, '早餐');
-    const breakfast = await spinUntil(page, (r) => r.name === '蛋餅', '「蛋餅」');
+    const breakfast = await spinForced(page, 0, 3, '蛋餅');
     await selectEnoughTab(page, '宵夜');
     const night = await spinOnce(page);
     expect(lunchBeef.label).toBe('午餐');
@@ -993,9 +994,9 @@ test('同一餐點為多個時段結果時全部清除', async () => {
 
     // --- 再讓午餐與晚餐的結果都是「牛肉湯麵」，確認刪除：兩個時段都清除 ---
     await selectEnoughTab(page, '午餐');
-    await spinUntil(page, (r) => r.name === '牛肉湯麵', '「牛肉湯麵」');
+    await spinForced(page, 0, 4, '牛肉湯麵');
     await selectEnoughTab(page, '晚餐');
-    await spinUntil(page, (r) => r.name === '牛肉湯麵', '「牛肉湯麵」');
+    await spinForced(page, 0, 4, '牛肉湯麵');
     await selectEnoughTab(page, '午餐');
     await deleteMeal(page, '牛肉湯麵');
     await expectNoPopup(page, '午餐刪除後仍有 3 個，不應跳窗');
@@ -1332,8 +1333,8 @@ test('結果保留但不足的時段第一次被切到時跳出結果保留彈�
   let cleanupError: unknown;
   try {
     const { page } = launched;
-    // 結果不能是「牛肉麵」（否則取消它的午餐勾選會清除結果）
-    const result = await spinUntil(page, (r) => r.name !== '牛肉麵', '不是「牛肉麵」的餐點');
+    // 結果不能是「牛肉麵」（否則取消它的午餐勾選會清除結果）：午餐 3 個（牛肉麵、滷肉飯、排骨飯），指定第 2 個「滷肉飯」
+    const result = await spinForced(page, 1, 3, '滷肉飯');
 
     await selectEnoughTab(page, '晚餐');
     await editAndSave(page, '牛肉麵', async (dialog) => {
@@ -1407,7 +1408,8 @@ test('結果保留彈窗以文字節點顯示結果名稱', async () => {
   let cleanupError: unknown;
   try {
     const { page } = launched;
-    const result = await spinUntil(page, (r) => r.name === hostile, `「${hostile}」`);
+    // 午餐 3 個，名稱特殊的餐點是建立順序第 1 個
+    const result = await spinForced(page, 0, 3, hostile);
     await deleteMeal(page, '鍋貼');
     const popup = await expectKeptPopup(page, '午餐', 2, result.name);
     await expect(popup.locator('i'), '名稱裡的 HTML 不可變成元素').toHaveCount(0);
@@ -1429,7 +1431,7 @@ const FOCUS_LUNCH = ['牛肉麵', '鍋貼', '飯糰'] as const;
 
 // 準備 AC-18 的起點：結果是「牛肉麵」，確認刪除「鍋貼」，跳出「午餐只剩 2 個餐點」（尚未關閉）。回傳彈窗。
 async function deleteGyozaUnderBeefResult(page: Page): Promise<Locator> {
-  const result = await spinUntil(page, (r) => r.name === '牛肉麵', '「牛肉麵」');
+  const result = await spinForced(page, 0, FOCUS_LUNCH.length, '牛肉麵');
   await deleteMeal(page, '鍋貼');
   return expectKeptPopup(page, '午餐', 2, result.name);
 }
