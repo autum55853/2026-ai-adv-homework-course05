@@ -1046,8 +1046,8 @@ test('開啟時紀錄檔損毀不擋主功能且損毀內容不被覆寫', async
 
 test('main 的 stdout 與 stderr 不含餐點名稱', async () => {
   // AC-16：Given 我新增名稱為「牛肉麵」的餐點並轉出它，When 我點擊結果（開地圖成功一次、失敗一次，並造成一次紀錄寫入失敗）的整個過程中收集 main process 的 stdout 與 stderr，
-  //        Then 收集到的輸出中都沒有出現「牛肉麵」（SEC-A #6）
-  // 收集從 _electron.launch 之後立刻開始（含新增餐點的過程）。這裡只比對字面名稱；名稱經 encodeURIComponent 後的網址形式不在本條 AC 範圍。
+  //        Then 收集到的輸出中都沒有出現「牛肉麵」、encodeURIComponent('牛肉麵') 的結果或 Google Maps 網址（SEC-A #6；契約 §5.10；followups Q-16）
+  // 收集從 _electron.launch 之後立刻開始（含新增餐點的過程）。
   const launched = await launchLunchAtBeefWithOutput();
   let cleanupError: unknown;
   try {
@@ -1080,6 +1080,14 @@ test('main 的 stdout 與 stderr 不含餐點名稱', async () => {
     const stderr = Buffer.concat(launched.output.stderr).toString('utf8');
     expect(stdout, `main 的 stdout 不得含餐點名稱「${BEEF}」`).not.toContain(BEEF);
     expect(stderr, `main 的 stderr 不得含餐點名稱「${BEEF}」`).not.toContain(BEEF);
+    // 編碼後的名稱與 Google Maps 網址（契約 §5.10、SEC-A #6）；大小寫不分（百分比編碼的十六進位大小寫）
+    const encoded = encodeURIComponent(BEEF);
+    for (const [stream, text] of [['stdout', stdout], ['stderr', stderr]] as const) {
+      expect(text.toLowerCase(), `main 的 ${stream} 不得含編碼後的餐點名稱「${encoded}」`).not.toContain(encoded.toLowerCase());
+      expect(text, `main 的 ${stream} 不得含完整的 Google Maps 網址「${BEEF_URL}」`).not.toContain(BEEF_URL);
+      expect(text, `main 的 ${stream} 不得含 Google Maps 網址前綴「${MAPS_PREFIX}」`).not.toContain(MAPS_PREFIX);
+      expect(text, `main 的 ${stream} 不得含 Google Maps 網址`).not.toMatch(/google\.com\/maps/i);
+    }
   } finally {
     cleanupError = await closeApp(launched);
   }
