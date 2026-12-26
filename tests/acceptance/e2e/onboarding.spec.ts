@@ -15,10 +15,13 @@
 // 本檔只用到 #10–#14 已有的功能（時段分頁、新增餐點、轉盤、不足彈窗）；不使用編輯、刪除、撞名、寫入失敗、結果保留（#16–#20），
 // 因為 #21 的直接相依只到 #14。
 //
-// 啟動方式（Amber 裁決）：需要「準備好的餐點」的測試經由 launchWithMeals() 啟動；需要看到引導的測試用 launchReady()（不處理引導）。
-//   launchWithMeals() 與 #16–#20 同形（meals 是依建立順序排列的 { name, periods }[]），並多做一件事：以 skipOnboardingIfShown() 跳過首次引導，
-//   再以 dismissAnyPopup() 處理 #14 的不足彈窗。日後 Spec 定義「測試啟動契約」（餐點庫 JSON 種子＋引導完成標記＋關彈窗 helper）後，
-//   只需要改 launchWithMeals() 與 prepareCompletedUserData() 兩個函式。
+// 啟動方式（契約 §9，followups Q-02）：一律經共用模組 support/hunger-app.ts 的 launchApp(plan) 啟動。
+//   - 需要「準備好的餐點」的測試經由 launchWithMeals()：把依建立順序排列的 { name, periods }[] 當成種子（§9.3），
+//     引導以「已完成」種子寫入（不經畫面略過），開啟時的不足彈窗與時段切換由共用模組處理。
+//   - 需要看到引導的測試用 launchReady()：onboarding 為 'show'＝不寫設定檔（第一次使用，§9.2），只等四個分頁出現並調成預設尺寸，
+//     不處理引導與彈窗；沿用既有目錄時，目錄裡已有的設定檔、餐點庫檔照舊（所以也用來重開）。
+//   - launchWith()：同樣不寫任何種子，但不等主畫面（資料讀取失敗時畫面不是正常的四個分頁，屬 #25／#26）。
+//   - prepareCompletedUserData()：直接寫入「引導已完成」的設定檔種子（§2.3、§9.3），不再啟動 App 經畫面略過；目錄中沒有餐點庫檔。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
 //  - 說明卡（引導的卡片）不假設 role／aria 屬性，也不假設 class：以「同時包含『略過引導』按鈕與步驟膠囊『n／3』的最內層元素」當作說明卡。
@@ -36,11 +39,11 @@
 //    （文字「還差 N 個」）沿用 #14。
 //  - 「操作引導」按鈕＝頁首 role 為 button、名稱為「操作引導」的元素（沿用 #11 保留的位置與 #13 的名稱）。
 //  - 引導「結束」＝說明卡消失；結束後目前時段「不跳不足彈窗」＝畫面上沒有名稱含「〇〇還不能轉盤」「〇〇只剩 K 個餐點」的 dialog（多等 300ms 確認）。
-//  - 設定檔 `hunger-settings.json` 的 JSON 結構 Issue 沒有定義（「schema 驗證比照 03」，Engineer 定），所以：
-//      「引導已完成」的紀錄一律經由畫面操作（略過引導）產生，不預先寫入合法的設定檔；
+//  - 設定檔 `hunger-settings.json` 的 JSON 結構由契約 §2.3 定義（version 1、onboardingCompleted），所以：
+//      「引導已完成」的前置狀態以設定檔種子寫入（launchWithMeals、prepareCompletedUserData）；受測的「按略過引導後記為已完成」仍經畫面操作；
 //      「設定檔不存在」＝沒有這個檔案；「設定檔損毀」＝內容是被截斷的 JSON 文字，或是合法 JSON 但不是物件（`[]`）。
-//  - 餐點庫檔的 JSON 結構同樣未定義（#12），所以「餐點庫檔存在」只能經由畫面新增餐點產生；「餐點庫檔不存在」＝沒有這個檔案
-//    （全新目錄、或完成引導後把檔案移走）；「餐點庫讀不到」＝在該路徑建立名為 hunger-meals.json 的資料夾（Issue 指定，沿用 #12 AC-18）。
+//  - 餐點庫檔的 JSON 結構由契約 §2.2 定義，「餐點庫檔存在」的前置狀態以種子寫入（launchWithMeals；受測的新增行為仍經畫面）；
+//    「餐點庫檔不存在」＝沒有這個檔案（全新目錄、或只寫入設定檔種子）；「餐點庫讀不到」＝在該路徑建立名為 hunger-meals.json 的資料夾（Issue 指定，沿用 #12 AC-18）。
 //  - 嘗試新增餐點（AC-7、AC-9）：沿用 #12 persistence.spec.ts 的兩種方式——呼叫 preload 的 `window.hunger.addMeal(name, periods)`
 //    （方法名稱與參數形式是 #12 的假設，不斷言拒絕的表現方式）與畫面操作（寬鬆：做得到才做）；嚴格斷言放在資料目錄的檔案與資料夾沒被改動。
 //    錯誤畫面（#25／#26）的呈現不斷言。
@@ -49,17 +52,10 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { LABELS, launchApp } from './support/hunger-app';
+import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
 const MEALS_FILE = 'hunger-meals.json';
@@ -70,18 +66,7 @@ const PREV = '上一步';
 const NEXT = '下一步';
 const START = '開始新增餐點';
 
-interface Size {
-  width: number;
-  height: number;
-}
-const WIDE: Size = { width: 1280, height: 800 };
-
 const LUNCH = ['牛肉麵', '滷肉飯', '排骨飯'] as const;
-
-interface MealSeed {
-  name: string;
-  periods: readonly Label[];
-}
 
 // 每個餐點只勾同一個時段
 function only(label: Label, names: readonly string[]): MealSeed[] {
@@ -133,42 +118,16 @@ function makeUserDataDir(): string {
 }
 
 // 以指定的 userData 目錄啟動，不等任何畫面元素（資料讀取失敗時畫面不是正常的四個分頁，屬 #25／#26）。重開 App ＝ 傳入同一個目錄。
+// 不寫任何種子（onboarding 為 'show'、不給 meals）：目錄裡有什麼就用什麼。
 async function launchWith(userDataDir: string): Promise<Launched> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // 不要讓外部環境影響測試：故障注入一律不開；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir };
-  try {
-    await launched.page.waitForLoadState('load');
-  } catch (error) {
-    await closeOnly(launched);
-    throw error;
-  }
-  return launched;
+  return launchApp({ userDataDir, onboarding: 'show', mainScreen: false });
 }
 
 // 啟動並等主畫面（四個時段分頁）出現；不處理引導與彈窗（需要看到引導的測試用這個）。
-// 引導顯示時背景可能 inert／aria-hidden，所以用 CSS 選擇器數分頁。
+// 引導顯示時背景可能 inert／aria-hidden，共用模組用 CSS 選擇器數分頁；內容區調成 1280×800，一般動畫為預設
+// （轉盤的測試再用 spinOnce 切成減少動畫）。
 async function launchReady(userDataDir: string): Promise<Launched> {
-  const launched = await launchWith(userDataDir);
-  try {
-    const { app, page } = launched;
-    // 一般動畫為預設：不受執行機器的「顯示動畫」系統設定影響（轉盤的測試再用 spinOnce 切成減少動畫）
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await expect(page.locator('[role="tab"]')).toHaveCount(4);
-    await resizeContent(app, page, WIDE);
-  } catch (error) {
-    await closeOnly(launched);
-    throw error;
-  }
-  return launched;
+  return launchApp({ userDataDir, onboarding: 'show' });
 }
 
 interface LaunchPlan {
@@ -180,39 +139,21 @@ interface LaunchPlan {
   userDataDir?: string;
 }
 
-// 啟動 App 並準備初始狀態（與 #16–#20 的 launchWithMeals 同形）。
-// 目前：全新 userData＋跳過首次引導＋經畫面新增餐點；日後換成「餐點庫種子＋引導完成標記」時只改這裡。
+// 啟動 App 並準備初始狀態（與 #16–#20 的 launchWithMeals 同形）：餐點與「引導已完成」都以種子寫入（§9.3），
+// 引導結束不為目前時段跳窗，所以只有開啟時預選到不足的時段才可能有 #14 的彈窗，由共用模組關掉。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
-  const launched = await launchReady(plan.userDataDir ?? makeUserDataDir());
-  try {
-    const { page } = launched;
-    // #21：首次引導若出現就略過；引導結束不為目前時段跳窗，所以只有「沒有引導」時才可能有 #14 的不足彈窗
-    // （資料載入需要一點時間，所以多等一下）。
-    const skipped = await skipOnboardingIfShown(page, 1500);
-    await dismissAnyPopup(page, skipped ? 300 : 600);
-
-    for (const meal of plan.meals) await addMealHere(page, meal.name, meal.periods);
-
-    const target = plan.tab ?? plan.meals[0]?.periods[0];
-    if (target !== undefined) await selectTab(page, target);
-  } catch (error) {
-    await closeOnly(launched);
-    throw error;
-  }
-  return launched;
+  return launchApp({ meals: plan.meals, tab: plan.tab, userDataDir: plan.userDataDir });
 }
 
-// 準備一個「引導已完成」的 userData 目錄：全新目錄啟動 → 略過引導 → 關閉；目錄中不會有餐點庫檔。
-// （設定檔的 JSON 結構沒有契約，所以只能經由畫面操作產生「已完成」的紀錄。）
-async function prepareCompletedUserData(): Promise<string> {
+// 準備一個「引導已完成」的 userData 目錄：直接寫入設定檔種子（§2.3：version 1、onboardingCompleted true；UTF-8、無 BOM），
+// 目錄中不會有餐點庫檔。
+function prepareCompletedUserData(): string {
   const userDataDir = makeUserDataDir();
-  const launched = await launchReady(userDataDir);
-  try {
-    await skipOnboarding(launched.page);
-  } finally {
-    await closeOnly(launched);
-  }
-  fs.rmSync(path.join(userDataDir, MEALS_FILE), { force: true });
+  fs.writeFileSync(
+    path.join(userDataDir, SETTINGS_FILE),
+    JSON.stringify({ version: 1, onboardingCompleted: true }, null, 2),
+    'utf8',
+  );
   return userDataDir;
 }
 
@@ -238,15 +179,6 @@ async function cleanup(current: Launched | null, dirs: readonly string[]): Promi
     }
   }
   return firstError;
-}
-
-async function resizeContent(app: ElectronApplication, page: Page, size: Size): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, s) => {
-    BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
-  }, size);
-  await expect
-    .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: '內容區尺寸應等於設定值' })
-    .toEqual([size.width, size.height]);
 }
 
 // ---------- 首次引導（說明卡）的定位與操作 ----------
@@ -310,19 +242,6 @@ async function skipOnboarding(page: Page): Promise<void> {
   await expect(skip).toBeVisible();
   await skip.click();
   await expect(skip).toBeHidden();
-}
-
-// 若引導出現（timeoutMs 內）就略過；沒出現就直接回傳 false。供 launchWithMeals() 與 #11–#20 的共用啟動函式使用。
-async function skipOnboardingIfShown(page: Page, timeoutMs = 1500): Promise<boolean> {
-  const skip = guideSkip(page);
-  try {
-    await skip.waitFor({ state: 'visible', timeout: timeoutMs });
-  } catch {
-    return false;
-  }
-  await skip.click();
-  await expect(skip).toBeHidden();
-  return true;
 }
 
 // Tab 只在說明卡內循環：往前、往後各按「按鈕數 × 2 + 2」次，每次焦點都在說明卡內，且繞過每一個按鈕
@@ -919,8 +838,8 @@ test('引導已完成但餐點庫檔不存在時不以空白餐點庫開啟', as
   let current: Launched | null = null;
   let cleanupError: unknown;
   try {
-    // 準備：引導已完成（經畫面略過）、資料目錄沒有 hunger-meals.json
-    userDataDir = await prepareCompletedUserData();
+    // 準備：引導已完成（設定檔種子）、資料目錄沒有 hunger-meals.json
+    userDataDir = prepareCompletedUserData();
     const dir = userDataDir;
     expect(fs.existsSync(mealsPath(dir)), '準備好的目錄不應有餐點庫檔').toBe(false);
     const settingsBefore = readBytes(settingsPath(dir));
