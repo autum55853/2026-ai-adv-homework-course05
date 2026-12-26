@@ -22,9 +22,9 @@
 //   契約：main 必須在呼叫當下經由 `shell` 模組物件呼叫（不可在載入時解構成區域變數），否則替換無效，測試會因為沒有記錄到呼叫而失敗。
 //   所有測試一律先替換再操作，絕不讓 App 真的叫起瀏覽器。
 //
-// 轉盤結果是隨機的，而且目前沒有「亂數種子」契約。本檔的處理方式：
-//   - 需要特定結果的測試（要求「牛肉麵」、或名稱含符號的餐點）：用 spinUntil 反覆轉到為止。每次轉到目標的機率為 1/3（三個餐點）；
-//     最多轉 40 次，仍轉不到的機率 (2/3)^40 ≈ 9×10^-8，可忽略。
+// 轉盤結果是隨機的。本檔的處理方式（契約 §4.4、followups Q-18＝A-01 的 B）：
+//   - 需要特定結果的測試（要求「牛肉麵」、或名稱含符號的餐點）：以共用模組的 forceNextResult(page, k, n) 把 Math.random 替換成
+//     回傳 (k + 0.5) / n 後只轉一次（k 為 0 起算、依建立順序的扇區，n 為該時段的餐點數）；spinForced() 另外斷言轉出的名稱。
 //   - 不需要特定結果的測試：依實際轉出的結果「動態」決定要斷言的名稱，不會機率性失敗。
 //   - 轉盤用減少動畫（page.emulateMedia({ reducedMotion: 'reduce' })），結果在按下後立即出現；AC-4、AC-11 需要看到「轉動中」與「停下後」，
 //     所以用一般動畫（'no-preference'，約 3 秒；啟動時一律明確設為一般動畫，不受執行機器的系統設定影響）。
@@ -57,7 +57,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { OPEN_FAIL_MESSAGE, closeApp, fakeOpenExternal, launchApp } from './support/hunger-app';
+import { OPEN_FAIL_MESSAGE, closeApp, fakeOpenExternal, forceNextResult, launchApp } from './support/hunger-app';
 import type { Label, Launched, MealSeed, OpenMode } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -254,25 +254,20 @@ async function spinOnce(page: Page): Promise<MealResult> {
   return shown;
 }
 
-// 反覆轉到符合條件為止（機率與次數見檔頭）
-async function spinUntil(
-  page: Page,
-  accept: (result: MealResult) => boolean,
-  what: string,
-  maxSpins = 40,
-): Promise<MealResult> {
-  for (let i = 0; i < maxSpins; i++) {
-    const result = await spinOnce(page);
-    if (accept(result)) return result;
-  }
-  throw new Error(`轉了 ${maxSpins} 次仍沒有轉到${what}`);
+// 指定結果轉一次：目前時段共 n 個餐點、要轉到第 k 個（0 起算、依建立順序，契約 §2.2.3、§4.4.3）；
+// 轉出的名稱必須是 expectedName（依種子順序算出的那個餐點）。
+async function spinForced(page: Page, k: number, n: number, expectedName: string): Promise<MealResult> {
+  await forceNextResult(page, k, n);
+  const result = await spinOnce(page);
+  expect(result.name, `指定第 ${k + 1}／${n} 個，應轉出「${expectedName}」`).toBe(expectedName);
+  return result;
 }
 
-// 午餐三個餐點、轉到「牛肉麵」的標準起手式（失敗機率見檔頭）
+// 午餐三個餐點、轉到「牛肉麵」（建立順序第 1 個）的標準起手式
 async function launchLunchAtBeef(): Promise<Launched> {
   const launched = await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐' });
   try {
-    await spinUntil(launched.page, (result) => result.name === BEEF, `「${BEEF}」`);
+    await spinForced(launched.page, 0, LUNCH.length, BEEF);
   } catch (error) {
     await closeApp(launched);
     throw error;
@@ -637,7 +632,7 @@ test('切回時段後保留的結果仍可開地圖', async () => {
   try {
     const { app, page } = launched;
     await fakeOpenExternal(app, 'success');
-    await spinUntil(page, (result) => result.name === BEEF, `「${BEEF}」`);
+    await spinForced(page, 0, LUNCH.length, BEEF);
 
     // 切到晚餐：那裡沒有結果、沒有可點擊的元素
     await selectTab(page, '晚餐');
@@ -974,7 +969,7 @@ test('名稱含空格與符號時點擊結果的網址正確', async () => {
   try {
     const { app, page } = launched;
     await fakeOpenExternal(app, 'success');
-    await spinUntil(page, (result) => result.name === name, `「${name}」`);
+    await spinForced(page, 0, 3, name);
 
     await clickResult(page, name);
     const expected = 'https://www.google.com/maps/search/?api=1&query=A%26W%20%E6%BC%A2%E5%A0%A1%231';
