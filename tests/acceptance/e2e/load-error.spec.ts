@@ -270,14 +270,30 @@ function removeDir(dir: string): unknown {
 }
 
 // 有效種子（契約 §2.2、§2.3、§9.3）：午餐三個餐點＋引導已完成。UTF-8、無 BOM；與共用模組寫出的種子同格式。
+// 餐點庫種子以物件形式提供（§9.3「mutateMeals 可直接改種子物件」）：要造「不符 schema」的檔案就直接改物件欄位，再用 mealsSeedBytes() 序列化。
+interface MealsSeedObject {
+  version: number;
+  meals: Array<{ id: string; name: string; periods: string[]; createdAt: string }>;
+}
+
+function validMealsSeed(): MealsSeedObject {
+  return {
+    version: 1,
+    meals: LUNCH.map((name, index) => ({
+      id: `m-${String(index + 1).padStart(4, '0')}`,
+      name,
+      periods: ['lunch'],
+      createdAt: `2026-12-25T12:00:0${index}+08:00`,
+    })),
+  };
+}
+
+function mealsSeedBytes(seed: MealsSeedObject): Buffer {
+  return Buffer.from(JSON.stringify(seed, null, 2), 'utf8');
+}
+
 function writeValidSeed(userDataDir: string): void {
-  const meals = LUNCH.map((name, index): { id: string; name: string; periods: string[]; createdAt: string } => ({
-    id: `m-${String(index + 1).padStart(4, '0')}`,
-    name,
-    periods: ['lunch'],
-    createdAt: `2026-12-25T12:00:0${index}+08:00`,
-  }));
-  fs.writeFileSync(path.join(userDataDir, MEALS_FILE), JSON.stringify({ version: 1, meals }, null, 2), 'utf8');
+  fs.writeFileSync(path.join(userDataDir, MEALS_FILE), mealsSeedBytes(validMealsSeed()));
   fs.writeFileSync(path.join(userDataDir, SETTINGS_FILE), JSON.stringify({ version: 1, onboardingCompleted: true }, null, 2), 'utf8');
 }
 
@@ -581,6 +597,7 @@ async function expectNoLeaks(target: Locator, userDataDir: string, where: string
 
 // ---------- 寫入類 API（AC-4） ----------
 
+
 // 列舉 window.hunger（含一層巢狀物件）中名稱開頭是寫入動詞、且不是重試／重新開始／確認類的函式，各以幾種參數呼叫。
 // 回傳實際呼叫過的 API 名稱。API 名稱沒有契約，所以用名稱規則列舉（見檔頭假設）。
 async function callWriteApis(page: Page): Promise<string[]> {
@@ -740,41 +757,6 @@ async function expectNarrowDialog(dialog: Locator, view: View, where: string): P
   expect(Math.abs(g.x + g.width / 2 - view.innerWidth / 2), `${where}：水平置中`).toBeLessThanOrEqual(2);
   expect(Math.abs(g.y + g.height / 2 - view.innerHeight / 2), `${where}：垂直置中`).toBeLessThanOrEqual(2);
   expect(await dialogHorizontalProblems(dialog), `${where}：對話框內不得有水平捲軸或水平溢出`).toEqual([]);
-}
-
-// ---------- JSON 內容改寫（額外測試：schema 不符） ----------
-
-// 把 JSON 中「值等於 from 的字串」全部換成 to；回傳 [新內容, 換了幾個]
-function replaceStringValues(root: unknown, from: string, to: string): [unknown, number] {
-  let count = 0;
-  const visit = (value: unknown): unknown => {
-    if (typeof value === 'string') {
-      if (value === from) {
-        count += 1;
-        return to;
-      }
-      return value;
-    }
-    if (Array.isArray(value)) return value.map(visit);
-    if (value !== null && typeof value === 'object') {
-      return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, inner]) => [key, visit(inner)]));
-    }
-    return value;
-  };
-  const result = visit(root);
-  return [result, count];
-}
-
-// 依序嘗試 fromCandidates，換掉第一個找得到的字串值；都找不到就丟出明確的錯誤
-function mutateMeals(valid: Buffer, fromCandidates: readonly string[], to: string, what: string): Buffer {
-  const json = JSON.parse(valid.toString('utf8')) as unknown;
-  for (const from of fromCandidates) {
-    const [result, count] = replaceStringValues(json, from, to);
-    if (count > 0) return Buffer.from(JSON.stringify(result), 'utf8');
-  }
-  throw new Error(
-    `餐點庫檔中找不到可以改成「${what}」的字串值（找過：${fromCandidates.join('、')}）。餐點庫 JSON 結構沒有契約（見回報的契約缺口），請 Spec 補上或調整本測試。`,
-  );
 }
 
 // ======================================================================
@@ -1131,9 +1113,14 @@ test('餐點庫內容不符格式時整份視為損毀', async () => {
   // 規則「觸發條件」：不符 schema（任一筆名稱或時段不合規即整份視為損毀，不略過壞筆數）；表「schema 不符」：某筆名稱 9 字或時段值未知 → 讀取失敗畫面，檔案不變
   await runTest(async (ctx) => {
     const seed = await ctx.seed();
+    // 直接改 §2.2 種子物件的欄位（任一筆不合規即整份視為損毀，所以只改其中一筆）
+    const nineChars = validMealsSeed();
+    nineChars.meals[0].name = '一二三四五六七八九';
+    const unknownPeriod = validMealsSeed();
+    unknownPeriod.meals[1].periods = ['brunch'];
     const variants: Array<{ what: string; bytes: Buffer }> = [
-      { what: '某筆名稱 9 字', bytes: mutateMeals(seed.meals, [LUNCH[0]], '一二三四五六七八九', '9 字的名稱') },
-      { what: '時段值未知', bytes: mutateMeals(seed.meals, ['lunch', '午餐'], 'brunch', '未知的時段值') },
+      { what: '某筆名稱 9 字', bytes: mealsSeedBytes(nineChars) },
+      { what: '時段值未知', bytes: mealsSeedBytes(unknownPeriod) },
     ];
     for (const variant of variants) {
       writeFile(seed.dir, MEALS_FILE, variant.bytes);
