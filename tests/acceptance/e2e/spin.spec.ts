@@ -4,10 +4,11 @@
 //       設計稿 docs/design/exports/01、03a–03d、04、40、41 與 docs/design/README.md §3.1、§3.3、§4.2、§8.3。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
-//  - 啟動方式沿用 #10：`electron.launch({ args: ['.'] })`，每個測試使用全新的暫存 userData 目錄；
+//  - 啟動方式：經 support/hunger-app.ts 的 launchApp(plan)（契約 §9），每個測試使用全新的暫存 userData 目錄；
 //    時段分頁沿用 #11（`getByRole('tab')`、以可見文字區分、面板標題「〇〇的餐點」）；
-//    餐點一律經由畫面新增（沿用 #12 的對話框定位：dialog「新增餐點」、textbox「餐點名稱」、時段 checkbox、button「＋ 新增」）。
-//    新增順序＝建立時間順序。測試一律先明確點選要測的時段分頁，不依賴開啟時的預選。
+//    本檔驗收的是轉盤，不是新增：餐點以種子寫入（§9.3，種子的建立順序＝建立時間順序＝清單順序），啟動後以 plan 的 tab 停在要測的時段；
+//    只有「不足 3 個到剛好 3 個」的逐步變化（AC-1）仍經畫面新增（沿用 #12 的對話框定位：dialog「新增餐點」、textbox「餐點名稱」、時段 checkbox、button「＋ 新增」）。
+//    測試一律明確指定要測的時段分頁，不依賴開啟時的預選。
 //  - 三個按鈕以名稱定位（getByRole('button')）：「轉盤！」（未轉過）、「轉動中…」（轉動中，停用）、「再轉一次」（有結果）。
 //    「操作引導」按鈕沿用 #11 保留的頁首位置，名稱為「操作引導」。
 //  - 結果：以 `aria-live="polite"` 區域的文字判讀，格式「〇〇就吃：名稱」（Issue 規定朗讀內容；冒號容許全形或半形，
@@ -28,17 +29,10 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
 const RESPIN = '再轉一次';
@@ -53,44 +47,8 @@ function makeUserDataDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
 }
 
-// 以指定的 userData 目錄啟動（重開 App 時傳入同一個目錄）
-async function launchWith(userDataDir: string): Promise<Launched> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // 不要讓外部環境影響測試：故障注入一律不開；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const page = await app.firstWindow();
-  await page.waitForLoadState('load');
-  // 一般動畫為預設：不受執行機器的「顯示動畫」系統設定影響
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await expect(page.getByRole('tab')).toHaveCount(4);
-  return { app, page, userDataDir };
-}
-
-async function launchApp(): Promise<Launched> {
-  return launchWith(makeUserDataDir());
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：
-// finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
-  try {
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    return undefined;
-  } catch (error) {
-    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
-    return error;
-  }
-}
+// 午餐三個餐點的種子（契約 §9.3）：本檔大部分測試只需要「午餐有三個餐點」這個前提，不是在驗收新增，所以直接寫入種子
+const LUNCH_SEED: readonly MealSeed[] = LUNCH.map((name) => ({ name, periods: ['午餐'] }));
 
 // ---------- 分頁與新增餐點（沿用 #11、#12 的假設） ----------
 
@@ -120,12 +78,6 @@ async function addMealViaUi(page: Page, tab: Label, name: string, periods: reado
   await expect(add).toBeEnabled();
   await add.click();
   await expect(dialog).toBeHidden();
-}
-
-// 依序新增多個只勾指定時段的餐點，最後停在該時段
-async function addMeals(page: Page, tab: Label, names: readonly string[]): Promise<void> {
-  for (const name of names) await addMealViaUi(page, tab, name, [tab]);
-  await selectTab(page, tab);
 }
 
 // ---------- 轉盤控制項與結果 ----------
@@ -452,7 +404,7 @@ async function readRendererStorage(page: Page): Promise<RendererStorage> {
 // ---------- 測試 ----------
 
 test('三個以上餐點可轉並顯示一個結果', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -515,15 +467,15 @@ test('三個以上餐點可轉並顯示一個結果', async () => {
 
 test('結果只來自勾選目前時段的餐點', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchApp({
+    meals: [...LUNCH_SEED, { name: '鍋貼', periods: ['晚餐'] }],
+    tab: '午餐',
+  });
   let cleanupError: unknown;
   try {
     const { page } = launched;
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    // 午餐 A、B、C；晚餐另有只勾晚餐的 D
-    await addMeals(page, '午餐', LUNCH);
-    await addMealViaUi(page, '晚餐', '鍋貼', ['晚餐']);
-    await selectTab(page, '午餐');
+    // 午餐 A、B、C；晚餐另有只勾晚餐的 D（種子；啟動後停在午餐）
 
     const seen: string[] = [];
     for (let i = 0; i < 30; i++) {
@@ -542,11 +494,10 @@ test('結果只來自勾選目前時段的餐點', async () => {
 });
 
 test('轉動中再按不會開始第二次轉動', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: LUNCH_SEED, tab: '午餐' });
   let cleanupError: unknown;
   try {
     const { page } = launched;
-    await addMeals(page, '午餐', LUNCH);
     await installProbe(page);
 
     // 以鍵盤開始轉動（焦點在「轉盤！」按鈕上按 Enter）
@@ -597,11 +548,10 @@ test('轉動中再按不會開始第二次轉動', async () => {
 
 test('再轉一次可以無限次重轉', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: LUNCH_SEED, tab: '午餐' });
   let cleanupError: unknown;
   try {
     const { page } = launched;
-    await addMeals(page, '午餐', LUNCH);
 
     // 第一次（一般動畫）
     await buttonNamed(page, SPIN).click();
@@ -644,11 +594,10 @@ test('再轉一次可以無限次重轉', async () => {
 });
 
 test('離線時轉盤正常', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: LUNCH_SEED, tab: '午餐' });
   let cleanupError: unknown;
   try {
     const { app, page } = launched;
-    await addMeals(page, '午餐', LUNCH);
 
     // 對 session.defaultSession 啟用離線網路模擬
     await app.evaluate(({ session }) => {
@@ -693,11 +642,10 @@ test('轉盤與重轉不寫入任何紀錄', async () => {
   let second: Launched | null = null;
   let cleanupError: unknown;
   try {
-    first = await launchWith(userDataDir);
+    first = await launchApp({ userDataDir, meals: LUNCH_SEED, tab: '午餐' });
     const { page } = first;
-    await addMeals(page, '午餐', LUNCH);
-    // 等餐點庫寫入完成
-    await expect.poll(() => fs.existsSync(path.join(userDataDir, MEALS_FILE)), { message: '新增餐點後應有資料檔' }).toBe(true);
+    // 餐點庫已由種子寫入
+    expect(fs.existsSync(path.join(userDataDir, MEALS_FILE)), '應有資料檔').toBe(true);
     await page.waitForTimeout(500);
 
     // 轉盤前的快照：根目錄的 App 檔案（含餐點庫）、renderer 儲存空間
@@ -727,7 +675,7 @@ test('轉盤與重轉不寫入任何紀錄', async () => {
     expect(namesAfter.filter((file) => !namesBefore.includes(file))).toEqual([]);
 
     // 重新開啟：所有時段回到尚未轉過，沒有結果、沒有歷史畫面
-    second = await launchWith(userDataDir);
+    second = await launchApp({ userDataDir });
     const reopened = second.page;
     await selectTab(reopened, '午餐');
     await expect(buttonNamed(reopened, SPIN)).toBeVisible();
@@ -756,11 +704,10 @@ test('轉盤與重轉不寫入任何紀錄', async () => {
 });
 
 test('一般動畫約三秒且無跳過方式', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: LUNCH_SEED, tab: '午餐' });
   let cleanupError: unknown;
   try {
     const { page } = launched;
-    await addMeals(page, '午餐', LUNCH);
     await installProbe(page);
 
     // 畫面上沒有任何「跳過」的控制項（按鈕、連結、核取方塊、帶 aria-label／title 的元素）
@@ -812,12 +759,11 @@ test('一般動畫約三秒且無跳過方式', async () => {
 });
 
 test('減少動畫時直接顯示結果', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: LUNCH_SEED, tab: '午餐' });
   let cleanupError: unknown;
   try {
     const { page } = launched;
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await addMeals(page, '午餐', LUNCH);
     await installProbe(page);
 
     for (let i = 0; i < 6; i++) {
@@ -852,11 +798,10 @@ test('減少動畫時直接顯示結果', async () => {
 });
 
 test('轉動中時段分頁新增與操作引導皆停用', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: LUNCH_SEED, tab: '午餐' });
   let cleanupError: unknown;
   try {
     const { page } = launched;
-    await addMeals(page, '午餐', LUNCH);
 
     const addTrigger = page.getByRole('button', { name: '新增餐點', exact: true });
     const guide = page.getByRole('button', { name: '操作引導', exact: true });
@@ -923,13 +868,12 @@ test('轉動中時段分頁新增與操作引導皆停用', async () => {
 });
 
 test('轉盤扇區依建立時間順時針排列', async () => {
-  const launched = await launchApp();
+  // 依序建立「蛋餅」「飯糰」「三明治」並都勾早餐（種子的建立順序＝清單順序）
+  const names = ['蛋餅', '飯糰', '三明治'] as const;
+  const launched = await launchApp({ meals: names.map((name) => ({ name, periods: ['早餐'] })), tab: '早餐' });
   let cleanupError: unknown;
   try {
     const { page } = launched;
-    const names = ['蛋餅', '飯糰', '三明治'] as const;
-    // 依序新增「蛋餅」「飯糰」「三明治」並都勾早餐
-    await addMeals(page, '早餐', names);
 
     // 自 12 點方向順時針：第 i 格的中心線在 (i + 0.5) × 120°（轉盤尚未轉動）
     const angles = await sectorAngles(page, names);
@@ -947,13 +891,12 @@ test('轉盤扇區依建立時間順時針排列', async () => {
 
 test('結果區寬度小於 700 時改用精簡版', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const longName = '紅燒半筋半肉牛麵'; // 8 字
+  const launched = await launchApp({ meals: [longName, '滷肉飯', '排骨飯'].map((name) => ({ name, periods: ['午餐'] })), tab: '午餐' });
   let cleanupError: unknown;
   try {
     const { app, page } = launched;
-    const longName = '紅燒半筋半肉牛麵'; // 8 字
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await addMeals(page, '午餐', [longName, '滷肉飯', '排骨飯']);
 
     // 對照組：預設視窗（結果區寬度 ≥ 700）用寬版，高 112、名稱 32px
     await spinUntil(page, longName);
