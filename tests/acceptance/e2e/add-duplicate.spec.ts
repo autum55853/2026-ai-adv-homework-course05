@@ -497,12 +497,19 @@ function nonPeriodFields(record: Record<string, unknown> | undefined): Record<st
   return Object.fromEntries(Object.entries(record ?? {}).filter(([key, value]) => !Array.isArray(value) && !/period/i.test(key)));
 }
 
-// 資料目錄中「像是餐點庫暫存檔或備份」的項目（不含正式檔 hunger-meals.json 本身）。暫存檔名稱 Issue 未定義，所以兩類都算。
+// 契約 §2.7：App 的檔案名稱。正式檔（§2.7.1）、舊檔（§2.7.2，錨定完整比對）、暫存檔（§2.6.2：`<正式檔名>.<pid>-<8 位小寫十六進位>.tmp`）
+const OFFICIAL_FILES: readonly string[] = ['hunger-meals.json', 'hunger-settings.json', 'hunger-map-log.json'];
+const OLD_FILE_RE = /^hunger-(meals|map-log)\.corrupt-\d{8}-\d{6}(-\d+)?\.json$/;
+const TEMP_FILE_RE = /^hunger-(meals|settings|map-log)\.json\.\d+-[0-9a-f]{8}\.tmp$/;
+
+// 資料目錄中 App 的殘留（契約 §2.7.3、§2.7.4）：符合暫存檔正規表示式的項目，以及任何以 hunger- 開頭、但不是正式檔或舊檔的項目。
+// Chromium 自己的項目（Cache、Local Storage、Preferences 等）不屬於 App 資料，不算殘留（§2.7.4）。
 function strayTempEntries(userDataDir: string): string[] {
   return fs
     .readdirSync(userDataDir)
-    .filter((name) => name !== MEALS_FILE)
-    .filter((name) => /hunger|meals/i.test(name) || /\.(tmp|temp|new|part|partial|swp|bak|old|orig|lock)$|~$|^\.#|^\.~/i.test(name));
+    .filter(
+      (name) => TEMP_FILE_RE.test(name) || (name.startsWith('hunger-') && !OFFICIAL_FILES.includes(name) && !OLD_FILE_RE.test(name)),
+    );
 }
 
 function buttonNamed(page: Page, name: string): Locator {
