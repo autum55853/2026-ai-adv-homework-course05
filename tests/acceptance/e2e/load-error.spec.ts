@@ -26,10 +26,9 @@
 //   讀取失敗狀態：Ctx.seed() 直接寫入「有效的餐點庫與設定檔」種子（§2.2、§2.3、§9.3：午餐三個餐點、引導已完成；不啟動 App），
 //   測試再把檔案弄壞，然後以 mainScreen:false 啟動（沿用該目錄、不寫任何種子，所以 meals 為空＝不重寫餐點庫與設定檔）。
 //
-// 故障注入：本 Issue 不需要新的 HUNGER_TEST_FAULTS 值——全部使用真實檔案狀態（Issue AC-10 明定「以唯讀屬性或另一程序持有檔案造成改名失敗」）。
-//   改名失敗（AC-10）：Windows 以另一程序（PowerShell [IO.File]::Open(path,'Open','Read','Read')，不共用 DELETE）持有舊檔 → 改名得到 EBUSY／EPERM；
-//   非 Windows（本機 Linux 開發環境）以 userData 目錄設為唯讀（0o555）→ 改名得到 EACCES；兩者都在讀取失敗畫面出現之後才製造，測試結束前一定解除。
-//   Windows 的唯讀「屬性」擋不住改名（只擋寫入、不擋 rename），所以不用唯讀屬性。此作法尚未在 Windows 實測（見回報的契約缺口）。
+// 故障注入（契約 §4.2.2、§4.3，followups Q-08）：改名失敗（AC-10）用故障值 meals-rename——
+//   在讀取失敗畫面出現之後 setFaults(app, ['meals-rename'])，main 在「保留舊檔並重新開始」改名當下重新取值，改名失敗：
+//   停止、不建空白餐點庫、不重設引導；排除障礙用 liftFaults(app)。不再使用 PowerShell 持檔鎖或目錄唯讀（§4.3.2）。
 //
 // 假設（Issue 未明確定義；見回報的「契約缺口」）：
 //  - 檔名：hunger-meals.json、hunger-settings.json、hunger-map-log.json 在 userData 目錄（#10 契約、#12、#21、#23）。
@@ -41,15 +40,13 @@
 //  - 寫入類 preload API 的名稱沒有契約：AC-4 以「名稱開頭為寫入動詞」列舉 window.hunger（一層巢狀），排除重試／重新開始／確認類，並要求 addMeal 存在（沿用 #12）。
 //  - 資料目錄「沒有新增或修改檔案」只比對 userData 根目錄中名稱像本 App 資料檔的項目（含暫存檔樣式），因為 Chromium 自己也會在 userData 寫檔。
 //  - 窄版：以 BrowserWindow.setSize(480, 600)（外框）縮小，沿用 #19。
-import { spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { launchApp } from './support/hunger-app';
+import { launchApp, liftFaults, setFaults } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const MEALS_FILE = 'hunger-meals.json';
@@ -511,61 +508,6 @@ async function confirmResetAndWaitGuide(page: Page, dialog: Locator, where: stri
   await expect(page.locator('[role="tab"]'), `${where}：進入主畫面`).toHaveCount(4);
   await expect(errorTitle(page), `${where}：讀取失敗畫面消失`).toHaveCount(0);
   await expectGuideShown(page, where);
-}
-
-// ---------- 製造與解除「舊檔改名失敗」 ----------
-
-interface Lock {
-  release(): Promise<void>;
-}
-
-// 讓之後把 hunger-meals.json 改名的動作失敗。作法與原因見檔頭「故障注入」。
-async function lockMealsFile(userDataDir: string): Promise<Lock> {
-  const file = mealsPath(userDataDir);
-  if (!fs.statSync(file).isFile()) throw new Error('hunger-meals.json 必須是檔案才能鎖住');
-  if (process.platform === 'win32') {
-    const quoted = file.replace(/'/g, "''");
-    const script = `$f=[System.IO.File]::Open('${quoted}','Open','Read','Read'); [Console]::Out.WriteLine('LOCKED'); [Console]::Out.Flush(); Start-Sleep -Seconds 900`;
-    const child: ChildProcess = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('另一程序 20 秒內沒有回報已持有檔案')), 20_000);
-      child.stdout?.on('data', (chunk: Buffer | string) => {
-        if (String(chunk).includes('LOCKED')) {
-          clearTimeout(timer);
-          resolve();
-        }
-      });
-      child.on('error', (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
-      child.on('exit', (code) => {
-        clearTimeout(timer);
-        reject(new Error(`持有檔案的程序提前結束（${code}）`));
-      });
-    });
-    let released = false;
-    return {
-      async release() {
-        if (released) return;
-        released = true;
-        if (child.exitCode === null) {
-          const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-          child.kill();
-          await Promise.race([exited, new Promise<void>((resolve) => setTimeout(resolve, 5000))]);
-        }
-        await new Promise<void>((resolve) => setTimeout(resolve, 300));
-      },
-    };
-  }
-  fs.chmodSync(userDataDir, 0o555);
-  return {
-    async release() {
-      if (fs.existsSync(userDataDir)) fs.chmodSync(userDataDir, 0o755);
-    },
-  };
 }
 
 // ---------- 錯誤訊息只有固定文字（AC-5、AC-10） ----------
@@ -1148,16 +1090,15 @@ test('窄版讀取失敗畫面與確認對話框完整顯示', async () => {
 test('重新開始時舊檔改名失敗就停止且不寫入空白餐點庫', async () => {
   // AC-10：Given 讀取失敗畫面且舊餐點庫檔被鎖住、無法改名，When 我確認「保留舊檔並重新開始」，Then 留在讀取失敗畫面並只顯示固定文字（沒有 error.message、錯誤代碼），
   //         原檔 hash 不變，資料夾沒有新增任何檔案（沒有空白餐點庫、沒有 hunger-meals.corrupt-*），hunger-settings.json 內容不變（SEC-C #1、#2）
-  // 做法：改名失敗用真實檔案狀態製造（Windows：另一程序持有舊檔；其他平台：資料夾唯讀），見檔頭「故障注入」
+  // 做法：改名失敗用故障值 meals-rename 製造（契約 §4.3），見檔頭「故障注入」
   await runTest(async (ctx) => {
     const seed = await ctx.seed();
     corruptMeals(seed.dir);
-    const { page } = await ctx.openError(seed.dir);
+    const { app, page } = await ctx.openError(seed.dir);
     const before = dataSnapshot(seed.dir);
     const hashBefore = sha256(CORRUPT);
 
-    const lock = await lockMealsFile(seed.dir);
-    ctx.onCleanup(() => lock.release());
+    await setFaults(app, ['meals-rename']);
 
     const dialog = await openConfirm(page);
     await dialogConfirm(dialog).click();
@@ -1176,7 +1117,6 @@ test('重新開始時舊檔改名失敗就停止且不寫入空白餐點庫', as
     expectBytesEqual(readBytes(seed.dir, SETTINGS_FILE), seed.settings, 'hunger-settings.json 內容不變（沒有重設引導）');
     expect(dataSnapshot(seed.dir), '資料夾沒有新增、修改或刪除任何檔案（沒有空白餐點庫、沒有暫存檔）').toEqual(before);
 
-    await lock.release();
     await ctx.stop();
     expect(dataSnapshot(seed.dir), '關閉 App 後資料夾仍沒有變化').toEqual(before);
   });
@@ -1295,16 +1235,15 @@ test('改名失敗後排除障礙可再次重新開始', async () => {
   await runTest(async (ctx) => {
     const seed = await ctx.seed();
     corruptMeals(seed.dir);
-    const { page } = await ctx.openError(seed.dir);
+    const { app, page } = await ctx.openError(seed.dir);
 
-    const lock = await lockMealsFile(seed.dir);
-    ctx.onCleanup(() => lock.release());
+    await setFaults(app, ['meals-rename']);
     const failing = await openConfirm(page);
     await dialogConfirm(failing).click();
     await expect(page.getByText(RENAME_FAILED, { exact: true }), '第一次：改名失敗').toBeVisible({ timeout: 10_000 });
     expect(mealBackups(seed.dir), '第一次：沒有舊檔').toEqual([]);
 
-    await lock.release();
+    await liftFaults(app);
     const dialog = await openConfirm(page);
     const shown = await shownOldName(dialog);
     await confirmResetAndWaitGuide(page, dialog, '排除障礙後');
