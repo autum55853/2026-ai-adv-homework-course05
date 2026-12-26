@@ -1,4 +1,11 @@
-// QA 驗收測試：Issue #14 AC-1、AC-2、AC-3、AC-4、AC-5、AC-6、AC-7、AC-8、AC-9（九條都是 integration，沒有單元測試）
+// QA 驗收測試：Issue #14 AC-1、AC-2、AC-3、AC-4、AC-5、AC-6、AC-7、AC-8、AC-9、AC-11、AC-12（十一條都是 integration，沒有單元測試）
+// （AC-10 由契約批次 qa-sync 另行補寫，不在本次 commit 範圍。）
+// AC-11、AC-12（2026-12-26，契約 v3.4 §7.4、§7.6，缺口 (c)、(b)）：
+//  - AC-11：虛線佔位的轉盤根元素 `[aria-roledescription="轉盤"]` 的 aria-label、tabindex、無扇區名稱元素
+//    （`data-testid="wheel-sector-label"`，契約 §7.14）。
+//  - AC-12：補到第 3 個後表單關閉的焦點移到「轉盤！」；彈窗入口與結果區按鈕入口各跑一次（各用一次全新啟動，
+//    因為晚餐補到 3 個後無法回到 2 個）。開啟時預選時段依電腦時間：若剛好是晚餐，改以「關閉後同目錄重開」
+//    讓彈窗在開啟時以 K = 2 跳出。啟動方式與本檔其他測試相同（全新 userData＋經畫面新增；Q-01、Q-03 同步時整檔一起換成種子）。
 // 依據：Issue #14「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/10、11、12、44、46 與 docs/design/README.md §3.3、§4.4、§4.10、§8.3。
 //
@@ -942,6 +949,150 @@ test('窄版不足彈窗完整顯示', async () => {
     await expect(page.getByText('還差 3 個才能轉', { exact: true })).toBeVisible();
   } finally {
     cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// =====================================================================================================================
+// AC-11、AC-12（契約 v3.4 同步，2026-12-26）
+// =====================================================================================================================
+
+// ---------- AC-11：虛線佔位的轉盤根元素 ----------
+
+// 轉盤根元素（契約 §7.4：任何模式都存在，`aria-roledescription="轉盤"`）
+function wheelRoot(page: Page): Locator {
+  return page.locator('[aria-roledescription="轉盤"]');
+}
+
+// 目前時段有 k 個餐點（k = 0、1、2）時的虛線佔位：根元素 aria-label「〇〇轉盤，K 個餐點」、不含方向鍵提示、tabindex=-1、沒有扇區名稱元素
+async function expectPlaceholderWheel(page: Page, label: Label, k: number): Promise<void> {
+  const wheel = wheelRoot(page);
+  await expect(wheel, `「${label}」（${k} 個）應只有一個轉盤根元素`).toHaveCount(1);
+  await expect(wheel, `「${label}」（${k} 個）轉盤根元素的 aria-label`).toHaveAttribute('aria-label', `${label}轉盤，${k} 個餐點`);
+  await expect(wheel, '虛線佔位不含「用左右方向鍵查看名稱」').not.toHaveAttribute('aria-label', /用左右方向鍵查看名稱/);
+  await expect(wheel, '虛線佔位的轉盤根元素 tabindex 為 -1').toHaveAttribute('tabindex', '-1');
+  await expect(page.getByTestId('wheel-sector-label'), '虛線佔位沒有扇區名稱元素').toHaveCount(0);
+  await expect(page.getByText(`${label}目前 ${k} 個餐點`, { exact: true }), '仍是虛線佔位').toBeVisible();
+}
+
+test('虛線佔位轉盤的 aria-label 為時段與餐點數且不可聚焦', async () => {
+  test.setTimeout(120_000);
+  const launched = await launchApp();
+  let cleanupError: unknown;
+  try {
+    const { page } = launched;
+    const initial = await readInitialPeriod(page);
+    await dismissByLater(popupOf(page, initial));
+    const popped = new Set<Label>([initial]);
+
+    // 宵夜只有 1 個餐點，我正在看宵夜（在目前畫面上以只勾宵夜的方式新增，再切到宵夜）
+    await addMealHere(page, NAMES.宵夜[0], ['宵夜']);
+    await goTab(page, popped, '宵夜', 1);
+    await expectPlaceholderWheel(page, '宵夜', 1);
+
+    // 虛線佔位不是 Tab 停駐點：連按 Tab 一圈，焦點從不落在轉盤根元素上（邊界情境「虛線佔位的無障礙名稱」）
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    for (let i = 0; i < 20; i += 1) {
+      await page.keyboard.press('Tab');
+      const onWheel = await wheelRoot(page).evaluate((el) => el === document.activeElement);
+      expect(onWheel, `第 ${i + 1} 次 Tab 後焦點不應停在虛線佔位上`).toBe(false);
+    }
+
+    // 新增一個勾宵夜的餐點（宵夜變成 2 個）：aria-label 即時變成「宵夜轉盤，2 個餐點」，仍是虛線佔位
+    await addMealHere(page, NAMES.宵夜[1], ['宵夜']);
+    await expectPlaceholderWheel(page, '宵夜', 2);
+
+    // 早餐沒有任何餐點：「早餐轉盤，0 個餐點」
+    await goTab(page, popped, '早餐', 0);
+    await expectPlaceholderWheel(page, '早餐', 0);
+  } finally {
+    cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// ---------- AC-12：補到第 3 個後焦點移到「轉盤！」 ----------
+
+interface DinnerTwo {
+  launched: Launched;
+  // 開啟時預選的時段（已用「稍後再說」關閉開啟時的彈窗）
+  initial: Label;
+}
+
+// 啟動 App，把晚餐補到剛好 2 個（只勾晚餐；在目前畫面上新增，不切換分頁，因此晚餐這次開啟還沒被切到過，除非開啟時就停在晚餐）
+async function launchWithDinnerTwo(): Promise<DinnerTwo> {
+  const launched = await launchApp();
+  try {
+    const { page } = launched;
+    const initial = await readInitialPeriod(page);
+    await dismissByLater(popupOf(page, initial));
+    await addMealHere(page, NAMES.晚餐[0], ['晚餐']);
+    await addMealHere(page, NAMES.晚餐[1], ['晚餐']);
+    return { launched, initial };
+  } catch (error) {
+    await closeApp(launched);
+    throw error;
+  }
+}
+
+// 在已開啟的新增表單新增第 3 個晚餐餐點，並確認補到 3 個後：「新增晚餐餐點」消失、焦點在可以按的「轉盤！」、不跳窗
+async function addThirdDinnerAndExpectSpinFocused(page: Page, how: string): Promise<void> {
+  const dialog = addDialogOf(page);
+  await expect(dialog, `${how}：應開啟新增表單`).toBeVisible();
+  expect(await checkedPeriods(dialog), `${how}：表單只預勾「晚餐」`).toEqual(['晚餐']);
+  await dialog.getByRole('textbox', { name: '餐點名稱' }).fill(NAMES.晚餐[2]);
+  const add = dialog.getByRole('button', { name: /^[＋+]?\s*新增$/ });
+  await expect(add).toBeEnabled();
+  await add.click();
+  await expect(dialog, `${how}：新增成功後表單關閉`).toBeHidden();
+
+  await expect(cardAddButton(page, '晚餐'), `${how}：補到 3 個後「新增晚餐餐點」按鈕消失`).toHaveCount(0);
+  const spin = spinButton(page);
+  await expect(spin, `${how}：「轉盤！」可以按`).toBeEnabled();
+  await expect(spin).toHaveJSProperty('disabled', false);
+  await expect(spin, `${how}：焦點在「轉盤！」`).toBeFocused();
+  await expectNoPopup(page, `${how}：補到第 3 個後不應跳窗`);
+  await expectNoNotEnoughHints(page);
+}
+
+test('補到第三個後焦點移到轉盤按鈕', async () => {
+  test.setTimeout(180_000);
+
+  // --- 入口一：晚餐只有 2 個、這次開啟第一次切到晚餐而跳出彈窗 → 按彈窗的「新增晚餐餐點」---
+  const viaPopup = await launchWithDinnerTwo();
+  let current = viaPopup.launched;
+  let cleanupError: unknown;
+  try {
+    if (viaPopup.initial === '晚餐') {
+      // 開啟時就停在晚餐：關閉後以同一個資料目錄重開，開啟時停在晚餐（已有 2 個）→ 彈窗在開啟時跳出
+      await viaPopup.launched.app.close();
+      current = await launchWith(viaPopup.launched.userDataDir);
+    } else {
+      await tabOf(current.page, '晚餐').click();
+    }
+    const popup = popupOf(current.page, '晚餐');
+    await expect(popup, '這次開啟第一次來到只有 2 個餐點的晚餐應跳窗').toBeVisible();
+    await expect(popup).toContainText('晚餐目前有 2 個餐點');
+    await popupAddButton(popup, '晚餐').click();
+    await addThirdDinnerAndExpectSpinFocused(current.page, '彈窗入口');
+  } finally {
+    cleanupError = await closeApp(current);
+  }
+  if (cleanupError) throw cleanupError;
+
+  // --- 入口二：晚餐只有 2 個、彈窗已關閉 → 直接按結果區的「新增晚餐餐點」---
+  const viaCard = await launchWithDinnerTwo();
+  try {
+    const { page } = viaCard.launched;
+    const popped = new Set<Label>([viaCard.initial]);
+    await goTab(page, popped, '晚餐', 2); // 第一次切到會跳窗，由 goTab 以「稍後再說」關閉
+    await expect(page.getByText('還差 1 個', { exact: true })).toBeVisible();
+    await cardAddButton(page, '晚餐').click();
+    await addThirdDinnerAndExpectSpinFocused(page, '結果區按鈕入口');
+  } finally {
+    cleanupError = await closeApp(viaCard.launched);
   }
   if (cleanupError) throw cleanupError;
 });
