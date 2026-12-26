@@ -3,8 +3,10 @@
 //       「錯誤與邊界情境」「驗收條件」「驗收測試」。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
-//  - 啟動方式與 userData 目錄契約沿用 #10：`electron.launch({ args: ['.'] })` + HUNGER_TEST_USER_DATA_DIR。
-//    重開 App ＝ 關閉後以「同一個」userData 目錄再啟動一次。
+//  - 啟動方式：經 support/hunger-app.ts 的 launchApp(plan)（契約 §9）。全新目錄＝完成引導的設定檔＋空餐點庫種子
+//    （`meals: []`，§9.3）；重開 App ＝ 關閉後以「同一個」userData 目錄再啟動一次（`userDataDir`，不重寫餐點庫）；
+//    損毀檔、資料夾形式的資料檔在啟動前自己放進目錄，並以 `mainScreen: false` 啟動（不等四個分頁，錯誤畫面屬 #25）。
+//    種子會多寫一個 hunger-settings.json（§2.3），它是 §2.7.1 的正式檔，不算暫存檔或殘留。
 //  - 資料檔固定為 userData 根目錄下的 `hunger-meals.json`（Issue 明定）；其 JSON 結構未定義，
 //    所以測試無法預先寫入合法資料，餐點一律經由畫面新增；對 JSON 只做「可解析」與「遞迴蒐集字串值」檢查。
 //  - 暫存檔名稱未定義（Issue 只說「同一目錄的暫存檔」），所以以「資料目錄中除了 hunger-meals.json
@@ -20,39 +22,16 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { LABELS, appFiles, launchApp } from './support/hunger-app';
+import type { Label, Launched } from './support/hunger-app';
 
 const MEALS_FILE = 'hunger-meals.json';
+const SETTINGS_FILE = 'hunger-settings.json'; // 契約 §2.3：種子寫入的設定檔（§2.7.1 正式檔）
 
 function makeUserDataDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-}
-
-// 以指定的 userData 目錄啟動（重開 App 時傳入同一個目錄）。
-// 不等待分頁出現：資料檔損毀或讀取失敗時，畫面可能不是正常的四個分頁（屬 #25）。
-async function launchWith(userDataDir: string): Promise<Launched> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const page = await app.firstWindow();
-  await page.waitForLoadState('load');
-  return { app, page, userDataDir };
 }
 
 // 只關閉 App，不刪目錄（需要重開的測試用）
@@ -182,7 +161,7 @@ function collectStrings(value: unknown, out: string[] = []): string[] {
 function strayTempEntries(userDataDir: string): string[] {
   return fs
     .readdirSync(userDataDir)
-    .filter((name) => name !== MEALS_FILE)
+    .filter((name) => name !== MEALS_FILE && name !== SETTINGS_FILE)
     .filter((name) => /hunger|meals/i.test(name) || /\.(tmp|temp|new|part|partial|swp|bak|old|orig|lock)$|~$|^\.#|^\.~/i.test(name));
 }
 
@@ -234,7 +213,7 @@ test('重開 App 後餐點庫與時段與順序完全相同', async () => {
   let cleanupError: unknown;
   try {
     // --- 第一次啟動：建立餐點庫（建立順序＝清單順序；混用單一時段、多時段、全部時段） ---
-    const first = await launchWith(userDataDir);
+    const first = await launchApp({ userDataDir, meals: [] });
     app = first.app;
     await waitReady(first.page);
     await addMealViaUi(first.page, '早餐', '蛋餅', ['早餐']);
@@ -260,7 +239,7 @@ test('重開 App 後餐點庫與時段與順序完全相同', async () => {
     // --- 關閉 App（不是 reload），以同一個資料目錄重開 ---
     await closeOnly(first);
     app = null;
-    const second = await launchWith(userDataDir);
+    const second = await launchApp({ userDataDir });
     app = second.app;
     await waitReady(second.page);
 
@@ -295,7 +274,7 @@ test('未按新增就離開不保存', async () => {
   let app: ElectronApplication | null = null;
   let cleanupError: unknown;
   try {
-    const first = await launchWith(userDataDir);
+    const first = await launchApp({ userDataDir, meals: [] });
     app = first.app;
     const { page } = first;
     await waitReady(page);
@@ -338,7 +317,7 @@ test('未按新增就離開不保存', async () => {
     // --- 關閉並以同一個資料目錄重開：只有「蛋餅」 ---
     await closeOnly(first);
     app = null;
-    const second = await launchWith(userDataDir);
+    const second = await launchApp({ userDataDir });
     app = second.app;
     await waitReady(second.page);
     expect(await badgeCount(second.page, '早餐')).toBe(1);
@@ -366,7 +345,7 @@ test('寫入後資料檔完整且無暫存檔殘留', async () => {
   let app: ElectronApplication | null = null;
   let cleanupError: unknown;
   try {
-    const launched = await launchWith(userDataDir);
+    const launched = await launchApp({ userDataDir, meals: [] });
     app = launched.app;
     const { page } = launched;
     await waitReady(page);
@@ -399,9 +378,9 @@ test('寫入後資料檔完整且無暫存檔殘留', async () => {
       expect(strayTempEntriesDeep(userDataDir), `新增「${meal.name}」後（遞迴）暫存檔`).toEqual([]);
     }
 
-    // 目錄中與餐點庫有關的只有 hunger-meals.json 本身，而且是一般檔案
+    // 目錄中屬於 App 的只有兩個正式檔：hunger-meals.json（一般檔案）與種子寫入的 hunger-settings.json（契約 §2.7.1、§2.7.4），沒有任何其他項目
     expect(fs.statSync(mealsPath(userDataDir)).isFile()).toBe(true);
-    expect(fs.readdirSync(userDataDir).filter((name) => /hunger|meals/i.test(name))).toEqual([MEALS_FILE]);
+    expect(appFiles(userDataDir).all).toEqual([MEALS_FILE, SETTINGS_FILE]);
 
     // 所有新增的名稱都在檔案內，沒有多出不認得的字串（排除結構性字串：時段 id、版本字樣等）
     const strings = collectStrings(JSON.parse(fs.readFileSync(mealsPath(userDataDir), 'utf8')));
@@ -438,7 +417,7 @@ test('main 端拒絕不合規的新增請求', async () => {
   let app: ElectronApplication | null = null;
   let cleanupError: unknown;
   try {
-    const first = await launchWith(userDataDir);
+    const first = await launchApp({ userDataDir, meals: [] });
     app = first.app;
     const { page } = first;
     await waitReady(page);
@@ -508,7 +487,7 @@ test('main 端拒絕不合規的新增請求', async () => {
     // 重開後：Subway（午餐）與牛肉麵（午、晚），沒有任何不合規的項目
     await closeOnly(first);
     app = null;
-    const second = await launchWith(userDataDir);
+    const second = await launchApp({ userDataDir });
     app = second.app;
     await waitReady(second.page);
     expect(await badgeCount(second.page, '午餐')).toBe(2);
@@ -535,7 +514,7 @@ test('資料檔損毀時不被覆寫', async () => {
     fs.writeFileSync(mealsPath(userDataDir), corrupt);
     const mtimeBefore = fs.statSync(mealsPath(userDataDir)).mtimeMs;
 
-    const launched = await launchWith(userDataDir);
+    const launched = await launchApp({ userDataDir, mainScreen: false });
     app = launched.app;
     const { page } = launched;
 
@@ -596,7 +575,7 @@ test('讀檔錯誤不是 ENOENT 時不當成空餐點庫', async () => {
     const listing = (): string[] => fs.readdirSync(dirAsFile).sort();
     expect(listing()).toEqual(['keep.txt']);
 
-    const launched = await launchWith(userDataDir);
+    const launched = await launchApp({ userDataDir, mainScreen: false });
     app = launched.app;
     const { page } = launched;
     await page.waitForTimeout(1500);

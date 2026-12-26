@@ -4,9 +4,9 @@
 //       設計稿 docs/design/exports/13、14、15、16、35、47、02 與 docs/design/README.md §3.1、§4.6、§4.10、§8.3、§8.9。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
-//  - 啟動方式沿用 #10 的測試工具契約：`electron.launch({ args: ['.'] })`，每個測試使用全新的暫存 userData 目錄
-//    （全新目錄＝餐點庫是空的）。時段分頁沿用 #11 的假設：`getByRole('tab')`、以可見文字區分。
-//  - 餐點只能經由畫面新增（Issue 未定義 hunger-meals.json 的 JSON 結構，測試無法預先寫入資料檔）。
+//  - 啟動方式：經 support/hunger-app.ts 的 launchApp(plan)（契約 §9），每個測試使用全新的暫存 userData 目錄，
+//    空餐點庫＝完成引導的設定檔＋`{ "version": 1, "meals": [] }` 種子（§9.3）。時段分頁沿用 #11 的假設：`getByRole('tab')`、以可見文字區分。
+//  - 本檔驗收的就是「經畫面新增」，所以餐點一律經由畫面新增，不用種子取代受測行為（契約 §9.6）。
 //  - 「新增餐點」入口＝名稱為「新增餐點」的 button；對話框＝名稱為「新增餐點」的 dialog（標題文字當作它的名稱）。
 //  - 名稱欄＝名稱含「餐點名稱」的 textbox；四個時段＝對話框內名稱為「早餐／午餐／晚餐／宵夜」的 checkbox；
 //    「取消」「＋ 新增」為對話框內的 button（✕ 的名稱未定義，見 persistence.spec.ts 的假設）。
@@ -16,19 +16,11 @@
 //  - 清單面板標題「〇〇的餐點」、副標「N 個・依新增時間排序」沿用 #11 的文案。
 //  - 視窗外框尺寸以 BrowserWindow.setSize 設定（官方文件：setSize 指含框架的視窗外框，setContentSize 才是內容區）。
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import type { Label } from './support/hunger-app';
 
 // Issue／設計稿 §3.1 規定的顏色，換算成瀏覽器 computed style 的格式
 const ERROR_FG = 'rgb(185, 28, 28)'; // color-error #B91C1C
@@ -38,39 +30,6 @@ const MUTED_FG = 'rgb(87, 83, 78)'; // color-text-muted #57534E
 const REASONS = ['名稱不可空白', '名稱最多 8 個字', '名稱太長', '餐點已存在', '至少勾選一個時段'] as const;
 
 const ACUTE = '́'; // 組合重音符號
-
-async function launchApp(): Promise<Launched> {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // 不要讓外部環境影響測試：故障注入一律不開；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const page = await app.firstWindow();
-  await page.waitForLoadState('load');
-  await expect(page.getByRole('tab')).toHaveCount(4);
-  return { app, page, userDataDir };
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：
-// finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
-  try {
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    return undefined;
-  } catch (error) {
-    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
-    return error;
-  }
-}
 
 function tabOf(page: Page, label: Label): Locator {
   return page.getByRole('tab').filter({ hasText: label });
@@ -257,7 +216,7 @@ async function expectToBeCentered(dialog: Locator): Promise<void> {
 }
 
 test('新增表單預勾目前時段且焦點在名稱欄', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -319,7 +278,7 @@ test('新增表單預勾目前時段且焦點在名稱欄', async () => {
 });
 
 test('新增勾選兩個時段的餐點後兩個時段都出現且計數加一', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -369,7 +328,7 @@ test('新增勾選兩個時段的餐點後兩個時段都出現且計數加一',
 });
 
 test('名稱空白時新增停用並顯示名稱不可空白', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -435,7 +394,7 @@ test('名稱空白時新增停用並顯示名稱不可空白', async () => {
 });
 
 test('前後空白的名稱儲存為去空白後的名稱', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page, userDataDir } = launched;
@@ -471,7 +430,7 @@ test('前後空白的名稱儲存為去空白後的名稱', async () => {
 });
 
 test('未勾任何時段時新增停用並顯示至少勾選一個時段', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -508,7 +467,7 @@ test('未勾任何時段時新增停用並顯示至少勾選一個時段', async
 });
 
 test('九字停用八字可新增', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -566,7 +525,7 @@ test('九字停用八字可新增', async () => {
 });
 
 test('共用餐點只出現在勾選的時段', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -625,7 +584,7 @@ test('共用餐點只出現在勾選的時段', async () => {
 });
 
 test('清單依建立時間先後排列', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -670,7 +629,7 @@ test('清單依建立時間先後排列', async () => {
 });
 
 test('UTF-16 長度超過 64 時新增停用並顯示名稱太長', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -729,7 +688,7 @@ test('UTF-16 長度超過 64 時新增停用並顯示名稱太長', async () => 
 });
 
 test('全形英文與全形數字符號視為同名不建立第二筆', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -832,7 +791,7 @@ async function horizontalOverflow(dialog: Locator): Promise<string[]> {
 }
 
 test('窄版新增表單完整顯示且無水平捲軸', async () => {
-  const launched = await launchApp();
+  const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
     const { app, page } = launched;
