@@ -19,12 +19,11 @@
 //   - 找不到資料時重新開始不影響地圖開啟紀錄                          （規則「地圖開啟紀錄不受影響」、裁決 Q10）
 //   - 重試時檔案已放回但內容不符格式也改顯示讀取失敗畫面              （規則「重試：驗證失敗改顯示讀取失敗畫面」；AC-2 以非 JSON 檔測，此處補 schema 不符）
 //
-// 啟動方式（Amber 裁決）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #21、#24、#25 同形：beforeLaunch、faults、mainScreen）。
-//   「引導已完成、餐點庫檔不存在」的初始狀態：Ctx.seedMissing() 先經畫面建立一份「有效的餐點庫與設定檔」（新增三個午餐餐點、略過引導），
-//   關閉 App 後記下兩個檔案的位元組、再把 hunger-meals.json 移走（#21 的 prepareCompletedUserData 同法）；之後以 mainScreen:false 啟動，
-//   等到「找不到餐點資料」出現。記下的有效餐點庫位元組用來「放回合法的餐點庫檔」。
-//   理由：餐點庫與設定檔的 JSON 結構沒有契約（#12、#21 由 Engineer 決定），QA 不能手寫有效檔案；損毀檔（非 JSON、資料夾）則不需要知道結構。
-//   日後 Spec 定義「測試啟動契約」後，只需要改 launchWithMeals() 與 Ctx.seedMissing() 兩處。
+// 啟動方式（契約 §9，followups Q-02）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #21、#24、#25 同形：beforeLaunch、faults、mainScreen），
+//   交給共用模組 support/hunger-app.ts 的 launchApp(plan) 啟動。
+//   「引導已完成、餐點庫檔不存在」的初始狀態：Ctx.seedMissing() 直接寫入「引導已完成」的設定檔種子（§2.3、§9.3：不啟動 App），
+//   不寫 hunger-meals.json；同時算出有效餐點庫種子（§2.2：午餐三個餐點）的位元組備用，用來「放回合法的餐點庫檔」。
+//   之後以 mainScreen:false 啟動（沿用該目錄、不寫任何種子，所以 meals 為空＝不寫餐點庫檔、也不重寫設定檔），等到「找不到餐點資料」出現。
 //
 // 故障注入：本 Issue 不需要 HUNGER_TEST_FAULTS 的任何值（現有值只有 maplog-delete-prev、maplog-rename，屬 #24）；全部使用真實檔案狀態。
 //
@@ -41,17 +40,10 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { LABELS, launchApp } from './support/hunger-app';
+import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const MEALS_FILE = 'hunger-meals.json';
 const SETTINGS_FILE = 'hunger-settings.json';
@@ -102,16 +94,6 @@ const CORRUPT_LOG = Buffer.from('{"version":1,"records":[ 損毀的紀錄檔 {{{
 
 const ANY_BACKUP_RE = /corrupt/i;
 const MAP_LOG_BACKUP_RE = /^hunger-map-log\.corrupt-\d{8}-\d{6}(?:-\d+)?\.json$/;
-
-interface MealSeed {
-  name: string;
-  periods: readonly Label[];
-}
-
-// 每個餐點只勾同一個時段
-function only(label: Label, names: readonly string[]): MealSeed[] {
-  return names.map((name) => ({ name, periods: [label] }));
-}
 
 // ---------- 檔案輔助 ----------
 
@@ -210,41 +192,34 @@ interface LaunchPlan {
   mainScreen?: boolean;
 }
 
-// 啟動 App 並準備初始狀態（與 #16–#25 的 launchWithMeals 同形）。
+// 啟動 App 並準備初始狀態（與 #16–#25 的 launchWithMeals 同形）：經共用 launchApp(plan) 啟動。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
-  const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  plan.beforeLaunch?.(userDataDir);
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
+  const size = { kind: 'content', width: WIDE.width, height: WIDE.height } as const;
+  if (plan.userDataDir === undefined || plan.meals.length > 0) {
+    // 全新目錄：餐點與「引導已完成」以種子寫入（§9.3）
+    return launchApp({
+      meals: plan.meals,
+      tab: plan.tab,
+      userDataDir: plan.userDataDir,
+      beforeLaunch: plan.beforeLaunch,
+      faults: plan.faults,
+      mainScreen: plan.mainScreen,
+      size: plan.mainScreen === false ? undefined : size,
+    });
   }
-  // 不要讓外部環境影響測試：故障注入只由本測試指定；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-  if (plan.faults !== undefined && plan.faults.length > 0) env.HUNGER_TEST_FAULTS = plan.faults.join(',');
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir };
+  // 沿用既有目錄（meals 為空）：目錄裡的檔案就是受測狀態，不寫任何種子（onboarding 'show'＝不寫設定檔，不給 meals＝不寫餐點庫檔）。
+  const launched = await launchApp({
+    userDataDir: plan.userDataDir,
+    onboarding: 'show',
+    beforeLaunch: plan.beforeLaunch,
+    faults: plan.faults,
+    mainScreen: plan.mainScreen,
+  });
+  if (plan.mainScreen === false) return launched;
   try {
-    const { page } = launched;
-    await page.waitForLoadState('load');
-    // 一般動畫為預設（需要立即結果的測試再切成減少動畫）
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    if (plan.mainScreen === false) return launched;
-    // 引導顯示時背景可能 inert／aria-hidden，所以用 CSS 選擇器數分頁
-    await expect(page.locator('[role="tab"]')).toHaveCount(4);
-    await resizeContent(app, page, WIDE);
-
     // #21：首次引導若出現就略過；之後才可能出現 #14 的不足彈窗（資料載入需要一點時間，所以多等一下）。
-    const skipped = await skipOnboardingIfShown(page, 1500);
-    await dismissAnyPopup(page, skipped ? 300 : 600);
-
-    // 在開啟時的時段直接新增（表單的時段勾選由 addMealHere 明確設定，不依賴預勾的時段）
-    for (const meal of plan.meals) await addMealHere(page, meal.name, meal.periods);
-
-    const target = plan.tab ?? plan.meals[0]?.periods[0];
-    if (target !== undefined) await selectTab(page, target);
+    const skipped = await skipOnboardingIfShown(launched.page, 1500);
+    await dismissAnyPopup(launched.page, skipped ? 300 : 600);
   } catch (error) {
     await closeApp(launched);
     throw error;
@@ -279,22 +254,27 @@ function removeDir(dir: string): unknown {
   }
 }
 
-async function resizeContent(app: ElectronApplication, page: Page, size: Size): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, s) => {
-    BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
-  }, size);
-  await expect
-    .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: '內容區尺寸應等於設定值' })
-    .toEqual([size.width, size.height]);
+// 有效種子的位元組（契約 §2.2、§2.3、§9.3）：午餐三個餐點＋引導已完成。UTF-8、無 BOM；與共用模組寫出的種子同格式。
+function validSeedBytes(): { meals: Buffer; settings: Buffer } {
+  const meals = LUNCH.map((name, index): { id: string; name: string; periods: string[]; createdAt: string } => ({
+    id: `m-${String(index + 1).padStart(4, '0')}`,
+    name,
+    periods: ['lunch'],
+    createdAt: `2026-12-25T12:00:0${index}+08:00`,
+  }));
+  return {
+    meals: Buffer.from(JSON.stringify({ version: 1, meals }, null, 2), 'utf8'),
+    settings: Buffer.from(JSON.stringify({ version: 1, onboardingCompleted: true }, null, 2), 'utf8'),
+  };
 }
 
 // ---------- 每個測試的資源管理 ----------
 
 interface Seed {
   dir: string;
-  // 有效的餐點庫檔案位元組（經畫面新增三個午餐餐點後 App 寫出的內容）；檔案本身已從 dir 移走
+  // 有效的餐點庫檔案位元組（§2.2 種子：午餐三個餐點）；檔案本身不在 dir 裡（直接沒寫）
   meals: Buffer;
-  // 引導已完成的設定檔位元組
+  // 引導已完成的設定檔位元組（§2.3 種子）
   settings: Buffer;
 }
 
@@ -324,17 +304,12 @@ class Ctx {
     await closeOnly(launched);
   }
 
-  // 建立「引導已完成、餐點庫檔不存在」的資料夾：
-  // 全新目錄啟動 → 略過引導 → 新增三個午餐餐點 → 關閉 → 記下兩個檔案的位元組 → 移走 hunger-meals.json
+  // 建立「引導已完成、餐點庫檔不存在」的資料夾：直接寫入設定檔種子（不啟動 App），不寫 hunger-meals.json；
+  // 有效餐點庫的位元組另外算出來，供測試「放回合法的餐點庫檔」。
   async seedMissing(): Promise<Seed> {
     const dir = this.makeDir();
-    const launched = await launchWithMeals({ meals: only('午餐', LUNCH), userDataDir: dir });
-    await closeOnly(launched);
-    const meals = readBytes(dir, MEALS_FILE);
-    if (meals === null) throw new Error('經畫面新增餐點後沒有產生 hunger-meals.json（見回報的契約缺口：餐點庫檔名）');
-    const settings = readBytes(dir, SETTINGS_FILE);
-    if (settings === null) throw new Error('略過引導後沒有產生 hunger-settings.json（見回報的契約缺口：設定檔名）');
-    fs.rmSync(mealsPath(dir), { force: true });
+    const { meals, settings } = validSeedBytes();
+    writeFile(dir, SETTINGS_FILE, settings);
     return { dir, meals, settings };
   }
 
@@ -420,26 +395,6 @@ async function selectTab(page: Page, label: Label): Promise<void> {
   await tabOf(page, label).click();
   await dismissAnyPopup(page);
   await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
-}
-
-function addDialogOf(page: Page): Locator {
-  return page.getByRole('dialog', { name: '新增餐點' });
-}
-
-function periodBox(dialog: Locator, label: Label): Locator {
-  return dialog.getByRole('checkbox', { name: new RegExp(`^${label}(\\s*新加)?$`) });
-}
-
-async function addMealHere(page: Page, name: string, periods: readonly Label[]): Promise<void> {
-  await page.getByRole('button', { name: '新增餐點', exact: true }).click();
-  const dialog = addDialogOf(page);
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('textbox', { name: '餐點名稱' }).fill(name);
-  for (const label of LABELS) await periodBox(dialog, label).setChecked(periods.includes(label));
-  const add = dialog.getByRole('button', { name: /^[＋+]?\s*新增$/ });
-  await expect(add).toBeEnabled();
-  await add.click();
-  await expect(dialog).toBeHidden();
 }
 
 // 午餐三個餐點的清單都在（每個餐點都有編輯入口）
