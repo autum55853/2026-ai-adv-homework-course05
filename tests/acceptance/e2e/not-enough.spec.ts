@@ -33,20 +33,10 @@
 //    AC-9 以 `BrowserWindow.setSize(480, 600)` 設定含框架的外框（#10「測試工具契約」：把視窗「外框」設為指定尺寸；
 //    官方文件：setSize 為外框、setContentSize 為內容區）。
 //  - 減少動畫以 `page.emulateMedia({ reducedMotion: 'reduce' })`；一般動畫明確設為 'no-preference'。
-import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import type { Label, LaunchPlan, Launched } from './support/hunger-app';
 
 const SPIN = '轉盤！';
 const MUTED_FG = 'rgb(87, 83, 78)'; // color-text-muted #57534E（§3.1）
@@ -59,47 +49,26 @@ const NAMES: Record<Label, readonly [string, string, string]> = {
   宵夜: ['鹹酥雞', '滷味', '蚵仔煎'],
 };
 
-function makeUserDataDir(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-}
-
-// 以指定的 userData 目錄啟動（重開 App 時傳入同一個目錄）
-async function launchWith(userDataDir: string): Promise<Launched> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
+// 啟動 App 並停在「開啟當下」的畫面（契約 §9）。本檔的受測對象就是開啟時預選時段的彈窗，
+// 而 launchApp 的預設流程（§9.4）會把開啟時的彈窗關掉，所以一律用 mainScreen: false 啟動、自己等四個分頁出現；
+// 尺寸照 §9.4 的預設（內容區 1280×800）明確指定。
+// plan 必須明確給 meals（空餐點庫＝meals: []，§9.3）或 userDataDir（沿用既有目錄重開，不重寫餐點庫）。
+async function launchOpening(plan: LaunchPlan): Promise<Launched> {
+  if (plan.meals === undefined && plan.userDataDir === undefined) {
+    throw new Error('launchOpening：請給 meals（空餐點庫為 []）或 userDataDir（重開）');
   }
-  // 不要讓外部環境影響測試：故障注入一律不開；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const page = await app.firstWindow();
-  await page.waitForLoadState('load');
-  // 一般動畫為預設：不受執行機器的「顯示動畫」系統設定影響
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await expect(page.getByRole('tab')).toHaveCount(4);
-  return { app, page, userDataDir };
-}
-
-async function launchApp(): Promise<Launched> {
-  return launchWith(makeUserDataDir());
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：
-// finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
+  const launched = await launchApp({
+    ...plan,
+    mainScreen: false,
+    size: { kind: 'content', width: 1280, height: 800 },
+  });
   try {
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    return undefined;
+    await expect(launched.page.locator('[role="tab"]')).toHaveCount(4);
   } catch (error) {
-    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
-    return error;
+    await closeApp(launched);
+    throw error;
   }
+  return launched;
 }
 
 // ---------- 分頁與新增餐點（沿用 #11、#12 的假設） ----------
@@ -472,7 +441,7 @@ async function horizontalOverflow(dialog: Locator): Promise<string[]> {
 
 test('不足三個時轉盤停用並在首次到達時跳窗', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -540,7 +509,7 @@ test('不足三個時轉盤停用並在首次到達時跳窗', async () => {
 
 test('頁內提示顯示至少三個與還差幾個', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -566,7 +535,7 @@ test('頁內提示顯示至少三個與還差幾個', async () => {
 
 test('提醒的新增入口預勾該時段', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -622,7 +591,7 @@ test('提醒的新增入口預勾該時段', async () => {
 
 test('補滿第三個後立即可轉', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -666,7 +635,7 @@ test('補滿第三個後立即可轉', async () => {
 
 test('切換時段時各自顯示足夠或不足狀態', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -710,7 +679,7 @@ test('切換時段時各自顯示足夠或不足狀態', async () => {
 
 test('同一時段這次開啟只跳一次窗', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let current = launched;
   let cleanupError: unknown;
   try {
@@ -735,7 +704,7 @@ test('同一時段這次開啟只跳一次窗', async () => {
 
     // 下一次開啟（關閉後以同一個資料目錄重啟）：這次開啟的紀錄不延續，開啟時停在不足時段又跳窗一次
     await launched.app.close();
-    current = await launchWith(launched.userDataDir);
+    current = await launchOpening({ userDataDir: launched.userDataDir });
     const reopened = await readInitialPeriod(current.page);
     await dismissByLater(popupOf(current.page, reopened));
     await expectSpinDisabledWithReason(current.page, 3);
@@ -747,7 +716,7 @@ test('同一時段這次開啟只跳一次窗', async () => {
 
 test('稍後再說與 Esc 關閉彈窗後頁內提示常駐', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -803,7 +772,7 @@ test('稍後再說與 Esc 關閉彈窗後頁內提示常駐', async () => {
 
 test('結果區變窄時改用精簡版不足提示', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let cleanupError: unknown;
   try {
     const { app, page } = launched;
@@ -862,7 +831,7 @@ test('結果區變窄時改用精簡版不足提示', async () => {
 
 test('窄版不足彈窗完整顯示', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let cleanupError: unknown;
   try {
     const { app, page } = launched;
@@ -978,7 +947,7 @@ async function expectPlaceholderWheel(page: Page, label: Label, k: number): Prom
 
 test('虛線佔位轉盤的 aria-label 為時段與餐點數且不可聚焦', async () => {
   test.setTimeout(120_000);
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   let cleanupError: unknown;
   try {
     const { page } = launched;
@@ -1029,7 +998,7 @@ async function launchWithDinnerTwo(): Promise<DinnerTwo> {
 
 // 啟動 App，把晚餐補到剛好 count 個（AC-10 用 1 個、AC-12 用 2 個；做法同上：開啟時的彈窗先關閉，再在目前畫面上新增只勾晚餐的餐點）
 async function launchWithDinnerMeals(count: 1 | 2): Promise<DinnerTwo> {
-  const launched = await launchApp();
+  const launched = await launchOpening({ meals: [] });
   try {
     const { page } = launched;
     const initial = await readInitialPeriod(page);
@@ -1073,7 +1042,7 @@ test('補到第三個後焦點移到轉盤按鈕', async () => {
     if (viaPopup.initial === '晚餐') {
       // 開啟時就停在晚餐：關閉後以同一個資料目錄重開，開啟時停在晚餐（已有 2 個）→ 彈窗在開啟時跳出
       await viaPopup.launched.app.close();
-      current = await launchWith(viaPopup.launched.userDataDir);
+      current = await launchOpening({ userDataDir: viaPopup.launched.userDataDir });
     } else {
       await tabOf(current.page, '晚餐').click();
     }
@@ -1152,7 +1121,7 @@ test('從彈窗開啟的新增表單關閉後焦點在結果區的新增按鈕',
       if (started.initial === '晚餐') {
         // 開啟時就停在晚餐：關閉後以同一個資料目錄重開，開啟時停在晚餐（已有 1 個）→ 彈窗在開啟時跳出
         await started.launched.app.close();
-        current = await launchWith(started.launched.userDataDir);
+        current = await launchOpening({ userDataDir: started.launched.userDataDir });
       } else {
         await tabOf(current.page, '晚餐').click();
       }
