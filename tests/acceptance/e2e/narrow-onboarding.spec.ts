@@ -8,11 +8,10 @@
 //   - 窄版聚光處不被遮罩其餘畫面被遮罩                  （規則：聚光 4 塊 55% 遮罩＋3px 白框；窄版目標為時段分頁、結果區新增按鈕、轉盤！按鈕）
 //   - 窄版只靠引導完成新增三個轉盤看到結果              （「窄版整條新手動線」）
 //
-// 啟動方式（Amber 裁決）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #21、#24–#27 同形：meals、tab、userDataDir、beforeLaunch、
-//   faults、mainScreen、size；本檔另加 onboarding）。
-//   - onboarding: 'skip'（預設）：啟動後先略過首次引導、再關不足彈窗，然後經畫面新增餐點，最後把視窗調成 plan.size。
-//   - onboarding: 'show'：不略過引導、不關任何彈窗，等到引導出現後把視窗調成 plan.size；餐點庫必須是空的（引導只在空餐點庫自動顯示）。
-//   日後 Spec 定義「測試啟動契約」（餐點庫 JSON 種子＋引導完成標記）後，只需要改 launchWithMeals() 這一個函式。
+// 啟動方式（契約 §9，followups Q-02）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #21、#24–#27 同形：meals、tab、userDataDir、beforeLaunch、
+//   faults、mainScreen、size；本檔另加 onboarding），交給共用模組 support/hunger-app.ts 的 launchApp(plan) 啟動。
+//   - onboarding: 'skip'（預設）：餐點與「引導已完成」以種子寫入（§9.3），最後把視窗調成 plan.size。
+//   - onboarding: 'show'：不寫任何種子（第一次使用，§9.2），等到引導出現後把視窗調成 plan.size；餐點庫必須是空的（引導只在空餐點庫自動顯示）。
 //
 // 視窗尺寸（Issue「規則」：驗收一律量外框）：外框用 BrowserWindow.setSize（以 getSize() 讀回），內容區用 setContentSize（以 innerWidth／innerHeight 讀回）。
 //
@@ -30,17 +29,10 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
 const SKIP = '略過引導';
@@ -54,18 +46,12 @@ interface Size {
   width: number;
   height: number;
 }
-const WIDE: Size = { width: 1280, height: 800 };
 
 // 視窗尺寸：'outer'＝外框（含標題列，setSize／getSize）；'content'＝內容區（setContentSize／innerWidth×innerHeight）
 interface WindowSize extends Size {
   kind: 'outer' | 'content';
 }
 const MIN_OUTER: WindowSize = { kind: 'outer', width: 480, height: 600 };
-
-interface MealSeed {
-  name: string;
-  periods: readonly Label[];
-}
 
 // 三步引導各步的標題與按鈕（Issue #21「三步聚光燈」逐字；內文見檔頭假設，窄版不斷言）
 interface StepSpec {
@@ -101,62 +87,41 @@ interface LaunchPlan {
 }
 
 // 啟動 App 並準備初始狀態（與 #16–#27 的 launchWithMeals 同形）。
+//  - onboarding 'skip'（預設）：餐點與「引導已完成」以種子寫入（§9.3），經共用 launchApp(plan) 啟動；準備完成後調成 plan.size。
+//  - onboarding 'show'：不寫任何種子（空餐點庫、設定檔不存在＝第一次使用，§9.2 的 onboarding 'show'），等到引導出現後才把視窗調成 plan.size
+//    （順序與調整尺寸時引導是否即時重排有關，所以不交給 launchApp 的 size）。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
   const show = plan.onboarding === 'show';
   if (show && plan.meals.length > 0) throw new Error("onboarding: 'show' 只能用在空餐點庫（首次引導只在空餐點庫自動顯示）");
-  const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  plan.beforeLaunch?.(userDataDir);
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
+  if (!show) {
+    return launchApp({
+      meals: plan.meals,
+      tab: plan.tab,
+      userDataDir: plan.userDataDir,
+      beforeLaunch: plan.beforeLaunch,
+      faults: plan.faults,
+      mainScreen: plan.mainScreen,
+      size: plan.size,
+    });
   }
-  // 不要讓外部環境影響測試：故障注入只由本測試指定；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-  if (plan.faults !== undefined && plan.faults.length > 0) env.HUNGER_TEST_FAULTS = plan.faults.join(',');
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir };
+  const launched = await launchApp({
+    userDataDir: plan.userDataDir,
+    onboarding: 'show',
+    beforeLaunch: plan.beforeLaunch,
+    faults: plan.faults,
+    mainScreen: plan.mainScreen,
+  });
   try {
-    const { page } = launched;
-    await page.waitForLoadState('load');
-    // 一般動畫為預設（需要立即結果的測試再切成減少動畫）
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    if (plan.mainScreen === false) {
-      if (plan.size !== undefined) await applySize(app, page, plan.size);
-      return launched;
-    }
-    // 引導顯示時背景可能 inert／aria-hidden，所以用 CSS 選擇器數分頁
-    await expect(page.locator('[role="tab"]')).toHaveCount(4);
-    if (show) {
+    const { app, page } = launched;
+    if (plan.mainScreen !== false) {
       await expect(guideSkip(page), '空餐點庫、引導未完成時，主畫面出現後應自動顯示首次引導').toBeVisible();
-      if (plan.size !== undefined) await applySize(app, page, plan.size);
-      return launched;
     }
-    await applySize(app, page, { kind: 'content', ...WIDE });
-
-    // #21：首次引導若出現就略過；之後才可能出現 #14 的不足彈窗（資料載入需要一點時間，所以多等一下）。
-    const skipped = await skipOnboardingIfShown(page, 1500);
-    await dismissAnyPopup(page, skipped ? 300 : 600);
-
-    // 在開啟時的時段直接新增（表單的時段勾選由 addMealHere 明確設定，不依賴預勾的時段）
-    for (const meal of plan.meals) await addMealHere(page, meal.name, meal.periods);
-
-    const target = plan.tab ?? plan.meals[0]?.periods[0];
-    if (target !== undefined) await selectTab(page, target);
     if (plan.size !== undefined) await applySize(app, page, plan.size);
   } catch (error) {
     await closeApp(launched);
     throw error;
   }
   return launched;
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
-  return removeDir(userDataDir);
 }
 
 function removeDir(dir: string): unknown {
@@ -303,19 +268,6 @@ async function reenterStepOne(page: Page): Promise<void> {
   await settleLayout(page);
 }
 
-// 若引導出現（timeoutMs 內）就略過；沒出現就直接回傳 false
-async function skipOnboardingIfShown(page: Page, timeoutMs = 1500): Promise<boolean> {
-  const skip = guideSkip(page);
-  try {
-    await skip.waitFor({ state: 'visible', timeout: timeoutMs });
-  } catch {
-    return false;
-  }
-  await skip.click();
-  await expect(skip).toBeHidden();
-  return true;
-}
-
 // Esc 結束引導（等同略過）
 async function endGuideByEscape(page: Page): Promise<void> {
   await page.keyboard.press('Escape');
@@ -348,12 +300,6 @@ async function dismissAnyPopup(page: Page, timeoutMs = 500): Promise<void> {
 
 function tabOf(page: Page, label: Label): Locator {
   return page.locator('[role="tab"]').filter({ hasText: label });
-}
-
-async function selectTab(page: Page, label: Label): Promise<void> {
-  await tabOf(page, label).click();
-  await dismissAnyPopup(page);
-  await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
 }
 
 // 目前正在看的時段（讀面板標題「〇〇的餐點」）
@@ -396,18 +342,6 @@ async function checkedPeriods(dialog: Locator): Promise<Label[]> {
 
 function submitAdd(dialog: Locator): Locator {
   return dialog.getByRole('button', { name: /^[＋+]?\s*新增$/ });
-}
-
-async function addMealHere(page: Page, name: string, periods: readonly Label[]): Promise<void> {
-  await page.getByRole('button', { name: '新增餐點', exact: true }).click();
-  const dialog = addDialogOf(page);
-  await expect(dialog).toBeVisible();
-  await nameInput(dialog).fill(name);
-  for (const label of LABELS) await periodBox(dialog, label).setChecked(periods.includes(label));
-  const add = submitAdd(dialog);
-  await expect(add).toBeEnabled();
-  await add.click();
-  await expect(dialog).toBeHidden();
 }
 
 interface MealResult {

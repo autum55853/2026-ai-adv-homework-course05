@@ -10,10 +10,11 @@
 //   每個畫面都驗「看得到、按得到、只有垂直捲軸」；對話框另驗「寬度不超過內容欄、置中、高度不超過可視高度」。
 //   各畫面的細部尺寸規格（例如轉盤直徑、對話框內各列高度）不在本測試重驗，以前面各張為準。
 //
-// 啟動方式（Amber 裁決）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #21、#24–#27 同形：meals、tab、userDataDir、beforeLaunch、
-//   faults、mainScreen、size）。目前實作＝全新 userData 目錄＋經畫面新增餐點，最後才把視窗縮到 plan.size；
-//   日後 Spec 定義「測試啟動契約」後，只需要改 launchWithMeals() 這一個函式。
-//   資料讀取失敗畫面：先關閉 App，把 hunger-meals.json 換成損毀的內容，再以 mainScreen:false 用同一個 userData 目錄重開（沿用 #25）。
+// 啟動方式（契約 §9，followups Q-02）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #21、#24–#27 同形：meals、tab、userDataDir、beforeLaunch、
+//   faults、mainScreen、size）；launchWithMeals() 把依建立順序排列的餐點當種子（§9.3），引導以「已完成」種子寫入，交給共用模組
+//   support/hunger-app.ts 的 launchApp(plan) 啟動，最後才把視窗縮到 plan.size。
+//   資料讀取失敗畫面：先關閉 App，再以 mainScreen:false 用同一個 userData 目錄重開，beforeLaunch 在種子之後執行，
+//   把 hunger-meals.json 換成損毀的內容（沿用 #25）。
 //
 // 視窗尺寸（Issue「規則」：驗收一律量外框）：外框用 BrowserWindow.setSize（以 getSize() 讀回）。
 //
@@ -31,17 +32,10 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { LABELS, launchApp } from './support/hunger-app';
+import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SKIP = '略過引導';
 const PREV = '上一步';
@@ -62,18 +56,12 @@ interface Size {
   width: number;
   height: number;
 }
-const WIDE: Size = { width: 1280, height: 800 };
 
 // 視窗尺寸：'outer'＝外框（含標題列，setSize／getSize）；'content'＝內容區（setContentSize／innerWidth×innerHeight）
 interface WindowSize extends Size {
   kind: 'outer' | 'content';
 }
 const MIN_OUTER: WindowSize = { kind: 'outer', width: 480, height: 600 };
-
-interface MealSeed {
-  name: string;
-  periods: readonly Label[];
-}
 
 // 每個餐點只勾同一個時段
 function only(label: Label, names: readonly string[]): MealSeed[] {
@@ -99,56 +87,18 @@ interface LaunchPlan {
   size?: WindowSize;
 }
 
-// 啟動 App 並準備初始狀態（與 #16–#27 的 launchWithMeals 同形）。
+// 啟動 App 並準備初始狀態（與 #16–#27 的 launchWithMeals 同形）：餐點與「引導已完成」以種子寫入（§9.3），經共用 launchApp(plan) 啟動；
+// 準備完成後調成 plan.size（不指定就維持寬版內容區 1280×800）。beforeLaunch 在種子之後執行，所以可以覆寫種子（例如把餐點庫檔弄壞）。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
-  const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  plan.beforeLaunch?.(userDataDir);
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // 不要讓外部環境影響測試：故障注入只由本測試指定；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-  if (plan.faults !== undefined && plan.faults.length > 0) env.HUNGER_TEST_FAULTS = plan.faults.join(',');
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir };
-  try {
-    const { page } = launched;
-    await page.waitForLoadState('load');
-    // 一般動畫為預設（需要立即結果的測試再切成減少動畫）
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    if (plan.mainScreen === false) {
-      if (plan.size !== undefined) await applySize(app, page, plan.size);
-      return launched;
-    }
-    // 引導顯示時背景可能 inert／aria-hidden，所以用 CSS 選擇器數分頁
-    await expect(page.locator('[role="tab"]')).toHaveCount(4);
-    await applySize(app, page, { kind: 'content', ...WIDE });
-
-    // #21：首次引導若出現就略過；之後才可能出現 #14 的不足彈窗（資料載入需要一點時間，所以多等一下）。
-    const skipped = await skipOnboardingIfShown(page, 1500);
-    await dismissAnyPopup(page, skipped ? 300 : 600);
-
-    // 在開啟時的時段直接新增（表單的時段勾選由 addMealHere 明確設定，不依賴預勾的時段）
-    for (const meal of plan.meals) await addMealHere(page, meal.name, meal.periods);
-
-    const target = plan.tab ?? plan.meals[0]?.periods[0];
-    if (target !== undefined) await selectTab(page, target);
-    if (plan.size !== undefined) await applySize(app, page, plan.size);
-  } catch (error) {
-    await closeApp(launched);
-    throw error;
-  }
-  return launched;
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
-  return removeDir(userDataDir);
+  return launchApp({
+    meals: plan.meals,
+    tab: plan.tab,
+    userDataDir: plan.userDataDir,
+    beforeLaunch: plan.beforeLaunch,
+    faults: plan.faults,
+    mainScreen: plan.mainScreen,
+    size: plan.size,
+  });
 }
 
 function removeDir(dir: string): unknown {
@@ -171,24 +121,6 @@ function outerSizeOf(app: ElectronApplication): Promise<number[]> {
 async function settleLayout(page: Page): Promise<void> {
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await page.waitForTimeout(200);
-}
-
-// 把視窗調成指定尺寸並等到讀回值相符、版面重排完成
-async function applySize(app: ElectronApplication, page: Page, size: WindowSize): Promise<void> {
-  if (size.kind === 'outer') {
-    await app.evaluate(({ BrowserWindow }, s) => {
-      BrowserWindow.getAllWindows()[0].setSize(s.width, s.height);
-    }, size);
-    await expect.poll(() => outerSizeOf(app), { message: `外框尺寸應為 ${size.width}×${size.height}` }).toEqual([size.width, size.height]);
-  } else {
-    await app.evaluate(({ BrowserWindow }, s) => {
-      BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
-    }, size);
-    await expect
-      .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: `內容區尺寸應為 ${size.width}×${size.height}` })
-      .toEqual([size.width, size.height]);
-  }
-  await settleLayout(page);
 }
 
 // ---------- 每個測試的資源管理 ----------
@@ -256,18 +188,6 @@ async function guideStep(page: Page): Promise<number | null> {
   return match === null ? null : Number(match[1]);
 }
 
-async function skipOnboardingIfShown(page: Page, timeoutMs = 1500): Promise<boolean> {
-  const skip = guideSkip(page);
-  try {
-    await skip.waitFor({ state: 'visible', timeout: timeoutMs });
-  } catch {
-    return false;
-  }
-  await skip.click();
-  await expect(skip).toBeHidden();
-  return true;
-}
-
 function guideButton(page: Page): Locator {
   return page.getByRole('button', { name: '操作引導', exact: true });
 }
@@ -314,18 +234,6 @@ function periodBox(dialog: Locator, label: Label): Locator {
 
 function openAddButton(page: Page): Locator {
   return page.getByRole('button', { name: '新增餐點', exact: true });
-}
-
-async function addMealHere(page: Page, name: string, periods: readonly Label[]): Promise<void> {
-  await openAddButton(page).click();
-  const dialog = addDialogOf(page);
-  await expect(dialog).toBeVisible();
-  await nameInput(dialog).fill(name);
-  for (const label of LABELS) await periodBox(dialog, label).setChecked(periods.includes(label));
-  const add = dialog.getByRole('button', { name: /^[＋+]?\s*新增$/ });
-  await expect(add).toBeEnabled();
-  await add.click();
-  await expect(dialog).toBeHidden();
 }
 
 function dialogButton(dialog: Locator, name: string): Locator {
