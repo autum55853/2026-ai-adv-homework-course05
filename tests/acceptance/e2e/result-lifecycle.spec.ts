@@ -48,12 +48,13 @@
 //    「分隔線 2×104」沒有可定位的元素，不斷言。
 //  - 結果只存在記憶體（AC-3）：重開前資料夾內除了 hunger-meals.json 以外沒有任何檔案含有結果名稱（UTF-8 或 UTF-16LE），
 //    且轉盤本身不改變 hunger-meals.json 的位元組。
-//  - 寫入失敗的製造方式沿用 #19（Windows：資料檔設唯讀；其他平台：userData 目錄設為不可寫；closeApp() 刪目錄前一律先解除）。
+//  - 寫入失敗的製造方式沿用 #19（契約 §4.2.2、§4.3，followups Q-06）：setFaults(app, ['meals-write'])／liftFaults(app)，
+//    不再使用唯讀屬性或目錄權限，所以關閉 App 前不必解除封鎖。
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, closeApp as closeAppShared, launchApp } from './support/hunger-app';
+import { LABELS, closeApp, launchApp, liftFaults, setFaults } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -109,42 +110,6 @@ async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
 // 只關閉 App，不刪目錄（需要重開的測試用）
 async function closeOnly({ app }: Launched): Promise<void> {
   await app.close().catch(() => undefined);
-}
-
-// 關閉 App 並刪除暫存目錄（刪除前先解除寫入封鎖，再交給共用的 closeApp）。清理失敗時「回傳」錯誤而不是拋出
-// （理由同 skeleton.spec.ts：finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp(launched: Launched): Promise<unknown> {
-  await closeOnly(launched);
-  try {
-    allowWrites(launched.userDataDir);
-  } catch (error) {
-    console.warn(`解除寫入封鎖失敗：${launched.userDataDir}`, error);
-    return error;
-  }
-  return closeAppShared(launched);
-}
-
-// ---------- 製造與解除寫入失敗（沿用 #19） ----------
-
-// 讓之後的寫入失敗（資料檔必須已存在，也就是至少寫入過一個餐點種子）
-function blockWrites(userDataDir: string): void {
-  const file = path.join(userDataDir, MEALS_FILE);
-  if (!fs.existsSync(file)) throw new Error('資料檔尚未建立，無法製造寫入失敗（launchWithMeals 至少要有一個餐點種子）');
-  if (process.platform === 'win32') fs.chmodSync(file, 0o444);
-  else fs.chmodSync(userDataDir, 0o555);
-}
-
-// 解除封鎖，讓之後的寫入成功
-function allowWrites(userDataDir: string): void {
-  if (!fs.existsSync(userDataDir)) return;
-  const file = path.join(userDataDir, MEALS_FILE);
-  if (process.platform === 'win32') {
-    if (fs.existsSync(file)) fs.chmodSync(file, 0o666);
-  } else {
-    fs.chmodSync(userDataDir, 0o755);
-  }
 }
 
 // ---------- 不足彈窗（#14 的「還不能轉盤」與本 Issue 的「只剩 K 個餐點」） ----------
@@ -924,7 +889,7 @@ test('只有儲存成功才清除取消與失敗不清除', async () => {
   });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
+    const { app, page } = launched;
     const first = await spinOnce(page);
 
     // --- 開啟編輯後直接取消：結果保留 ---
@@ -943,7 +908,7 @@ test('只有儲存成功才清除取消與失敗不清除', async () => {
     expect(await rowNames(page)).toContain(first.name);
 
     // --- 儲存失敗後取消：結果保留（失敗畫面開著時結果也還在） ---
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
     dialog = await openEdit(page, first.name);
     await periodBox(dialog, '宵夜').check();
     await saveEditButton(dialog).click();
@@ -951,7 +916,7 @@ test('只有儲存成功才清除取消與失敗不清除', async () => {
     expect(await readResult(page), '儲存失敗畫面開著時結果仍在').toEqual(first);
     await cancelButton(dialog).click();
     await expect(dialog).toBeHidden();
-    allowWrites(userDataDir);
+    await liftFaults(app);
     await expectResult(page, first, '儲存失敗後取消');
     expect(await rowNames(page)).toContain(first.name);
 
@@ -1409,12 +1374,12 @@ test('刪除其他餐點寫入失敗時結果與外觀不變', async () => {
   const launched = await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐' });
   let cleanupError: unknown;
   try {
-    const { page, userDataDir } = launched;
+    const { app, page } = launched;
     const result = await spinOnce(page);
     const other = pickOther(LUNCH, result.name);
 
     // 刪除其他餐點時寫入失敗：結果不變，也沒有掉到不足的任何提示
-    blockWrites(userDataDir);
+    await setFaults(app, ['meals-write']);
     const dialog = await openDelete(page, other);
     await confirmDeleteButton(dialog).click();
     await expect(dialog.getByRole('alert'), '寫入失敗時確認框內應出現錯誤框').toHaveCount(1);
@@ -1423,7 +1388,7 @@ test('刪除其他餐點寫入失敗時結果與外觀不變', async () => {
     await expect(page.locator('button').filter({ hasText: /再轉一次/ }), '「再轉一次」仍可按').toBeEnabled();
     await cancelButton(dialog).click();
     await expect(dialog).toBeHidden();
-    allowWrites(userDataDir);
+    await liftFaults(app);
 
     await expectNoPopup(page, '刪除失敗不應跳出不足彈窗');
     expect(await rowNames(page)).toEqual([...LUNCH]);
