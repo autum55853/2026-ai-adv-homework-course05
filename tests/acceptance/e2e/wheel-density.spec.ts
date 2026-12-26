@@ -2,11 +2,10 @@
 // 依據：Issue #15「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/04、05、06、31、43 與 docs/design/README.md §3.3、§4.2、§4.10、§8.3、§8.5。
 //
-// 啟動方式（Amber 裁決）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態。
-//   目前實作＝全新 userData 目錄＋經畫面新增餐點。日後 Spec 定義「測試啟動契約」
-//   （餐點庫 JSON 種子＋引導完成標記＋關閉不足彈窗的 helper）後，只需要改 launchWithMeals() 這一個函式。
-//   #14 的「不足 3 個」彈窗會在空時段跳出擋住操作：launchWithMeals() 內以 dismissNotEnoughPopup() 寬鬆處理
-//   （若出現「〇〇還不能轉盤」彈窗就按「稍後再說」，沒出現就繼續）；#21 首次引導若出現也在 launchWithMeals() 內處理。
+// 啟動方式（契約 §9，followups Q-02）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態；
+//   launchWithMeals() 把「每個時段的餐點」轉成種子（§9.3，建立順序＝建立時間順序＝清單順序），
+//   交給共用模組 support/hunger-app.ts 的 launchApp(plan) 啟動（引導已完成、不足彈窗與時段切換都由共用模組處理）。
+//   本檔驗收的是轉盤密度，不是新增餐點，所以餐點不再經畫面新增。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
 //  - 時段分頁沿用 #11（getByRole('tab')、面板標題「〇〇的餐點」）；新增餐點沿用 #12（dialog「新增餐點」、
@@ -26,20 +25,10 @@
 //  - 清單內捲容器＝清單列往上第一個 overflow-y 為 auto／scroll 且內容比可視高度高的祖先。
 //    「還有 N 個，向下捲動」以文字定位（全形逗號）；N 為可視範圍下方尚未顯示的列數（容許範圍見 AC-4 的測試）。
 //  - 減少動畫以 page.emulateMedia({ reducedMotion: 'reduce' })；一般動畫明確設為 'no-preference'。
-import * as fs from 'node:fs';
-import * as os from 'node:os';
-import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
 const RESPIN = '再轉一次';
@@ -66,8 +55,8 @@ function mealNames(count: number): string[] {
 
 // ---------- 啟動與準備初始狀態（唯一入口） ----------
 
-interface LaunchPlan {
-  // 每個時段要新增的餐點（只勾該時段）；沒列出的時段保持空
+interface MealsPlan {
+  // 每個時段要有的餐點（只勾該時段）；沒列出的時段保持空
   meals: Partial<Record<Label, readonly string[]>>;
   // 視窗內容區尺寸；預設 1280×800
   size?: Size;
@@ -75,74 +64,25 @@ interface LaunchPlan {
   tab?: Label;
 }
 
-// 啟動 App 並準備初始狀態。目前：全新 userData＋經畫面新增餐點；日後換成「餐點庫種子＋引導完成標記」時只改這裡。
-async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
+// 啟動 App 並準備初始狀態：餐點以種子寫入（依 LABELS 順序、同時段依給定順序），經共用 launchApp(plan) 啟動。
+async function launchWithMeals(plan: MealsPlan): Promise<Launched> {
+  const seeds: MealSeed[] = [];
+  let last: Label | undefined;
+  for (const label of LABELS) {
+    const names = plan.meals[label];
+    if (names === undefined || names.length === 0) continue;
+    for (const name of names) seeds.push({ name, periods: [label] });
+    last = label;
   }
-  // 不要讓外部環境影響測試：故障注入一律不開；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir };
-  try {
-    const { page } = launched;
-    await page.waitForLoadState('load');
-    // 一般動畫為預設：不受執行機器的「顯示動畫」系統設定影響
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await expect(page.getByRole('tab')).toHaveCount(4);
-    await resizeContent(app, page, plan.size ?? WIDE);
-
-    // 預留：#21 首次引導若出現，在這裡跳過。
-    // #14：空餐點庫開啟時，預選時段不足 3 個會跳出彈窗擋住操作；若出現就按「稍後再說」。
-    await dismissNotEnoughPopup(page);
-
-    let last: Label | null = null;
-    for (const label of LABELS) {
-      const names = plan.meals[label];
-      if (names === undefined || names.length === 0) continue;
-      await selectTab(page, label);
-      for (const name of names) await addMealHere(page, name, [label]);
-      last = label;
-    }
-    const target = plan.tab ?? last;
-    if (target !== null) await selectTab(page, target);
-  } catch (error) {
-    await closeApp(launched);
-    throw error;
-  }
-  return launched;
+  const size = plan.size ?? WIDE;
+  return launchApp({
+    meals: seeds,
+    tab: plan.tab ?? last,
+    size: { kind: 'content', width: size.width, height: size.height },
+  });
 }
 
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：
-// finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
-  try {
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    return undefined;
-  } catch (error) {
-    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
-    return error;
-  }
-}
-
-async function resizeContent(app: ElectronApplication, page: Page, size: Size): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, s) => {
-    BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
-  }, size);
-  await expect
-    .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: '內容區尺寸應等於設定值' })
-    .toEqual([size.width, size.height]);
-}
-
-// #14 的彈窗：若出現（切到或開啟時停在不足 3 個的時段）就按「稍後再說」；沒出現就直接回傳。
+// #14 的彈窗：若出現（切到停在不足 3 個的時段）就按「稍後再說」；沒出現就直接回傳。
 async function dismissNotEnoughPopup(page: Page): Promise<void> {
   const popup = page.getByRole('dialog', { name: /(早餐|午餐|晚餐|宵夜)還不能轉盤/ });
   try {
@@ -154,7 +94,7 @@ async function dismissNotEnoughPopup(page: Page): Promise<void> {
   await expect(popup).toBeHidden();
 }
 
-// ---------- 分頁與新增餐點（沿用 #11、#12 的假設） ----------
+// ---------- 分頁（沿用 #11 的假設） ----------
 
 function tabOf(page: Page, label: Label): Locator {
   return page.getByRole('tab').filter({ hasText: label });
@@ -164,25 +104,6 @@ async function selectTab(page: Page, label: Label): Promise<void> {
   await tabOf(page, label).click();
   await dismissNotEnoughPopup(page);
   await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
-}
-
-function addDialogOf(page: Page): Locator {
-  return page.getByRole('dialog', { name: '新增餐點' });
-}
-
-// 在目前正在看的時段開啟新增表單，新增一個勾指定時段的餐點
-async function addMealHere(page: Page, name: string, periods: readonly Label[]): Promise<void> {
-  await page.getByRole('button', { name: '新增餐點', exact: true }).click();
-  const dialog = addDialogOf(page);
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('textbox', { name: '餐點名稱' }).fill(name);
-  for (const label of LABELS) {
-    await dialog.getByRole('checkbox', { name: label, exact: true }).setChecked(periods.includes(label));
-  }
-  const add = dialog.getByRole('button', { name: /^[＋+]?\s*新增$/ });
-  await expect(add).toBeEnabled();
-  await add.click();
-  await expect(dialog).toBeHidden();
 }
 
 // ---------- 轉盤控制項與結果（沿用 #13 的假設） ----------
