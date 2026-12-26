@@ -1,23 +1,25 @@
 // QA 驗收測試：Issue #14 AC-1 至 AC-12（十二條都是 integration，沒有單元測試）
 // AC-10（2026-12-26，契約批次 qa-sync，U-05；契約 §7.6）：檔尾的 integration 測試。晚餐只有 1 個餐點、這次開啟第一次來到晚餐而跳出彈窗，按彈窗的「新增晚餐餐點」開表單後：
-//  按「取消」、Esc、✕ 關閉，或新增一個勾晚餐的餐點成功（晚餐變成 2 個、仍不足），焦點都在結果區的「新增晚餐餐點」（四種各自全新啟動；啟動方式同 AC-12）。
+//  按「取消」、Esc、✕ 關閉，或新增一個勾晚餐的餐點成功（晚餐變成 2 個、仍不足），焦點都在結果區的「新增晚餐餐點」（四種各自全新啟動；晚餐 1 個以種子寫入，啟動方式同 AC-12）。
 // AC-11、AC-12（2026-12-26，契約 v3.4 §7.4、§7.6，缺口 (c)、(b)）：
 //  - AC-11：虛線佔位的轉盤根元素 `[aria-roledescription="轉盤"]` 的 aria-label、tabindex、無扇區名稱元素
 //    （`data-testid="wheel-sector-label"`，契約 §7.14）。
 //  - AC-12：補到第 3 個後表單關閉的焦點移到「轉盤！」；彈窗入口與結果區按鈕入口各跑一次（各用一次全新啟動，
 //    因為晚餐補到 3 個後無法回到 2 個）。開啟時預選時段依電腦時間：若剛好是晚餐，改以「關閉後同目錄重開」
-//    讓彈窗在開啟時以 K = 2 跳出。啟動方式與本檔其他測試相同（全新 userData＋經畫面新增；Q-01、Q-03 同步時整檔一起換成種子）。
+//    讓彈窗在開啟時以 K = 2 跳出。晚餐 2 個以種子寫入（契約 §9.3，followups Q-01、Q-03）；其他測試的餐點因為要避開「開啟時預選的時段」（依電腦時間），仍經畫面新增。
 // 依據：Issue #14「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/10、11、12、44、46 與 docs/design/README.md §3.3、§4.4、§4.10、§8.3。
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
-//  - 啟動方式沿用 #10：`electron.launch({ args: ['.'] })`，每個測試使用全新的暫存 userData 目錄（＝空餐點庫）；
+//  - 啟動方式：經 support/hunger-app.ts 的 launchApp（契約 §9），每個測試使用全新的暫存 userData 目錄；空餐點庫＝完成引導的設定檔＋
+//    `{ "version": 1, "meals": [] }` 種子（§9.3），所以 #21 上線後也不受引導影響；開啟時的彈窗是受測對象，不能讓 launchApp 的預設流程
+//    把它關掉，因此以 mainScreen: false 啟動、自己等四個分頁（本檔的 launchOpening）；
 //    時段分頁沿用 #11（`getByRole('tab')`、以可見文字區分、面板標題「〇〇的餐點」）；
-//    餐點一律經由畫面新增，沿用 #12 的對話框定位（dialog「新增餐點」、textbox「餐點名稱」、時段 checkbox、button「＋ 新增」、
+//    餐點除 AC-10、AC-12 的晚餐以種子寫入外，一律經由畫面新增，沿用 #12 的對話框定位（dialog「新增餐點」、textbox「餐點名稱」、時段 checkbox、button「＋ 新增」、
 //    ✕ 的無障礙名稱為「關閉」）；「轉盤！」按鈕與 aria-live 結果沿用 #13。
 //  - 空餐點庫開啟時，預選時段（依電腦時間）K = 0，依規則一「開啟時就停在不足時段」會跳窗；本檔不依賴目前時間，
 //    由彈窗標題「〇〇還不能轉盤」讀出開啟時停在哪個時段，其餘三個時段用「其他時段」稱呼。
-//    首次引導（#21）尚未實作；本檔假設空餐點庫開啟時沒有引導遮罩，直接顯示主畫面與彈窗。
+//    種子已完成引導，開啟時沒有引導遮罩，直接顯示主畫面與彈窗。
 //  - 彈窗＝名稱含「〇〇還不能轉盤」的 dialog（標題文字當作無障礙名稱）；內文、強調框以對話框文字（textContent）比對；
 //    按鈕名稱：「稍後再說」、「＋ 新增〇〇餐點」（容許名稱不帶「＋」）、✕＝「關閉」；彈窗開啟時預設焦點在主要按鈕。
 //    彈窗被 Esc／✕／稍後再說關閉後，焦點回到「觸發元素」＝使用者按下的時段分頁（§4.10）。
@@ -991,19 +993,21 @@ interface DinnerTwo {
   initial: Label;
 }
 
-// 啟動 App，把晚餐補到剛好 2 個（只勾晚餐；在目前畫面上新增，不切換分頁，因此晚餐這次開啟還沒被切到過，除非開啟時就停在晚餐）
+// 啟動 App，晚餐剛好 2 個（以種子寫入、只勾晚餐；其他時段 0 個，所以開啟時一定跳窗，關閉後晚餐這次開啟還沒被切到過，除非開啟時就停在晚餐）
 async function launchWithDinnerTwo(): Promise<DinnerTwo> {
   return launchWithDinnerMeals(2);
 }
 
-// 啟動 App，把晚餐補到剛好 count 個（AC-10 用 1 個、AC-12 用 2 個；做法同上：開啟時的彈窗先關閉，再在目前畫面上新增只勾晚餐的餐點）
+// 啟動 App，晚餐剛好 count 個（AC-10 用 1 個、AC-12 用 2 個；契約 §9.3 種子：完成引導＋晚餐餐點，不經畫面新增；
+// 開啟時的彈窗先以「稍後再說」關閉，彈窗內容由呼叫端在「這次開啟第一次來到晚餐」時驗證）
 async function launchWithDinnerMeals(count: 1 | 2): Promise<DinnerTwo> {
-  const launched = await launchOpening({ meals: [] });
+  const launched = await launchOpening({
+    meals: NAMES.晚餐.slice(0, count).map((name) => ({ name, periods: ['晚餐'] })),
+  });
   try {
     const { page } = launched;
     const initial = await readInitialPeriod(page);
     await dismissByLater(popupOf(page, initial));
-    for (let i = 0; i < count; i += 1) await addMealHere(page, NAMES.晚餐[i], ['晚餐']);
     return { launched, initial };
   } catch (error) {
     await closeApp(launched);
