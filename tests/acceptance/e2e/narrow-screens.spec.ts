@@ -1,9 +1,9 @@
-// QA 驗收測試：Issue #28 AC-2（所有畫面在最小尺寸都有窄版）
+// QA 驗收測試：Issue #28 AC-2（所有畫面在最小尺寸都有窄版）、AC-9（窄版開地圖失敗提示不蓋住結果卡；原 #22 AC-14，A-02＝A、Q-19 搬入）
 // 依據：Issue #28「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；設計 docs/design/README.md §8.3；
 //       設計稿 40–45、50–55、60；US-05 AC15、US-08 AC6／AC7。
 //
 // 與前面各張的關係（避免重複）：
-//   #12 AC-19（新增表單）、#14 AC-9（不足彈窗）、#16 AC-14（編輯表單）、#17 AC-8（刪除確認）、#19 AC-6、#22 AC-14（開地圖失敗提示）、
+//   #12 AC-19（新增表單）、#14 AC-9（不足彈窗）、#16 AC-14（編輯表單）、#17 AC-8（刪除確認）、#19 AC-6、
 //   #25 AC-9（讀取失敗畫面）、#26 AC-6、#27 window.spec.ts（主畫面與視窗尺寸）已分別驗過「各畫面各自在窄版能用」。
 //   本測試補的是「同一個完成的 App 在外框 480×600 一路走過 Issue #28 列出的所有畫面」的整合驗收：
 //   同一個 session 內依序走主畫面、新增表單、編輯表單、刪除確認、不足彈窗、開地圖失敗提示、首次引導（操作引導重看）、資料讀取失敗畫面，
@@ -34,7 +34,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { LABELS, launchApp } from './support/hunger-app';
+import { LABELS, fakeOpenExternal, launchApp } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SKIP = '略過引導';
@@ -289,6 +289,11 @@ async function fakeOpenExternalFail(app: ElectronApplication): Promise<void> {
 
 function failAlert(page: Page): Locator {
   return page.locator('[role="alert"]').filter({ hasText: FAIL_TITLE });
+}
+
+// main 的剪貼簿目前內容（契約 §5.2）
+async function readClipboard(app: ElectronApplication): Promise<string> {
+  return app.evaluate(({ clipboard }) => clipboard.readText());
 }
 
 // ---------- 讀取失敗畫面（沿用 #25） ----------
@@ -552,5 +557,96 @@ test('最小尺寸下所有畫面都有窄版', async () => {
     await dialogButton(confirm, '取消').click();
     await expect(confirm).toBeHidden();
     expect(fs.readFileSync(path.join(dir, MEALS_FILE)).equals(CORRUPT), '只開確認對話框、按取消，餐點庫檔內容不得改變').toBe(true);
+  });
+});
+
+test('窄版開地圖失敗提示不蓋住結果卡', async () => {
+  // AC-9（原 #22 AC-14，Amber 2026-12-25 裁決 A-02＝A、followups Q-19 由 #22 搬入）：
+  //   Given 視窗外框為 480×600 且 shell.openExternal 回報失敗，When 我點擊結果，
+  //   Then 錯誤提示出現在結果卡正上方、不蓋住結果卡，「複製餐點名稱」與「關閉」都看得到也按得到，頁面只出現垂直捲軸（設計稿 52、US-08 AC7）
+  // 啟動就是外框 480×600（#27 已有窄版主畫面，不必先寬版開再縮）；斷言沿用 #22 原測試。
+  await runTest(async (ctx) => {
+    const { app, page } = await ctx.launch({ meals: only('午餐', LUNCH), tab: '午餐', size: MIN_OUTER });
+    expect(await outerSizeOf(app), '視窗外框應為 480×600').toEqual([MIN_OUTER.width, MIN_OUTER.height]);
+    await fakeOpenExternal(app, 'fail');
+    await expect.poll(() => page.evaluate(() => window.innerWidth), { message: '窄版內容寬應小於外框寬' }).toBeLessThanOrEqual(480);
+
+    const result = await spinOnce(page);
+    // 等結果卡淡入結束（沿用 #22 的 spinOnce：結果出現後再等 250ms）
+    await expect(mapsButton(page, result.name)).toBeVisible();
+    await page.waitForTimeout(250);
+    await mapsButton(page, result.name).click();
+
+    const alert = failAlert(page);
+    await expect(alert).toBeVisible();
+    const copy = alert.getByRole('button', { name: COPY, exact: true });
+    const close = alert.getByRole('button', { name: CLOSE, exact: true });
+    await expect(copy).toBeVisible();
+    await expect(close).toBeVisible();
+
+    // 量測（文件座標＝視窗座標＋捲動量）：提示在結果卡正上方、與結果卡的兩個點擊區都不重疊
+    const metrics = await page.evaluate(() => {
+      const docRect = (element: Element) => {
+        const r = element.getBoundingClientRect();
+        return { left: r.left + window.scrollX, right: r.right + window.scrollX, top: r.top + window.scrollY, bottom: r.bottom + window.scrollY };
+      };
+      const alertElement = Array.from(document.querySelectorAll('[role="alert"]')).find((element) =>
+        (element.textContent ?? '').includes('無法開啟瀏覽器搜尋 Google Maps'),
+      );
+      const maps = document.querySelector('button[aria-label^="在 Google Maps 搜尋"]');
+      const respin = Array.from(document.querySelectorAll('button')).find((button) => (button.textContent ?? '').trim() === '再轉一次');
+      const html = document.documentElement;
+      return {
+        alert: alertElement === undefined ? null : docRect(alertElement),
+        maps: maps === null ? null : docRect(maps),
+        respin: respin === undefined ? null : docRect(respin),
+        innerWidth: window.innerWidth,
+        htmlScrollWidth: html.scrollWidth,
+        htmlClientWidth: html.clientWidth,
+        bodyScrollWidth: document.body.scrollWidth,
+      };
+    });
+    expect(metrics.alert, '應量得到錯誤提示').not.toBeNull();
+    expect(metrics.maps, '應量得到 Maps 點擊區').not.toBeNull();
+    expect(metrics.respin, '應量得到「再轉一次」').not.toBeNull();
+    if (metrics.alert === null || metrics.maps === null || metrics.respin === null) throw new Error('unreachable');
+
+    // 正上方：提示的下緣不低於結果卡內任一點擊區的上緣，且水平範圍與結果卡重疊
+    expect(metrics.alert.bottom, '提示在 Maps 點擊區上方').toBeLessThanOrEqual(metrics.maps.top + 1);
+    expect(metrics.alert.bottom, '提示在「再轉一次」上方').toBeLessThanOrEqual(metrics.respin.top + 1);
+    expect(Math.min(metrics.alert.right, metrics.maps.right) - Math.max(metrics.alert.left, metrics.maps.left), '提示與結果卡水平範圍重疊').toBeGreaterThan(0);
+    // 提示不超出內容寬（寬同內容欄）
+    expect(metrics.alert.left, '提示左緣不超出視窗').toBeGreaterThanOrEqual(-0.5);
+    expect(metrics.alert.right, '提示右緣不超出視窗').toBeLessThanOrEqual(metrics.innerWidth + 0.5);
+
+    // 只出現垂直捲軸：沒有水平方向的溢出
+    expect(metrics.htmlScrollWidth, '頁面不得有水平捲軸').toBeLessThanOrEqual(metrics.htmlClientWidth + 1);
+    expect(metrics.bodyScrollWidth, 'body 不得有水平溢出').toBeLessThanOrEqual(metrics.htmlClientWidth + 1);
+
+    // 看得到也按得到：兩個按鈕都在水平視窗內，且各自位於該點的最上層（沒有被其他元素蓋住）；結果卡的兩個點擊區也沒被提示蓋住
+    const topmost = async (locator: Locator): Promise<{ inViewportX: boolean; hit: boolean }> => {
+      await locator.scrollIntoViewIfNeeded();
+      return locator.evaluate((element) => {
+        const r = element.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { inViewportX: r.left >= -0.5 && r.right <= window.innerWidth + 0.5, hit: top !== null && element.contains(top) };
+      });
+    };
+    for (const [name, locator] of [
+      [COPY, copy],
+      [CLOSE, close],
+      ['Maps 點擊區', mapsButton(page, result.name)],
+      ['再轉一次', page.getByRole('button', { name: '再轉一次', exact: true })],
+    ] as const) {
+      const state = await topmost(locator);
+      expect(state.inViewportX, `「${name}」在水平視窗範圍內`).toBe(true);
+      expect(state.hit, `「${name}」沒有被其他元素蓋住`).toBe(true);
+    }
+
+    // 按得到：先複製、再關閉
+    await copy.click();
+    await expect.poll(() => readClipboard(app), { message: '窄版也能複製餐點名稱' }).toBe(result.name);
+    await close.click();
+    await expect(alert).toHaveCount(0);
   });
 });
