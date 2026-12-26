@@ -11,9 +11,10 @@
 //   未測的表列情境：「無預設瀏覽器」（Issue 自己寫明視為系統行為，失敗路徑以替換 shell.openExternal 驗證，即 AC-7）；
 //   「開啟後寫入地圖開啟紀錄」屬 #23。地圖紀錄檔 hunger-map-log.json 的結構 Issue 沒有定義，本檔只檢查「檔案內容不含該餐點名稱」。
 //
-// 啟動方式（Amber 裁決）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態。
-//   目前實作＝全新 userData 目錄＋跳過首次引導（skipOnboardingIfShown）＋關閉不足彈窗（dismissAnyPopup）＋經畫面新增餐點。
-//   日後 Spec 定義「測試啟動契約」（餐點庫 JSON 種子＋引導完成標記＋關彈窗 helper）後，只需要改 launchWithMeals() 這一個函式。
+// 啟動方式（契約 §9，followups Q-02）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態；
+//   launchWithMeals() 把依建立順序排列的 { name, periods }[] 當成種子（§9.3），引導以「已完成」種子寫入，
+//   交給共用模組 support/hunger-app.ts 的 launchApp(plan) 啟動（開啟時的不足彈窗與時段切換都由共用模組處理）。
+//   本檔驗收的是開啟地圖，餐點的前置狀態不再經畫面新增（AC-8 等測試需要的「新增」操作本身仍走畫面）。
 //
 // 攔截 shell.openExternal（Issue #10「故障注入與環境模擬」與本 Issue「規則或規格」）：
 //   以 `electronApp.evaluate` 在 main process 把 `shell.openExternal` 換成記錄器（只記錄 url 字串，不真的開瀏覽器）；
@@ -53,19 +54,11 @@
 //    並以 `getSize()` 驗證。窄版版面屬 #27，本 Issue 的直接相依只到 #20（見回報的相依風險）。
 //  - 焦點：以 document.activeElement 判斷；「再轉一次」以按鈕文字判斷。
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-}
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
+import { OPEN_FAIL_MESSAGE, closeApp, fakeOpenExternal, launchApp } from './support/hunger-app';
+import type { Label, Launched, MealSeed, OpenMode } from './support/hunger-app';
 
 const SPIN = '轉盤！';
 const RESPIN = '再轉一次';
@@ -84,8 +77,8 @@ const COPY = '複製餐點名稱';
 const COPIED = '已複製';
 const CLOSE = '關閉';
 const NOT_FOUND_TEXT = '找不到這個餐點，請再轉一次';
-// 模擬 openExternal 失敗時丟出的錯誤訊息：App 不可把它顯示在畫面上（SEC-C #4）
-const FAIL_MESSAGE = 'QA-SIMULATED-LAUNCH-FAILURE-7f3a';
+// 模擬 openExternal 失敗時丟出的錯誤訊息（共用模組的 fakeOpenExternal 'fail' 模式使用）：App 不可把它顯示在畫面上（SEC-C #4）
+const FAIL_MESSAGE = OPEN_FAIL_MESSAGE;
 const CLIPBOARD_SENTINEL = 'QA-CLIPBOARD-SENTINEL';
 
 interface Size {
@@ -96,11 +89,6 @@ const WIDE: Size = { width: 1280, height: 800 };
 const NARROW_FRAME: Size = { width: 480, height: 600 };
 
 const LUNCH = [BEEF, '滷肉飯', '排骨飯'] as const;
-
-interface MealSeed {
-  name: string;
-  periods: readonly Label[];
-}
 
 // 每個餐點只勾同一個時段
 function only(label: Label, names: readonly string[]): MealSeed[] {
@@ -120,69 +108,15 @@ interface LaunchPlan {
   userDataDir?: string;
 }
 
-// 啟動 App 並準備初始狀態（與 #16–#21 的 launchWithMeals 同形）。
-// 目前：全新 userData＋跳過首次引導＋關閉不足彈窗＋經畫面新增餐點；日後換成「餐點庫種子＋引導完成標記」時只改這裡。
+// 啟動 App 並準備初始狀態（與 #16–#21 的 launchWithMeals 同形）：餐點與「引導已完成」都以種子寫入，經共用 launchApp(plan) 啟動。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
-  const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // 不要讓外部環境影響測試：故障注入一律不開；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir };
-  try {
-    const { page } = launched;
-    await page.waitForLoadState('load');
-    // 一般動畫為預設：不受執行機器的「顯示動畫」系統設定影響（需要立即結果的測試再用 spinOnce 切成減少動畫）
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    // 引導顯示時背景可能 inert／aria-hidden，所以用 CSS 選擇器數分頁
-    await expect(page.locator('[role="tab"]')).toHaveCount(4);
-    await resizeContent(app, page, plan.size ?? WIDE);
-
-    // #21：首次引導若出現就略過；引導結束不為目前時段跳窗，所以只有「沒有引導」時才可能有 #14 的不足彈窗
-    // （資料載入需要一點時間，所以多等一下）。
-    const skipped = await skipOnboardingIfShown(page, 1500);
-    await dismissAnyPopup(page, skipped ? 300 : 600);
-
-    // 在開啟時的時段直接新增（表單的時段勾選由 addMealHere 明確設定，不依賴預勾的時段）
-    for (const meal of plan.meals) await addMealHere(page, meal.name, meal.periods);
-
-    const target = plan.tab ?? plan.meals[0]?.periods[0];
-    if (target !== undefined) await selectTab(page, target);
-  } catch (error) {
-    await closeApp(launched);
-    throw error;
-  }
-  return launched;
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts：
-// finally 中拋出會蓋掉 try 區塊內原本的斷言錯誤）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
-  try {
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    return undefined;
-  } catch (error) {
-    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
-    return error;
-  }
-}
-
-async function resizeContent(app: ElectronApplication, page: Page, size: Size): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, s) => {
-    BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
-  }, size);
-  await expect
-    .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: '內容區尺寸應等於設定值' })
-    .toEqual([size.width, size.height]);
+  const size = plan.size ?? WIDE;
+  return launchApp({
+    meals: plan.meals,
+    tab: plan.tab,
+    userDataDir: plan.userDataDir,
+    size: { kind: 'content', width: size.width, height: size.height },
+  });
 }
 
 // 把「視窗外框」（含 Windows 標題列與框線）設為指定尺寸：setSize 是外框，setContentSize 才是內容區
@@ -195,25 +129,6 @@ async function resizeFrame(app: ElectronApplication, size: Size): Promise<void> 
       message: '視窗外框尺寸應等於設定值',
     })
     .toEqual([size.width, size.height]);
-}
-
-// ---------- 首次引導（#21）：只需要「略過」 ----------
-
-function guideSkip(page: Page): Locator {
-  return page.getByRole('button', { name: '略過引導', exact: true });
-}
-
-// 若引導出現（timeoutMs 內）就略過；沒出現就直接回傳 false
-async function skipOnboardingIfShown(page: Page, timeoutMs = 1500): Promise<boolean> {
-  const skip = guideSkip(page);
-  try {
-    await skip.waitFor({ state: 'visible', timeout: timeoutMs });
-  } catch {
-    return false;
-  }
-  await skip.click();
-  await expect(skip).toBeHidden();
-  return true;
 }
 
 // ---------- 不足彈窗（#14 的「還不能轉盤」與 #20 的「只剩 K 個餐點」） ----------
@@ -251,10 +166,6 @@ async function selectTab(page: Page, label: Label): Promise<void> {
 
 // ---------- 表單：新增、編輯、刪除 ----------
 
-function addDialogOf(page: Page): Locator {
-  return page.getByRole('dialog', { name: '新增餐點' });
-}
-
 function editDialogOf(page: Page): Locator {
   return page.getByRole('dialog', { name: '編輯餐點' });
 }
@@ -263,36 +174,8 @@ function nameInput(dialog: Locator): Locator {
   return dialog.getByRole('textbox', { name: '餐點名稱' });
 }
 
-// 時段 checkbox：名稱容許帶有「新加」
-function periodBox(dialog: Locator, label: Label): Locator {
-  return dialog.getByRole('checkbox', { name: new RegExp(`^${label}(\\s*新加)?$`) });
-}
-
-async function setPeriods(dialog: Locator, periods: readonly Label[]): Promise<void> {
-  for (const label of LABELS) {
-    await periodBox(dialog, label).setChecked(periods.includes(label));
-  }
-}
-
-function addButton(dialog: Locator): Locator {
-  return dialog.getByRole('button', { name: /^[＋+]?\s*新增$/ });
-}
-
 function saveEditButton(dialog: Locator): Locator {
   return dialog.getByRole('button', { name: /^[✓✔]?\s*儲存$/ });
-}
-
-// 在目前正在看的時段新增一個勾指定時段的餐點（名稱必須不與既有餐點同名）
-async function addMealHere(page: Page, name: string, periods: readonly Label[]): Promise<void> {
-  await page.getByRole('button', { name: '新增餐點', exact: true }).click();
-  const dialog = addDialogOf(page);
-  await expect(dialog).toBeVisible();
-  await nameInput(dialog).fill(name);
-  await setPeriods(dialog, periods);
-  const add = addButton(dialog);
-  await expect(add).toBeEnabled();
-  await add.click();
-  await expect(dialog).toBeHidden();
 }
 
 // 把某個餐點改名並儲存成功（餐點必須在目前時段的清單中）
@@ -398,24 +281,6 @@ async function launchLunchAtBeef(): Promise<Launched> {
 }
 
 // ---------- 替換 shell.openExternal、剪貼簿、離線（皆在 main process） ----------
-
-type OpenMode = 'success' | 'fail';
-
-// 把 main 的 shell.openExternal 換成記錄器；之後的呼叫只記錄 url，不開瀏覽器。mode 為 'fail' 時丟出錯誤（等同回報失敗）。
-async function fakeOpenExternal(app: ElectronApplication, mode: OpenMode): Promise<void> {
-  await app.evaluate(
-    ({ shell }, arg) => {
-      const g = globalThis as unknown as { __qaMaps?: { calls: string[]; mode: string; message: string } };
-      const state = { calls: g.__qaMaps?.calls ?? [], mode: arg.mode, message: arg.message };
-      g.__qaMaps = state;
-      shell.openExternal = async (url: string) => {
-        state.calls.push(String(url));
-        if (state.mode === 'fail') throw new Error(state.message);
-      };
-    },
-    { mode, message: FAIL_MESSAGE },
-  );
-}
 
 // 切換成功／失敗模式（記錄保留）
 async function setOpenMode(app: ElectronApplication, mode: OpenMode): Promise<void> {
