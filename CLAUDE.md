@@ -13,7 +13,7 @@ Hunger：Windows 11 桌面 App（Electron，資料只存本機），用轉盤決
 4. **Cap retries at two rounds for the same problem**: the third attempt must change method, escalate the model, or ask the requester.
 5. **When unsure, check; when you can't check, say so**: never guess a tool name, a path, a model id, or an API parameter from memory.
 6. **審核關卡與 git 紀律**：每個角色 Agent 只能使用 Amber 審核過的 skills；交棒與退回都要經 Amber 審核（退回須寫明原因並記入 `ops/lessons.md`）。不可直接 push `main`；開 PR 前必須先通過資安檢查；PR 一律由 Amber 合併。
-7. **Subagent 做完必更新文件**：任何 subagent 回報完成後，主 agent 須確認相關文件已更新（進度／勾選、`docs/plans/`、`docs/security/`、`ops/lessons.md`、memory），不可只在對話裡回報。屬於目前階段的文件，派該階段 agent 更新；屬於其他角色的文件，不得繞過換角色關卡，改記成待回填清單（含證據），換階段時一併交接。
+7. **Subagent 做完必更新文件**：任何 subagent 回報完成後，主 agent 須確認相關文件已更新（進度／勾選、`docs/plans/`、`docs/security/`、`ops/lessons.md`、memory），不可只在對話裡回報。「目前階段」以換角色 hook 的狀態檔 `.claude/stage-state.json`（不進版控）記錄的角色為準，不以主 agent 的推斷為準；屬於目前階段的文件，派該階段 agent 更新；屬於其他角色的文件，不得繞過換角色關卡，改記成待回填清單（含證據），換階段時一併交接。
 
 ## Routing table (read the matching file before doing this kind of thing)
 
