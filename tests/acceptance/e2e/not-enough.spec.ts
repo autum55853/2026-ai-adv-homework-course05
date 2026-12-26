@@ -1,5 +1,6 @@
-// QA 驗收測試：Issue #14 AC-1、AC-2、AC-3、AC-4、AC-5、AC-6、AC-7、AC-8、AC-9、AC-11、AC-12（十一條都是 integration，沒有單元測試）
-// （AC-10 由契約批次 qa-sync 另行補寫，不在本次 commit 範圍。）
+// QA 驗收測試：Issue #14 AC-1 至 AC-12（十二條都是 integration，沒有單元測試）
+// AC-10（2026-12-26，契約批次 qa-sync，U-05；契約 §7.6）：檔尾的 integration 測試。晚餐只有 1 個餐點、這次開啟第一次來到晚餐而跳出彈窗，按彈窗的「新增晚餐餐點」開表單後：
+//  按「取消」、Esc、✕ 關閉，或新增一個勾晚餐的餐點成功（晚餐變成 2 個、仍不足），焦點都在結果區的「新增晚餐餐點」（四種各自全新啟動；啟動方式同 AC-12）。
 // AC-11、AC-12（2026-12-26，契約 v3.4 §7.4、§7.6，缺口 (c)、(b)）：
 //  - AC-11：虛線佔位的轉盤根元素 `[aria-roledescription="轉盤"]` 的 aria-label、tabindex、無扇區名稱元素
 //    （`data-testid="wheel-sector-label"`，契約 §7.14）。
@@ -1023,13 +1024,17 @@ interface DinnerTwo {
 
 // 啟動 App，把晚餐補到剛好 2 個（只勾晚餐；在目前畫面上新增，不切換分頁，因此晚餐這次開啟還沒被切到過，除非開啟時就停在晚餐）
 async function launchWithDinnerTwo(): Promise<DinnerTwo> {
+  return launchWithDinnerMeals(2);
+}
+
+// 啟動 App，把晚餐補到剛好 count 個（AC-10 用 1 個、AC-12 用 2 個；做法同上：開啟時的彈窗先關閉，再在目前畫面上新增只勾晚餐的餐點）
+async function launchWithDinnerMeals(count: 1 | 2): Promise<DinnerTwo> {
   const launched = await launchApp();
   try {
     const { page } = launched;
     const initial = await readInitialPeriod(page);
     await dismissByLater(popupOf(page, initial));
-    await addMealHere(page, NAMES.晚餐[0], ['晚餐']);
-    await addMealHere(page, NAMES.晚餐[1], ['晚餐']);
+    for (let i = 0; i < count; i += 1) await addMealHere(page, NAMES.晚餐[i], ['晚餐']);
     return { launched, initial };
   } catch (error) {
     await closeApp(launched);
@@ -1095,4 +1100,85 @@ test('補到第三個後焦點移到轉盤按鈕', async () => {
     cleanupError = await closeApp(viaCard.launched);
   }
   if (cleanupError) throw cleanupError;
+});
+
+// =====================================================================================================================
+// AC-10（契約批次 qa-sync，U-05；契約 §7.6，2026-12-26）：彈窗開啟的新增表單關閉後，焦點在結果區的「新增晚餐餐點」
+// =====================================================================================================================
+
+test('從彈窗開啟的新增表單關閉後焦點在結果區的新增按鈕', async () => {
+  test.setTimeout(480_000);
+
+  // 表單關閉的四種方式；每一種都從同樣的起始狀態全新啟動（晚餐只有 1 個、彈窗要「這次開啟第一次」才會跳）
+  const exits: readonly { how: string; remain: number; close: (page: Page, dialog: Locator) => Promise<void> }[] = [
+    {
+      how: '按「取消」',
+      remain: 2,
+      close: async (_page, dialog) => {
+        await dialog.getByRole('button', { name: '取消', exact: true }).click();
+      },
+    },
+    {
+      how: 'Esc',
+      remain: 2,
+      close: async (page) => {
+        await page.keyboard.press('Escape');
+      },
+    },
+    {
+      how: '✕',
+      remain: 2,
+      close: async (_page, dialog) => {
+        await dialog.getByRole('button', { name: '關閉', exact: true }).click();
+      },
+    },
+    {
+      how: '新增一個勾晚餐的餐點成功（晚餐變成 2 個，仍不足）',
+      remain: 1,
+      close: async (_page, dialog) => {
+        await dialog.getByRole('textbox', { name: '餐點名稱' }).fill(NAMES.晚餐[1]);
+        const add = dialog.getByRole('button', { name: /^[＋+]?\s*新增$/ });
+        await expect(add).toBeEnabled();
+        await add.click();
+      },
+    },
+  ];
+
+  for (const { how, remain, close } of exits) {
+    const started = await launchWithDinnerMeals(1);
+    let current = started.launched;
+    let cleanupError: unknown;
+    try {
+      if (started.initial === '晚餐') {
+        // 開啟時就停在晚餐：關閉後以同一個資料目錄重開，開啟時停在晚餐（已有 1 個）→ 彈窗在開啟時跳出
+        await started.launched.app.close();
+        current = await launchWith(started.launched.userDataDir);
+      } else {
+        await tabOf(current.page, '晚餐').click();
+      }
+      const { page } = current;
+      const popup = popupOf(page, '晚餐');
+      await expect(popup, `${how}：這次開啟第一次來到只有 1 個餐點的晚餐應跳窗`).toBeVisible();
+      await expect(popup).toContainText('晚餐目前有 1 個餐點');
+
+      // 按彈窗的「新增晚餐餐點」：彈窗關閉、新增表單開啟並預勾晚餐
+      await popupAddButton(popup, '晚餐').click();
+      const dialog = addDialogOf(page);
+      await expect(dialog, `${how}：應開啟新增表單`).toBeVisible();
+      await expect(popup, `${how}：開啟新增表單後彈窗關閉`).toBeHidden();
+      expect(await checkedPeriods(dialog), `${how}：表單只預勾「晚餐」`).toEqual(['晚餐']);
+
+      // 關閉表單（或新增成功後表單關閉）
+      await close(page, dialog);
+      await expect(dialog, `${how}：表單關閉`).toBeHidden();
+
+      // 焦點在結果區的「新增晚餐餐點」（此時彈窗已關閉，畫面上只有這一顆同名按鈕）
+      await expect(cardAddButton(page, '晚餐'), `${how}：表單關閉後焦點應在結果區的「新增晚餐餐點」`).toBeFocused();
+      await expect(page.getByText(`還差 ${remain} 個`, { exact: true }), `${how}：晚餐仍不足，頁內提示常駐`).toBeVisible();
+      await expectNoPopup(page, `${how}：表單關閉後不應再跳窗`);
+    } finally {
+      cleanupError = await closeApp(current);
+    }
+    if (cleanupError) throw cleanupError;
+  }
 });
