@@ -10,9 +10,12 @@
 //   未測的表列情境：「餐點庫讀取失敗：錯誤畫面期間不寫紀錄」——錯誤畫面屬 #25／#26，且 Issue 沒有定義「如何讓餐點庫讀取失敗後仍能送出開地圖請求」的介面，
 //     留待 #25／#26 的驗收測試或之後由 Spec 補介面（見回報的契約缺口）。
 //
-// 啟動方式（Amber 裁決）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #22 同形）。
-//   目前實作＝（可選）先在 userData 目錄放好紀錄檔＋全新 userData 目錄＋跳過首次引導（skipOnboardingIfShown）＋關閉不足彈窗（dismissAnyPopup）＋經畫面新增餐點。
-//   日後 Spec 定義「測試啟動契約」（餐點庫 JSON 種子＋引導完成標記＋關彈窗 helper）後，只需要改 launchWithMeals() 這一個函式。
+// 啟動方式（契約 §9，followups Q-02）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #22 同形）；
+//   launchWithMeals() 把依建立順序排列的 { name, periods }[] 當成種子（§9.3），引導以「已完成」種子寫入，
+//   預先放好的紀錄檔經 plan.beforeLaunch 在種子之後寫入，交給共用模組 support/hunger-app.ts 的 launchApp(plan) 啟動。
+//   唯一例外：AC-16（main 的 stdout／stderr 不含餐點名稱）必須「從 _electron.launch 之後立刻」收集 main process 的輸出，
+//   共用模組沒有這個機制（也不得為此擴充），所以該測試保留現行寫法，由本檔的 launchWithOutputCapture() 啟動
+//   （全新 userData、自己收集輸出、經畫面新增餐點），其餘測試都走共用 launchApp。
 //
 // 攔截 shell.openExternal（Issue #10「故障注入與環境模擬」與 #22「規則或規格」）：沿用 #22 的做法，以 `electronApp.evaluate` 在 main process 把
 //   `shell.openExternal` 換成記錄器（只記錄 url，不開真瀏覽器）；模式 'success' 回傳成功、'fail' 丟出錯誤（等同真實的 openExternal 回報失敗）。
@@ -47,22 +50,18 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { LABELS, closeApp, fakeOpenExternal, launchApp } from './support/hunger-app';
+import type { Label, Launched, MealSeed, OpenMode } from './support/hunger-app';
 
 interface ProcessOutput {
   stdout: Buffer[];
   stderr: Buffer[];
 }
 
-interface Launched {
-  app: ElectronApplication;
-  page: Page;
-  userDataDir: string;
-  // 啟動後立刻開始收集的 main process stdout／stderr（AC-16 使用）
+// 啟動後立刻開始收集 main process stdout／stderr 的啟動結果（AC-16 使用；共用的 Launched 沒有這個欄位）
+interface LaunchedWithOutput extends Launched {
   output: ProcessOutput;
 }
-
-const LABELS = ['早餐', '午餐', '晚餐', '宵夜'] as const;
-type Label = (typeof LABELS)[number];
 type Period = 'breakfast' | 'lunch' | 'dinner' | 'latenight';
 
 const PERIOD_OF: Record<Label, Period> = {
@@ -89,8 +88,6 @@ const BEEF_URL = MAPS_PREFIX + encodeURIComponent(BEEF);
 
 const FAIL_TITLE = '無法開啟瀏覽器搜尋 Google Maps';
 const CLOSE = '關閉';
-// 模擬 openExternal 失敗時丟出的錯誤訊息
-const FAIL_MESSAGE = 'QA-SIMULATED-LAUNCH-FAILURE-7f3a';
 
 interface Size {
   width: number;
@@ -102,11 +99,6 @@ const LUNCH = [BEEF, '滷肉飯', '排骨飯'] as const;
 
 // 紀錄檔被外部程式改壞（非 JSON）的內容；刻意含中文以確認以位元組比對
 const CORRUPT = Buffer.from('{"version":1,"records":[ 被外部程式改壞的內容 <<<', 'utf8');
-
-interface MealSeed {
-  name: string;
-  periods: readonly Label[];
-}
 
 // 每個餐點只勾同一個時段
 function only(label: Label, names: readonly string[]): MealSeed[] {
@@ -227,8 +219,20 @@ interface LaunchPlan {
   beforeLaunch?: (userDataDir: string) => void;
 }
 
-// 啟動 App 並準備初始狀態（與 #16–#22 的 launchWithMeals 同形）。
+// 啟動 App 並準備初始狀態（與 #16–#22 的 launchWithMeals 同形）：餐點與「引導已完成」以種子寫入，經共用 launchApp(plan) 啟動。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
+  return launchApp({
+    meals: plan.meals,
+    tab: plan.tab,
+    userDataDir: plan.userDataDir,
+    beforeLaunch: plan.beforeLaunch,
+    size: { kind: 'content', width: WIDE.width, height: WIDE.height },
+  });
+}
+
+// AC-16 專用（保留現行寫法）：收集 main process 的 stdout／stderr 必須從 _electron.launch 之後立刻開始，
+// 共用的 launchApp 沒有這個機制，所以這裡自己啟動；餐點經畫面新增、首次引導若出現就略過、不足彈窗若出現就關閉。
+async function launchWithOutputCapture(plan: LaunchPlan): Promise<LaunchedWithOutput> {
   const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
   plan.beforeLaunch?.(userDataDir);
   const env: Record<string, string> = {};
@@ -246,7 +250,7 @@ async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
   child.stdout?.on('data', (chunk: Buffer | string) => output.stdout.push(Buffer.from(chunk)));
   child.stderr?.on('data', (chunk: Buffer | string) => output.stderr.push(Buffer.from(chunk)));
 
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir, output };
+  const launched: LaunchedWithOutput = { app, page: await app.firstWindow(), userDataDir, output };
   try {
     const { page } = launched;
     await page.waitForLoadState('load');
@@ -270,20 +274,6 @@ async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
     throw error;
   }
   return launched;
-}
-
-// 關閉 App 並刪除暫存目錄。清理失敗時「回傳」錯誤而不是拋出（理由同 skeleton.spec.ts）。呼叫端的寫法：
-//   finally { cleanupError = await closeApp(launched); }
-//   if (cleanupError) throw cleanupError;
-async function closeApp({ app, userDataDir }: Launched): Promise<unknown> {
-  await app.close().catch(() => undefined);
-  try {
-    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    return undefined;
-  } catch (error) {
-    console.warn(`清理暫存目錄失敗：${userDataDir}`, error);
-    return error;
-  }
 }
 
 async function resizeContent(app: ElectronApplication, page: Page, size: Size): Promise<void> {
@@ -473,7 +463,15 @@ async function spinUntil(
 
 // 午餐三個餐點、轉到「牛肉麵」的標準起手式（失敗機率見檔頭）
 async function launchLunchAtBeef(extra: Partial<LaunchPlan> = {}): Promise<Launched> {
-  const launched = await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐', ...extra });
+  return spinToBeef(await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐', ...extra }));
+}
+
+// 同上，但從啟動後立刻收集 main 的 stdout／stderr（AC-16）
+async function launchLunchAtBeefWithOutput(): Promise<LaunchedWithOutput> {
+  return spinToBeef(await launchWithOutputCapture({ meals: only('午餐', LUNCH), tab: '午餐' }));
+}
+
+async function spinToBeef<T extends Launched>(launched: T): Promise<T> {
   try {
     await spinUntil(launched.page, (result) => result.name === BEEF, `「${BEEF}」`);
   } catch (error) {
@@ -489,24 +487,6 @@ async function clickResult(page: Page, name: string): Promise<void> {
 }
 
 // ---------- 替換 shell.openExternal（在 main process） ----------
-
-type OpenMode = 'success' | 'fail';
-
-// 把 main 的 shell.openExternal 換成記錄器；之後的呼叫只記錄 url，不開瀏覽器。mode 為 'fail' 時丟出錯誤（等同回報失敗）。
-async function fakeOpenExternal(app: ElectronApplication, mode: OpenMode): Promise<void> {
-  await app.evaluate(
-    ({ shell }, arg) => {
-      const g = globalThis as unknown as { __qaMaps?: { calls: string[]; mode: string; message: string } };
-      const state = { calls: g.__qaMaps?.calls ?? [], mode: arg.mode, message: arg.message };
-      g.__qaMaps = state;
-      shell.openExternal = async (url: string) => {
-        state.calls.push(String(url));
-        if (state.mode === 'fail') throw new Error(state.message);
-      };
-    },
-    { mode, message: FAIL_MESSAGE },
-  );
-}
 
 // 切換成功／失敗模式（記錄保留）
 async function setOpenMode(app: ElectronApplication, mode: OpenMode): Promise<void> {
@@ -1085,7 +1065,7 @@ test('main 的 stdout 與 stderr 不含餐點名稱', async () => {
   // AC-16：Given 我新增名稱為「牛肉麵」的餐點並轉出它，When 我點擊結果（開地圖成功一次、失敗一次，並造成一次紀錄寫入失敗）的整個過程中收集 main process 的 stdout 與 stderr，
   //        Then 收集到的輸出中都沒有出現「牛肉麵」（SEC-A #6）
   // 收集從 _electron.launch 之後立刻開始（含新增餐點的過程）。這裡只比對字面名稱；名稱經 encodeURIComponent 後的網址形式不在本條 AC 範圍。
-  const launched = await launchLunchAtBeef();
+  const launched = await launchLunchAtBeefWithOutput();
   let cleanupError: unknown;
   try {
     const { app, page, userDataDir } = launched;
