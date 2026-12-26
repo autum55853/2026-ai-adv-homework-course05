@@ -27,7 +27,7 @@
 //  - 減少動畫以 page.emulateMedia({ reducedMotion: 'reduce' })；一般動畫明確設為 'no-preference'。
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import { LABELS, closeApp, forceNextResult, launchApp } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -566,7 +566,7 @@ test('25 個以上不寫字且以結果卡與清單高亮呈現', async () => {
 test('結果列不在可視範圍時清單自動捲動', async () => {
   test.setTimeout(300_000);
   // AC-3：左右並排、30 個餐點，結果列不在可視範圍 → 轉盤停下後清單自動捲動使該列完整可見
-  // 結果是隨機的：每次轉之前先把清單捲回頂端並記下「看不到的列」，轉到其中一列時驗證；機率上幾次內必中，最多嘗試 25 次。
+  // 指定結果（契約 §4.4、followups Q-18）：以 forceNextResult(page, 29, 30) 讓結果是第 30 個（清單最後一列，捲到頂端時一定看不到），只轉一次。
   const names = mealNames(30);
   const launched = await launchWithMeals({ meals: { 午餐: names }, size: WIDE });
   let cleanupError: unknown;
@@ -580,31 +580,30 @@ test('結果列不在可視範圍時清單自動捲動', async () => {
     expect(initial.scrollable, '30 個餐點時左右並排的清單應可內捲').toBe(true);
     expect(initial.rows.filter((row) => !row.fullyVisible).length, '應有列在可視範圍之外').toBeGreaterThan(0);
 
-    let verified = false;
-    for (let attempt = 1; attempt <= 25 && !verified; attempt++) {
-      const top = await listState(page, names, 0);
-      expect(top.scrollTop).toBe(0);
-      const hidden = new Set(top.rows.filter((row) => !row.fullyVisible).map((row) => row.name));
+    // 清單捲到頂端，記下「看不到的列」：目標（第 30 個）必須在其中
+    const target = names[29];
+    const top = await listState(page, names, 0);
+    expect(top.scrollTop).toBe(0);
+    const hidden = new Set(top.rows.filter((row) => !row.fullyVisible).map((row) => row.name));
+    expect(hidden.has(target), `第 30 個「${target}」在清單捲到頂端時應不在可視範圍`).toBe(true);
 
-      const result = await spinInstant(page);
-      if (!hidden.has(result.name)) continue; // 這次剛好轉到本來就看得到的列，再轉一次
+    await forceNextResult(page, 29, 30);
+    const result = await spinInstant(page);
+    expect(result.name, '指定第 30／30 個').toBe(target);
 
-      // 轉盤停下後，結果列自動捲到完整可見（捲動可能有短暫動畫，輪詢等它完成）
-      await expect
-        .poll(
-          async () => {
-            const state = await listState(page, names);
-            return state.rows.find((row) => row.name === result.name)?.fullyVisible ?? false;
-          },
-          { timeout: 3000, message: `結果「${result.name}」原本不在清單可視範圍，轉盤停下後清單應自動捲動使該列完整可見` },
-        )
-        .toBe(true);
-      const after = await listState(page, names);
-      expect(after.scrollTop, '清單確實有捲動').toBeGreaterThan(0);
-      await expectRowHighlighted(page, result.name);
-      verified = true;
-    }
-    expect(verified, '25 次內應至少轉到一次原本不在清單可視範圍的列').toBe(true);
+    // 轉盤停下後，結果列自動捲到完整可見（捲動可能有短暫動畫，輪詢等它完成）
+    await expect
+      .poll(
+        async () => {
+          const state = await listState(page, names);
+          return state.rows.find((row) => row.name === result.name)?.fullyVisible ?? false;
+        },
+        { timeout: 3000, message: `結果「${result.name}」原本不在清單可視範圍，轉盤停下後清單應自動捲動使該列完整可見` },
+      )
+      .toBe(true);
+    const after = await listState(page, names);
+    expect(after.scrollTop, '清單確實有捲動').toBeGreaterThan(0);
+    await expectRowHighlighted(page, result.name);
   } finally {
     cleanupError = await closeApp(launched);
   }
