@@ -11,14 +11,15 @@
 //    測試一律明確指定要測的時段分頁，不依賴開啟時的預選。
 //  - 三個按鈕以名稱定位（getByRole('button')）：「轉盤！」（未轉過）、「轉動中…」（轉動中，停用）、「再轉一次」（有結果）。
 //    「操作引導」按鈕沿用 #11 保留的頁首位置，名稱為「操作引導」。
-//  - 結果：以 `aria-live="polite"` 區域的文字判讀，格式「〇〇就吃：名稱」（Issue 規定朗讀內容；冒號容許全形或半形，
-//    也容許沒有冒號）。可見的結果卡以「〇〇就吃」文字與「完整名稱」元素（字級 ≥ 20px 的獨立文字元素）判讀。
+//  - 結果（followups Q-14，契約 §7.5）：讀 `data-testid="result-announcer"` 元素的文字，恰好是「〇〇就吃：名稱」（全形冒號 U+FF1A）。
+//    可見的結果卡以「〇〇就吃」文字與「完整名稱」元素（字級 ≥ 20px 的獨立文字元素）判讀。
 //  - 轉盤扇區名稱：Issue 允許「Canvas fillText 或文字節點」，本檔假設為文字節點（DOM 內可定位的獨立文字元素，
 //    不在清單列、對話框、分頁、按鈕、aria-live 區域內，字級 ≤ 20px、可見尺寸 ≥ 8×8）。
 //    以文字元素的位置換算「自 12 點方向順時針的角度」：圓盤中心取同一圓盤上全部扇區名稱中心的重心
 //    （三個餐點、名稱等長時就是圓心；AC-11 名稱長短不一，角度容許 ±35°）。
 //    「結果扇區加粗框 5px、其他扇區淡化」無法在沒有 DOM 契約時斷言，不在本檔（見缺口表）。
-//  - 結果區元素＝「完整名稱元素」與「再轉一次」按鈕的最近共同祖先；寬版高 112、名稱 32px；精簡版高 104、名稱 26px、按鈕高 64。
+//  - 結果區元素＝`data-testid="result-area"`（契約 §7.5：它就是「完整名稱元素」與「再轉一次」按鈕的最近共同祖先）；
+//    寬版高 112、名稱 32px；精簡版高 104、名稱 26px、按鈕高 64。
 //  - 轉動時間在 renderer 內以 performance.now() 量測（「轉盤！／再轉一次」被點擊 → 「再轉一次」按鈕出現），
 //    避免把 Playwright 往返延遲算進去。
 //  - 減少動畫以 `page.emulateMedia({ reducedMotion: 'reduce' })`；一般動畫明確設為 'no-preference'
@@ -95,13 +96,13 @@ interface MealResult {
   name: string;
 }
 
-// 讀取 aria-live 區域朗讀的結果「〇〇就吃：名稱」；沒有結果時回傳 null
+// 讀取 result-announcer 朗讀的結果「〇〇就吃：名稱」（契約 §7.5，全形冒號）；沒有結果時回傳 null
 async function readResult(page: Page): Promise<MealResult | null> {
   const texts = await page
-    .locator('[aria-live="polite"]')
+    .getByTestId('result-announcer')
     .evaluateAll((elements) => elements.map((element) => (element.textContent ?? '').trim()));
   for (const text of texts) {
-    const match = /^(早餐|午餐|晚餐|宵夜)就吃\s*[：:]?\s*(.+)$/s.exec(text);
+    const match = /^(早餐|午餐|晚餐|宵夜)就吃：(.+)$/s.exec(text);
     if (match !== null) return { label: match[1], name: match[2].trim() };
   }
   return null;
@@ -180,7 +181,7 @@ async function installProbe(page: Page): Promise<void> {
       const texts = buttonTexts();
       const spinning = texts.includes('轉動中…');
       if (probe.clickAt !== null && spinning) probe.sawSpinning = true;
-      const live = Array.from(document.querySelectorAll('[aria-live="polite"]'))
+      const live = Array.from(document.querySelectorAll('[data-testid="result-announcer"]'))
         .map((element) => (element.textContent ?? '').trim())
         .find((text) => text.includes('就吃'));
       if (live !== undefined && probe.results[probe.results.length - 1] !== live) probe.results.push(live);
@@ -280,7 +281,7 @@ interface RegionMetrics {
   pageOverflowsX: boolean;
 }
 
-// 找到「完整名稱元素」（字級 ≥ 20px、不在清單列內）與「再轉一次」按鈕，量測兩者最近共同祖先（＝結果區）
+// 找到「完整名稱元素」（字級 ≥ 20px、不在清單列內）與「再轉一次」按鈕，量測結果區（契約 §7.5：data-testid="result-area"，必須同時包含兩者）
 async function regionMetrics(page: Page, name: string): Promise<RegionMetrics | null> {
   return page.evaluate((wantedName) => {
     const nameElement = Array.from(document.querySelectorAll('body *')).find((element) => {
@@ -297,9 +298,8 @@ async function regionMetrics(page: Page, name: string): Promise<RegionMetrics | 
       (candidate) => (candidate.textContent ?? '').replace(/\s+/g, '') === '再轉一次',
     );
     if (nameElement === undefined || button === undefined) return null;
-    let region: Element | null = nameElement.parentElement;
-    while (region !== null && !region.contains(button)) region = region.parentElement;
-    if (region === null) return null;
+    const region = document.querySelector('[data-testid="result-area"]');
+    if (region === null || !region.contains(nameElement) || !region.contains(button)) return null;
 
     const regionRect = region.getBoundingClientRect();
     const nameRect = nameElement.getBoundingClientRect();
