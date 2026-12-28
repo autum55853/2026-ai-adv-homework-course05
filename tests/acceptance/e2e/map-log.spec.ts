@@ -13,9 +13,9 @@
 // 啟動方式（契約 §9，followups Q-02）：所有測試只經由 launchWithMeals() 啟動並準備初始狀態（與 #22 同形）；
 //   launchWithMeals() 把依建立順序排列的 { name, periods }[] 當成種子（§9.3），引導以「已完成」種子寫入，
 //   預先放好的紀錄檔經 plan.beforeLaunch 在種子之後寫入，交給共用模組 support/hunger-app.ts 的 launchApp(plan) 啟動。
-//   唯一例外：AC-16（main 的 stdout／stderr 不含餐點名稱）必須「從 _electron.launch 之後立刻」收集 main process 的輸出，
-//   共用模組沒有這個機制（也不得為此擴充），所以該測試保留現行寫法，由本檔的 launchWithOutputCapture() 啟動
-//   （全新 userData、自己收集輸出、經畫面新增餐點），其餘測試都走共用 launchApp。
+//   AC-16（main 的 stdout／stderr 不含餐點名稱）也經 launchApp 啟動，從共用 Launched 的 output 取得 main process 的輸出
+//   （契約 §9.1、§9.2.2，followups Q-26；launchApp 在 electron.launch 之後立刻開始收集）。該測試仍以空餐點庫啟動後經畫面新增餐點，
+//   所以收集範圍涵蓋新增餐點的過程；本檔不再自建啟動。
 //
 // 攔截 shell.openExternal（Issue #10「故障注入與環境模擬」與 #22「規則或規格」）：沿用 #22 的做法，以 `electronApp.evaluate` 在 main process 把
 //   `shell.openExternal` 換成記錄器（只記錄 url，不開真瀏覽器）；模式 'success' 回傳成功、'fail' 丟出錯誤（等同真實的 openExternal 回報失敗）。
@@ -47,22 +47,12 @@
 //  - 偽造時段測試沿用 #22 的假設：`window.hunger.openMaps(id, period)`，時段 id 為 breakfast／lunch／dinner／latenight。
 //  - 本機時鐘所屬時段的邊界沿用 #11：早餐 05:00–10:29、午餐 10:30–14:59、晚餐 15:00–20:59、宵夜 21:00–04:59。
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
-import { _electron as electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { LABELS, closeApp, fakeOpenExternal, forceNextResult, launchApp, liftFaults, setFaults } from './support/hunger-app';
 import type { Label, Launched, MealSeed, OpenMode } from './support/hunger-app';
 
-interface ProcessOutput {
-  stdout: Buffer[];
-  stderr: Buffer[];
-}
-
-// 啟動後立刻開始收集 main process stdout／stderr 的啟動結果（AC-16 使用；共用的 Launched 沒有這個欄位）
-interface LaunchedWithOutput extends Launched {
-  output: ProcessOutput;
-}
 type Period = 'breakfast' | 'lunch' | 'dinner' | 'latenight';
 
 const PERIOD_OF: Record<Label, Period> = {
@@ -231,80 +221,6 @@ async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
   });
 }
 
-// AC-16 專用（保留現行寫法）：收集 main process 的 stdout／stderr 必須從 _electron.launch 之後立刻開始，
-// 共用的 launchApp 沒有這個機制，所以這裡自己啟動；餐點經畫面新增、首次引導若出現就略過、不足彈窗若出現就關閉。
-async function launchWithOutputCapture(plan: LaunchPlan): Promise<LaunchedWithOutput> {
-  const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
-  plan.beforeLaunch?.(userDataDir);
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined) env[key] = value;
-  }
-  // 不要讓外部環境影響測試：故障注入一律不開；ELECTRON_RUN_AS_NODE 會讓 Electron 變成純 Node。
-  delete env.HUNGER_TEST_FAULTS;
-  delete env.ELECTRON_RUN_AS_NODE;
-  env.HUNGER_TEST_USER_DATA_DIR = userDataDir;
-
-  const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const output: ProcessOutput = { stdout: [], stderr: [] };
-  const child = app.process();
-  child.stdout?.on('data', (chunk: Buffer | string) => output.stdout.push(Buffer.from(chunk)));
-  child.stderr?.on('data', (chunk: Buffer | string) => output.stderr.push(Buffer.from(chunk)));
-
-  const launched: LaunchedWithOutput = { app, page: await app.firstWindow(), userDataDir, output };
-  try {
-    const { page } = launched;
-    await page.waitForLoadState('load');
-    // 一般動畫為預設（需要立即結果的測試再用 spinOnce 切成減少動畫）
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    // 引導顯示時背景可能 inert／aria-hidden，所以用 CSS 選擇器數分頁
-    await expect(page.locator('[role="tab"]')).toHaveCount(4);
-    await resizeContent(app, page, WIDE);
-
-    // #21：首次引導若出現就略過；之後才可能出現 #14 的不足彈窗（資料載入需要一點時間，所以多等一下）。
-    const skipped = await skipOnboardingIfShown(page, 1500);
-    await dismissAnyPopup(page, skipped ? 300 : 600);
-
-    // 在開啟時的時段直接新增（表單的時段勾選由 addMealHere 明確設定，不依賴預勾的時段）
-    for (const meal of plan.meals) await addMealHere(page, meal.name, meal.periods);
-
-    const target = plan.tab ?? plan.meals[0]?.periods[0];
-    if (target !== undefined) await selectTab(page, target);
-  } catch (error) {
-    await closeApp(launched);
-    throw error;
-  }
-  return launched;
-}
-
-async function resizeContent(app: ElectronApplication, page: Page, size: Size): Promise<void> {
-  await app.evaluate(({ BrowserWindow }, s) => {
-    BrowserWindow.getAllWindows()[0].setContentSize(s.width, s.height);
-  }, size);
-  await expect
-    .poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { message: '內容區尺寸應等於設定值' })
-    .toEqual([size.width, size.height]);
-}
-
-// ---------- 首次引導（#21）：只需要「略過」 ----------
-
-function guideSkip(page: Page): Locator {
-  return page.getByRole('button', { name: '略過引導', exact: true });
-}
-
-// 若引導出現（timeoutMs 內）就略過；沒出現就直接回傳 false
-async function skipOnboardingIfShown(page: Page, timeoutMs = 1500): Promise<boolean> {
-  const skip = guideSkip(page);
-  try {
-    await skip.waitFor({ state: 'visible', timeout: timeoutMs });
-  } catch {
-    return false;
-  }
-  await skip.click();
-  await expect(skip).toBeHidden();
-  return true;
-}
-
 // ---------- 不足彈窗（#14 的「還不能轉盤」與 #20 的「只剩 K 個餐點」） ----------
 
 const ANY_POPUP = /(早餐|午餐|晚餐|宵夜)(還不能轉盤|只剩 \d 個餐點)/;
@@ -462,9 +378,19 @@ async function launchLunchAtBeef(extra: Partial<LaunchPlan> = {}): Promise<Launc
   return spinToBeef(await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐', ...extra }));
 }
 
-// 同上，但從啟動後立刻收集 main 的 stdout／stderr（AC-16）
-async function launchLunchAtBeefWithOutput(): Promise<LaunchedWithOutput> {
-  return spinToBeef(await launchWithOutputCapture({ meals: only('午餐', LUNCH), tab: '午餐' }));
+// 同上，但餐點經畫面新增（AC-16）：以空餐點庫經 launchApp 啟動，main 的 stdout／stderr 由 launched.output 取得
+// （從 electron.launch 之後立刻收集，涵蓋新增餐點的過程，契約 §9.2.2）；新增完成後切到午餐再轉到「牛肉麵」。
+async function launchLunchAtBeefWithOutput(): Promise<Launched> {
+  const launched = await launchWithMeals({ meals: [] });
+  try {
+    // 在開啟時的時段直接新增（表單的時段勾選由 addMealHere 明確設定，不依賴預勾的時段）
+    for (const meal of only('午餐', LUNCH)) await addMealHere(launched.page, meal.name, meal.periods);
+    await selectTab(launched.page, '午餐');
+  } catch (error) {
+    await closeApp(launched);
+    throw error;
+  }
+  return spinToBeef(launched);
 }
 
 async function spinToBeef<T extends Launched>(launched: T): Promise<T> {
