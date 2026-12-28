@@ -1,4 +1,4 @@
-// QA 驗收測試：Issue #13 AC-1、AC-2、AC-3、AC-4、AC-6、AC-7、AC-8、AC-9、AC-10、AC-11、AC-13
+// QA 驗收測試：Issue #13 AC-1、AC-2、AC-3、AC-4、AC-6、AC-7、AC-8、AC-9、AC-10、AC-11、AC-13、AC-14
 // （AC-5、AC-12 為單元測試，見 tests/acceptance/unit/wheel.test.ts）
 // 依據：Issue #13「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/01、03a–03d、04、40、41 與 docs/design/README.md §3.1、§3.3、§4.2、§8.3。
@@ -937,6 +937,39 @@ test('結果區寬度小於 700 時改用精簡版', async () => {
     expect(compact.buttonRight).toBeLessThanOrEqual(compact.regionRight + 0.5);
     // 頁面沒有水平捲軸
     expect(compact.pageOverflowsX).toBe(false);
+  } finally {
+    cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// AC-14（U-10，契約 §7.4）：寫字模式轉盤根元素的 aria-label 為「〇〇轉盤，N 個餐點」，不含方向鍵提示，tabindex 為 -1。
+// 種子建立「蛋餅」「飯糰」「三明治」（建立順序＝清單順序）；「再新增一個」是受測行為（數量即時更新），所以經畫面新增。
+test('寫字模式轉盤的 aria-label 為時段與餐點數', async () => {
+  const launched = await launchApp({
+    meals: ['蛋餅', '飯糰', '三明治'].map((name) => ({ name, periods: ['早餐'] })),
+    tab: '早餐',
+  });
+  let cleanupError: unknown;
+  try {
+    const { page } = launched;
+    const wheel = page.locator('[aria-roledescription="轉盤"]');
+    const sectorLabels = page.getByTestId('wheel-sector-label');
+
+    // 3 個餐點、轉盤直徑夠大 → 寫字模式（扇區名稱以 DOM 文字節點呈現，契約 §7.4）
+    await expect(wheel).toHaveCount(1);
+    await expect(sectorLabels, '三個餐點應為寫字模式').toHaveCount(3);
+    await expect(wheel).toHaveAttribute('role', 'group');
+    await expect(wheel).toHaveAttribute('aria-label', '早餐轉盤，3 個餐點');
+    expect(await wheel.getAttribute('aria-label'), '寫字模式不含方向鍵提示').not.toContain('用左右方向鍵查看名稱');
+    await expect(wheel).toHaveAttribute('tabindex', '-1');
+
+    // 再新增一個勾早餐的餐點 → 數量即時更新為 4（仍是寫字模式）
+    await addMealViaUi(page, '早餐', '燒餅', ['早餐']);
+    await expect(wheel).toHaveAttribute('aria-label', '早餐轉盤，4 個餐點');
+    expect(await wheel.getAttribute('aria-label'), '寫字模式不含方向鍵提示').not.toContain('用左右方向鍵查看名稱');
+    await expect(wheel).toHaveAttribute('tabindex', '-1');
+    await expect(sectorLabels, '四個餐點仍為寫字模式').toHaveCount(4);
   } finally {
     cleanupError = await closeApp(launched);
   }
