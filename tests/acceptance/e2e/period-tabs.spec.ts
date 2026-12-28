@@ -1,4 +1,4 @@
-// QA 驗收測試：Issue #11 AC-1、AC-3、AC-4、AC-5、AC-6（AC-2 為單元測試，見 tests/acceptance/unit/period.test.ts）
+// QA 驗收測試：Issue #11 AC-1、AC-3、AC-4、AC-5、AC-6、AC-7（AC-2 為單元測試，見 tests/acceptance/unit/period.test.ts）
 // 依據：Issue #11「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/01-main-idle.png、10-empty-after-onboarding.png、docs/design/README.md §3.1、§4.1。
 //
@@ -305,6 +305,63 @@ test('空餐點庫時四個徽章皆為 0 且為錯誤樣式', async () => {
       await expect(page.getByText('0 個・依新增時間排序', { exact: true })).toBeVisible();
       await expect(page.getByText('這個時段還沒有餐點', { exact: true })).toBeVisible();
     }
+  } finally {
+    cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// AC-7（U-02，契約 §7.2）：方向鍵只移動焦點、到頭循環，Enter 才選取。
+// 種子讓四個時段都有 3 個餐點，避免不足彈窗打斷鍵盤操作（彈窗不是受測行為）。
+test('分頁方向鍵到頭循環且只移動焦點', async () => {
+  const launched = await launchApp({
+    meals: [
+      { name: '蛋餅', periods: LABELS },
+      { name: '飯糰', periods: LABELS },
+      { name: '三明治', periods: LABELS },
+    ],
+    tab: '午餐',
+  });
+  let cleanupError: unknown;
+  try {
+    const { page } = launched;
+    await expectSelected(page, '午餐');
+    await expect(tabOf(page, '午餐')).toHaveAttribute('aria-selected', 'true');
+
+    // Given 選中的是「午餐」且焦點在「宵夜」分頁（午餐 → 晚餐 → 宵夜，方向鍵只移動焦點）
+    await tabOf(page, '午餐').focus();
+    await expect(tabOf(page, '午餐')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(tabOf(page, '晚餐')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(tabOf(page, '宵夜')).toBeFocused();
+    await expectSelected(page, '午餐');
+
+    // When 我按 → ，Then 焦點移到「早餐」分頁（到頭循環），選中的仍是「午餐」
+    await page.keyboard.press('ArrowRight');
+    await expect(tabOf(page, '早餐')).toBeFocused();
+    await expectSelected(page, '午餐');
+    await expect(tabOf(page, '午餐')).toHaveAttribute('aria-selected', 'true');
+    await expect(tabOf(page, '早餐')).toHaveAttribute('aria-selected', 'false');
+    await expectPanelTitle(page, '午餐');
+
+    // When 我在「早餐」分頁按 ← ，Then 焦點移到「宵夜」分頁（到頭循環），選中的仍是「午餐」
+    await page.keyboard.press('ArrowLeft');
+    await expect(tabOf(page, '宵夜')).toBeFocused();
+    await expectSelected(page, '午餐');
+    await expect(tabOf(page, '宵夜')).toHaveAttribute('aria-selected', 'false');
+    await expectPanelTitle(page, '午餐');
+
+    // 負向斷言（契約 §8.4）：給「若方向鍵誤選取就會發生」的畫面更新一點時間，仍停在午餐
+    await page.waitForTimeout(300);
+    expect(await selectedLabels(page)).toEqual(['午餐']);
+
+    // When 我按 Enter，Then「宵夜」變成選中
+    await page.keyboard.press('Enter');
+    await expectSelected(page, '宵夜');
+    await expect(tabOf(page, '宵夜')).toHaveAttribute('aria-selected', 'true');
+    await expect(tabOf(page, '午餐')).toHaveAttribute('aria-selected', 'false');
+    await expectPanelTitle(page, '宵夜');
   } finally {
     cleanupError = await closeApp(launched);
   }
