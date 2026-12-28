@@ -11,6 +11,9 @@
 //  - 名稱欄＝名稱含「餐點名稱」的 textbox；四個時段＝對話框內名稱為「早餐／午餐／晚餐／宵夜」的 checkbox；
 //    「取消」「＋ 新增」為對話框內的 button（✕ 的名稱未定義，見 persistence.spec.ts 的假設）。
 //  - 字數＝對話框內只含「n／8」的文字（全形斜線 U+FF0F）；紅字＝computed color 為 #B91C1C。
+//  - 欄位錯誤（followups Q-14，契約 §7.1.4、§7.7）：名稱欄或時段群組（role="group"、名稱「適用時段」）設 aria-invalid="true"，
+//    與紅框／紅字並存；名稱空白不算欄位錯誤，名稱欄不設 aria-invalid="true"。
+//  - 時段分頁計數徽章＝分頁內 data-testid="period-badge" 的元素，文字只有數字（契約 §7.2、§7.14）。
 //  - 按鈕旁原因＝「新增」按鈕的 aria-describedby 所指元素的文字（Issue §4.10）；欄位錯誤＝對話框內的可見文字。
 //  - 清單列＝role 為 listitem 的元素；列上的時段標籤＝列內只含「早餐／午餐／晚餐／宵夜」的文字元素。
 //  - 清單面板標題「〇〇的餐點」、副標「N 個・依新增時間排序」沿用 #11 的文案。
@@ -50,6 +53,16 @@ function dialogOf(page: Page): Locator {
 
 function nameInput(dialog: Locator): Locator {
   return dialog.getByRole('textbox', { name: '餐點名稱' });
+}
+
+// 時段群組（契約 §7.7：role="group"、名稱「適用時段」）
+function periodGroup(dialog: Locator): Locator {
+  return dialog.getByRole('group', { name: '適用時段', exact: true });
+}
+
+// aria-invalid 是否為 "true"（沒有錯誤時不設或設 "false"，契約 §7.1.4）
+async function isInvalid(locator: Locator): Promise<boolean> {
+  return (await locator.getAttribute('aria-invalid')) === 'true';
 }
 
 function periodBox(dialog: Locator, label: Label): Locator {
@@ -159,12 +172,12 @@ async function hasErrorBorderAroundPeriods(dialog: Locator): Promise<boolean> {
   return results.some(Boolean);
 }
 
-// 時段分頁上的計數徽章（分頁文字裡最後一組數字）
+// 時段分頁上的計數徽章（契約 §7.2：分頁內 data-testid="period-badge" 的元素，文字只有數字）
 async function badgeCount(page: Page, label: Label): Promise<number | null> {
-  return tabOf(page, label).evaluate((el) => {
-    const matches = (el.textContent ?? '').match(/\d+/g);
-    return matches === null ? null : Number(matches[matches.length - 1]);
-  });
+  const badge = tabOf(page, label).getByTestId('period-badge');
+  if ((await badge.count()) === 0) return null;
+  const text = ((await badge.first().textContent()) ?? '').trim();
+  return /^\d+$/.test(text) ? Number(text) : null;
 }
 
 async function badgeCounts(page: Page): Promise<Record<Label, number | null>> {
@@ -344,6 +357,8 @@ test('名稱空白時新增停用並顯示名稱不可空白', async () => {
     expect(await colorOf(countText(dialog, '0／8'))).not.toBe(ERROR_FG);
     const borderColor = await nameInput(dialog).evaluate((el) => getComputedStyle(el).borderTopColor);
     expect(borderColor).not.toBe(ERROR_FG);
+    // 名稱空白不是欄位錯誤（契約 §7.7）：名稱欄不設 aria-invalid="true"
+    expect(await isInvalid(nameInput(dialog)), '名稱空白時名稱欄不應 aria-invalid="true"').toBe(false);
     // 原因文字：靠右、位在按鈕列上方、顏色 #57534E（設計稿 13）
     const reasonEl = dialog.getByText('名稱不可空白', { exact: true });
     expect(await colorOf(reasonEl)).toBe(MUTED_FG);
@@ -382,6 +397,8 @@ test('名稱空白時新增停用並顯示名稱不可空白', async () => {
     expect(await reasonOf(button)).toBe('名稱不可空白');
     // 欄位錯誤仍會顯示「至少勾選一個時段」，但它不是按鈕旁的原因
     await expect(dialog.getByText('至少勾選一個時段', { exact: true })).toHaveCount(1);
+    await expect(periodGroup(dialog)).toHaveAttribute('aria-invalid', 'true');
+    expect(await isInvalid(nameInput(dialog)), '名稱空白不是欄位錯誤，名稱欄不應 aria-invalid="true"').toBe(false);
 
     // 沒有送出任何東西：清單仍是空的
     await page.keyboard.press('Escape');
@@ -439,6 +456,7 @@ test('未勾任何時段時新增停用並顯示至少勾選一個時段', async
     await nameInput(dialog).fill('牛肉麵');
     await expectEnabledWithoutReason(dialog);
     expect(await hasErrorBorderAroundPeriods(dialog), '勾了時段時不應有紅框').toBe(false);
+    expect(await isInvalid(periodGroup(dialog)), '勾了時段時時段群組不應 aria-invalid="true"').toBe(false);
 
     // --- AC-5：取消所有時段的勾選 ---
     await periodBox(dialog, '午餐').uncheck();
@@ -447,6 +465,7 @@ test('未勾任何時段時新增停用並顯示至少勾選一個時段', async
     // 欄位與按鈕旁都有「至少勾選一個時段」，時段區以紅框標出
     await expect(dialog.getByText('至少勾選一個時段', { exact: true })).toHaveCount(2);
     expect(await hasErrorBorderAroundPeriods(dialog), '未勾任何時段時時段區應有紅框').toBe(true);
+    await expect(periodGroup(dialog), '未勾任何時段時時段群組應 aria-invalid="true"').toHaveAttribute('aria-invalid', 'true');
     await nameInput(dialog).press('Enter');
     await expect(dialog).toBeVisible(); // 不能送出
 
@@ -454,6 +473,7 @@ test('未勾任何時段時新增停用並顯示至少勾選一個時段', async
     await periodBox(dialog, '宵夜').check();
     await expectEnabledWithoutReason(dialog);
     expect(await hasErrorBorderAroundPeriods(dialog)).toBe(false);
+    expect(await isInvalid(periodGroup(dialog)), '勾回時段後時段群組不應 aria-invalid="true"').toBe(false);
 
     // 取消後沒有新增任何餐點
     await cancelButton(dialog).click();
@@ -484,6 +504,7 @@ test('九字停用八字可新增', async () => {
     const fieldError = dialog.getByText('名稱最多 8 個字（目前 9 個字）', { exact: true });
     await expect(fieldError).toBeVisible();
     expect(await colorOf(fieldError)).toBe(ERROR_FG);
+    await expect(input, '9 個字有欄位錯誤，名稱欄應 aria-invalid="true"').toHaveAttribute('aria-invalid', 'true');
     await expectDisabledWithReason(dialog, '名稱最多 8 個字');
     // 按鈕旁原因與欄位錯誤是兩個不同的文字
     await expect(dialog.getByText('名稱最多 8 個字', { exact: true })).toHaveCount(1);
@@ -496,6 +517,7 @@ test('九字停用八字可新增', async () => {
     await expect(count8).toBeVisible();
     expect(await colorOf(count8)).not.toBe(ERROR_FG);
     await expect(dialog.getByText(/名稱最多 8 個字（目前/)).toHaveCount(0);
+    expect(await isInvalid(input), '8 個字沒有欄位錯誤，名稱欄不應 aria-invalid="true"').toBe(false);
     await expectEnabledWithoutReason(dialog);
 
     // --- 錯誤與邊界情境：組合 emoji 以 grapheme 計算（AC-7 在畫面上的呈現） ---
