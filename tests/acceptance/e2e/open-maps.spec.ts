@@ -979,13 +979,12 @@ test('id 不存在時不開地圖且只顯示固定文字', async () => {
     if (cleanupErrorShort) throw cleanupErrorShort;
   }
 
-  // (f) 邊界：午餐剛好 3 個、以 preload 刪掉結果本身（main 剩 2 個，但 renderer 沒收到通知，畫面仍是 3 個）。
-  //     (d) 刻意用 4→3 避開、(e) 的前後都不足，只有這一格會讓「畫面清單的餐點數」與「main 的真值」落在 3 的兩側。
-  //     AC-13 寫「結果區回到該時段目前餐點數對應的外觀」，沒有指明「目前」是 renderer 手上的清單還是 main 的真值，所以這裡不挑邊：
-  //       解讀 A（畫面清單，3 個）：回到未轉佔位，「轉盤！」可按、沒有不足提示；
-  //       解讀 B（main 真值，2 個）：回到不足 3 個外觀，「轉盤！」停用、有不足提示。
-  //     斷言兩種解讀其中之一「整組一致」，不接受混搭（例如結果卡已清掉卻仍有「再轉一次」，或未轉佔位與不足提示同時出現）；
-  //     不斷言餐點數的數字（K）。實際採用哪一種記在 test annotation，待 Spec 指明後再收斂成單一斷言。
+  // (f) 邊界（P-07，Amber 2026-12-28 裁決，followups Q-28）：午餐剛好 3 個、以 preload 刪掉結果本身
+  //     （main 剩 2 個，但 renderer 沒收到通知，畫面仍是 3 個）。(d) 刻意用 4→3 避開、(e) 的前後都不足，
+  //     只有這一格會讓「畫面清單的餐點數」與「main 的真值」落在 3 的兩側。
+  //     AC-13 的「目前餐點數」以 main 真值為準：openMaps 回 not-found 後 renderer 以讀取類的 getInitialState() 重讀餐點，
+  //     重繪分頁徽章、清單與結果區，所以只接受「不足 3 個」外觀（「轉盤！」停用、有不足提示），
+  //     並且清單不再有被刪的餐點、午餐徽章為 2。
   {
     const launchedEdge = await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐' });
     let cleanupErrorEdge: unknown;
@@ -1013,27 +1012,20 @@ test('id 不存在時不開地圖且只顯示固定文字', async () => {
       expect(noticeText, '文案不含 id').not.toContain(String(staleId));
       await expect(page.getByRole('button', { name: COPY, exact: true }), '沒有「複製餐點名稱」').toHaveCount(0);
 
-      // 結果卡被清掉；結果區的外觀是「未轉」或「不足 3 個」其中一整組，不能混搭
-      const appearance = async (): Promise<string> => {
-        const cards = await mapsTargetCount(page);
-        const done = await page.getByText(/^(早餐|午餐|晚餐|宵夜)就吃$/).count();
-        const respin = await page.getByRole('button', { name: RESPIN, exact: true }).count();
-        const placeholder = await page.getByText(PLACEHOLDER, { exact: true }).count();
-        const short = await page.getByText('至少需要 3 個餐點才能轉盤', { exact: true }).count();
-        const spin = page.getByRole('button', { name: SPIN, exact: true });
-        const spinCount = await spin.count();
-        const spinDisabled = spinCount === 1 ? await spin.isDisabled() : null;
-        const detail = `卡片 ${String(cards)}、「就吃」${String(done)}、「再轉一次」${String(respin)}、佔位 ${String(placeholder)}、不足提示 ${String(short)}、「轉盤！」${String(spinCount)} 個（停用：${String(spinDisabled)}）`;
-        if (cards === 0 && done === 0 && respin === 0 && spinCount === 1) {
-          if (placeholder === 1 && short === 0 && spinDisabled === false) return 'A-未轉佔位';
-          if (short >= 1 && spinDisabled === true) return 'B-不足3個';
-        }
-        return `混搭或未清乾淨：${detail}`;
-      };
-      await expect
-        .poll(appearance, { timeout: 5000, message: '結果區應整組回到「未轉」或「不足 3 個」其中一種外觀' })
-        .toMatch(/^(A-未轉佔位|B-不足3個)$/);
-      test.info().annotations.push({ type: 'AC-13 (f) 3→2 邊界採用的解讀', description: await appearance() });
+      // 結果卡被清掉，結果區回到「不足 3 個」外觀（以 main 真值 2 個為準）：不足提示、轉盤按鈕停用、沒有結果卡與「再轉一次」
+      await expect.poll(() => mapsTargetCount(page), { message: '結果卡應被清掉（沒有可點擊的結果）' }).toBe(0);
+      expect(await readResult(page)).toBeNull();
+      await expect(page.getByText(/^(早餐|午餐|晚餐|宵夜)就吃$/)).toHaveCount(0);
+      await expect(page.getByText('至少需要 3 個餐點才能轉盤', { exact: true }), '結果區回到不足 3 個外觀').toBeVisible();
+      await expect(page.getByRole('button', { name: SPIN, exact: true }), '轉盤按鈕停用').toBeDisabled();
+      await expect(page.getByRole('button', { name: RESPIN, exact: true }), '沒有「再轉一次」').toHaveCount(0);
+
+      // 畫面也以 main 真值重繪：清單不再有被刪的餐點（契約 §7.3：餐點列是 meal-list-panel 內的 listitem）、午餐徽章為 2（契約 §7.2）
+      await expect(
+        page.getByTestId('meal-list-panel').getByRole('listitem').filter({ hasText: BEEF }),
+        `清單不再有被刪的餐點「${BEEF}」`,
+      ).toHaveCount(0);
+      await expect(tabOf(page, '午餐').getByTestId('period-badge'), '午餐徽章為 2').toHaveText('2');
 
       // 過程中沒有任何寫入（觀察至少 1 秒，契約 §8.4）
       await page.waitForTimeout(1000);
