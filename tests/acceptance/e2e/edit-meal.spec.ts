@@ -689,6 +689,15 @@ test('取消勾選造成目前時段不足時立即停用並跳窗', async () =>
     await dismissPopup(popupAgain);
     await expect(spin).toBeDisabled();
     expect(await badgeCount(page, '午餐')).toBe(2);
+
+    // --- 儲存前目前時段就已不足（午餐 2 個）：儲存後數量不變或仍不足都不跳窗（Issue 規則、#14 規則 2；followups Q-15） ---
+    await editMealViaUi(page, '牛肉麵', { name: '紅燒牛肉麵' });
+    await expectNoPopup(page, '午餐儲存前已不足，改名後數量不變（2 個），不應跳窗');
+    expect(await badgeCount(page, '午餐')).toBe(2);
+    await editMealViaUi(page, '滷肉飯', { periods: ['晚餐'] });
+    await expectNoPopup(page, '午餐儲存前已不足，取消勾選後仍不足（2 個變 1 個），不應再跳窗');
+    expect(await badgeCount(page, '午餐')).toBe(1);
+    await expect(spin).toBeDisabled();
   } finally {
     cleanupError = await closeApp(launched);
   }
