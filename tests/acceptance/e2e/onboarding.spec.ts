@@ -8,8 +8,8 @@
 //   - 引導結束後不為目前時段跳窗且切到其他時段仍跳窗（規則與表：「引導結束後的目前時段」「引導結束後切到其他時段」）
 //   - 聚光處不被遮罩其餘畫面被遮罩                （規則：「遮罩 #1C1917 55%，聚光處不被遮罩」；設計稿 07–09）
 //   - 完成引導後設定檔寫在固定檔名且沒有暫存檔      （規則：「固定檔名 hunger-settings.json（檔名為驗收測試契約）…原子寫入」）
-//   未測的表列情境：「設定檔損毀、餐點庫空」（餐點庫檔存在但沒有餐點）——餐點庫 JSON 結構由 #12 的 Engineer 決定（QA 無法預先寫入），
-//   而「刪到剩 0 個」屬 #17，#21 的相依只到 #14，所以造不出「存在但是空」的餐點庫；該情境的核心（設定檔損毀仍視為未完成並顯示引導）由 AC-8 涵蓋。
+//   - 設定檔損毀且餐點庫為空時顯示引導且餐點庫不受影響（表：「設定檔損毀、餐點庫空」；followups Q-12，契約 §2.2、§2.3、§9.3 的種子
+//     `{ "version": 1, "meals": [] }` 即可造出「餐點庫檔存在但沒有餐點」。Issue 驗收條件尚無對應 AC，待 Spec 補 AC 與驗收測試欄名稱）
 //   「轉動中按操作引導」已由 #13 的 spin.spec.ts›轉動中時段分頁新增與操作引導皆停用 驗收，不重複。
 //
 // 本檔只用到 #10–#14 已有的功能（時段分頁、新增餐點、轉盤、不足彈窗）；不使用編輯、刪除、撞名、寫入失敗、結果保留（#16–#20），
@@ -1319,6 +1319,74 @@ test('引導中改變視窗尺寸即時重新定位且不寫設定檔', async ()
     for (const { what, rect } of darkCandidates) {
       const darkDiff = await meanDiff(page, withGuide, reference, inset(rect, 4));
       expect(darkDiff, `縮放後第 2 步：非聚光的${what}應被遮罩，平均差 ${darkDiff.toFixed(1)}`).toBeGreaterThan(40);
+    }
+  } finally {
+    cleanupError = await cleanup(current, dirs);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// 額外：表「設定檔損毀、餐點庫空」（followups Q-12；契約 §2.2 空陣列種子、§2.3.2 損毀＝視為引導未完成、§2.3.3 完成時覆寫損毀檔）
+test('設定檔損毀且餐點庫為空時顯示引導且餐點庫不受影響', async () => {
+  test.setTimeout(180_000);
+  const corruptions = [
+    { what: '設定檔非 JSON（被截斷）', text: CORRUPT_SETTINGS_TEXT },
+    { what: '設定檔是合法 JSON 但不是物件', text: NON_OBJECT_SETTINGS_TEXT },
+  ];
+  const dirs = corruptions.map(() => makeUserDataDir());
+  let current: Launched | null = null;
+  let cleanupError: unknown;
+  try {
+    for (const [index, { what, text }] of corruptions.entries()) {
+      const userDataDir = dirs[index];
+      // 準備：餐點庫檔存在、是空陣列種子（§9.3 的 meals: []，onboarding 'show' 不寫設定檔）；啟動前把設定檔寫成損毀內容
+      current = await launchApp({
+        userDataDir,
+        meals: [],
+        onboarding: 'show',
+        beforeLaunch: (dir) => fs.writeFileSync(settingsPath(dir), text),
+      });
+      const { page } = current;
+      const mealsBefore = readBytes(mealsPath(userDataDir));
+      const settingsBefore = readBytes(settingsPath(userDataDir));
+      expect(mealsBefore, `${what}：餐點庫檔應已存在（空陣列種子）`).not.toBeNull();
+      expect(settingsBefore!.toString('utf8'), `${what}：設定檔應是準備好的損毀內容`).toBe(text);
+
+      // 開啟：不出現錯誤畫面、視為引導未完成而顯示第 1 步；餐點庫是空的（四個時段都是 0）
+      await expectNoErrorScreen(page, `${what}：不應出現錯誤畫面`);
+      await expectStep(page, 1);
+      await expect(page.locator('[role="tab"]'), `${what}：應是主畫面的四個時段分頁`).toHaveCount(4);
+      for (const label of LABELS) expect(await badgeCount(page, label), `${what}：${label}應沒有餐點`).toBe(0);
+
+      // 顯示引導本身不寫檔：餐點庫與損毀的設定檔位元組都不變，也沒有暫存檔（契約 §8.4：檔案至少觀察 1 秒）
+      await page.waitForTimeout(1000);
+      expect(readBytes(mealsPath(userDataDir))!.equals(mealsBefore!), `${what}：顯示引導不得改寫餐點庫`).toBe(true);
+      expect(readBytes(settingsPath(userDataDir))!.equals(settingsBefore!), `${what}：引導尚未結束，設定檔不得被改寫`).toBe(true);
+      expect(strayEntries(userDataDir)).toEqual([]);
+
+      // 略過引導：損毀的設定檔被合法的「已完成」紀錄直接覆寫（§2.3.3）；餐點庫仍逐位元組相同
+      await skipOnboarding(page);
+      await expect
+        .poll(() => readBytes(settingsPath(userDataDir))!.equals(settingsBefore!), { message: `${what}：完成引導後設定檔應被改寫` })
+        .toBe(false);
+      expect(
+        JSON.parse(fs.readFileSync(settingsPath(userDataDir), 'utf8')) as unknown,
+        `${what}：設定檔應符合契約 §2.3`,
+      ).toEqual({ version: 1, onboardingCompleted: true });
+      expect(readBytes(mealsPath(userDataDir))!.equals(mealsBefore!), `${what}：完成引導不得改寫餐點庫`).toBe(true);
+      expect(strayEntries(userDataDir)).toEqual([]);
+
+      // 重開：不再顯示引導，餐點庫仍是空的
+      await closeOnly(current);
+      current = null;
+      current = await launchReady(userDataDir);
+      await dismissAnyPopup(current.page, 1500);
+      await expectNoErrorScreen(current.page, `${what}：重開後不應出現錯誤畫面`);
+      await expectNoGuide(current.page, `${what}：完成後重開不應再顯示引導`);
+      for (const label of LABELS) expect(await badgeCount(current.page, label), `${what}：重開後${label}應沒有餐點`).toBe(0);
+      expect(readBytes(mealsPath(userDataDir))!.equals(mealsBefore!), `${what}：重開後餐點庫仍不變`).toBe(true);
+      await closeOnly(current);
+      current = null;
     }
   } finally {
     cleanupError = await cleanup(current, dirs);
