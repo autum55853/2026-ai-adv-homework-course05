@@ -1,4 +1,4 @@
-// QA 驗收測試：Issue #21 AC-1 至 AC-9（九條都是 integration，沒有單元測試；AC-3 另有手動步驟「3 分鐘內看到轉盤結果」，由 Amber 驗收），另加五個「額外」測試
+// QA 驗收測試：Issue #21 AC-1 至 AC-15（十五條都是 integration，沒有單元測試；AC-3 另有手動步驟「3 分鐘內看到轉盤結果」，由 Amber 驗收；AC-10 至 AC-14 原為「額外」測試，AC-15 於契約批次 qa-sync 補寫）
 // 依據：Issue #21「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/07、08、09、10 與 docs/design/README.md §4.4 例外、§4.5、§8.6；PRD v0.8.1 §7「資料安全」、US-06 AC6、US-07 AC12／AC13、US-08 AC3。
 //
@@ -53,8 +53,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
-import { LABELS, launchApp } from './support/hunger-app';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { LABELS, applySize, launchApp } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -1153,6 +1153,173 @@ test('完成引導後設定檔寫在固定檔名且沒有暫存檔', async () =>
     current = null;
     expect(JSON.parse(fs.readFileSync(settingsPath(dirs[0]), 'utf8'))).toEqual(parsed);
     expect(strayEntries(dirs[0])).toEqual([]);
+  } finally {
+    cleanupError = await cleanup(current, dirs);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// ---------- AC-15：引導中改變視窗尺寸（契約批次 qa-sync：U-07、S-2；契約 §7.10） ----------
+
+interface Viewport {
+  width: number;
+  height: number;
+}
+
+function viewportOf(page: Page): Promise<Viewport> {
+  return page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+}
+
+function insideViewport(rect: Rect, vp: Viewport): boolean {
+  return rect.width > 0 && rect.height > 0 && rect.x >= -0.5 && rect.y >= -0.5 && rect.x + rect.width <= vp.width + 0.5 && rect.y + rect.height <= vp.height + 0.5;
+}
+
+function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+// 兩個矩形之間的最短距離（相交時為 0）
+function gapBetween(a: Rect, b: Rect): number {
+  const dx = Math.max(0, Math.max(a.x - (b.x + b.width), b.x - (a.x + a.width)));
+  const dy = Math.max(0, Math.max(a.y - (b.y + b.height), b.y - (a.y + a.height)));
+  return Math.hypot(dx, dy);
+}
+
+// 桌面步驟 2 的聚光目標：清單標題的「新增餐點」按鈕（引導顯示時背景可能 inert，用 CSS 選擇器；結果區的「新增〇〇餐點」名稱不同，不會符合）
+function listAddButton(page: Page): Locator {
+  return page.locator('button').filter({ hasText: /^[＋+]?\s*新增餐點$/ });
+}
+
+// 在 main 監看 IPC（S-2「重新定位不得觸發任何 IPC」）：包住 ipcMain 已登錄的 invoke 處理器，並記錄 send 型訊息。
+// 這是 Electron 45 的內部結構（ipcMain._invokeHandlers），結構不在時明確失敗而不是默默通過。安裝之後的每一次 IPC 都會記在 main 的 globalThis.__qaIpc.calls。
+async function installIpcMonitor(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ ipcMain }) => {
+    const holder = globalThis as unknown as { __qaIpc?: { calls: string[] } };
+    if (holder.__qaIpc !== undefined) return;
+    const state = { calls: [] as string[] };
+    holder.__qaIpc = state;
+    const handlers = (ipcMain as unknown as { _invokeHandlers?: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers;
+    if (!(handlers instanceof Map)) throw new Error('找不到 ipcMain._invokeHandlers，無法監看 IPC（Electron 內部結構改變？）');
+    for (const [channel, handler] of Array.from(handlers.entries())) {
+      handlers.set(channel, (...args: unknown[]) => {
+        state.calls.push(`invoke:${channel}`);
+        return handler(...args);
+      });
+    }
+    const originalEmit = ipcMain.emit.bind(ipcMain);
+    ipcMain.emit = (channel: string | symbol, ...args: unknown[]): boolean => {
+      if (channel !== 'newListener' && channel !== 'removeListener') state.calls.push(`send:${String(channel)}`);
+      return originalEmit(channel, ...args);
+    };
+  });
+}
+
+async function ipcCalls(app: ElectronApplication): Promise<string[]> {
+  const calls = await app.evaluate(() => (globalThis as unknown as { __qaIpc?: { calls: string[] } }).__qaIpc?.calls ?? null);
+  if (calls === null) throw new Error('尚未安裝 IPC 監看（installIpcMonitor）');
+  return calls;
+}
+
+// userData 根目錄中屬於 App 的項目（以 hunger- 開頭，含暫存檔）與其大小、修改時間；用來確認「沒有建立或改動」
+function snapshotAppEntries(userDataDir: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const name of fs.readdirSync(userDataDir).sort()) {
+    if (!name.startsWith('hunger-')) continue;
+    const stat = fs.statSync(path.join(userDataDir, name));
+    result[name] = `${stat.isDirectory() ? 'dir' : String(stat.size)}@${String(stat.mtimeMs)}`;
+  }
+  return result;
+}
+
+// AC-15（U-07、S-2）：引導顯示在第 2 步，在桌面寬度內（不跨 960）改變視窗尺寸 → 說明卡與聚光依當下版面重新定位並停在第 2 步，
+// 過程中沒有任何 IPC、hunger-settings.json 沒有被建立或改動（跨 960 斷點的切換由 #28 AC-11 驗收）。
+test('引導中改變視窗尺寸即時重新定位且不寫設定檔', async () => {
+  test.setTimeout(180_000);
+  const dirs = [makeUserDataDir()];
+  let current: Launched | null = null;
+  let cleanupError: unknown;
+  try {
+    current = await launchReady(dirs[0]);
+    const { app, page } = current;
+    // 減少動畫：說明卡與遮罩不再有轉場，位置與截圖才穩定
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+
+    // Given 引導顯示在第 2 步（第一次使用：設定檔不存在）
+    await expectStep(page, 1);
+    await clickGuide(page, NEXT);
+    await expectStep(page, 2);
+    expect(fs.existsSync(settingsPath(dirs[0])), '前置：引導進行中尚未記錄完成，設定檔不存在').toBe(false);
+    const filesBefore = snapshotAppEntries(dirs[0]);
+    await installIpcMonitor(app);
+
+    // When 我在桌面寬度內改變視窗尺寸（先縮小、再放大；兩個尺寸的內容寬都大於 960，不跨斷點）
+    const sizes = [
+      { width: 1000, height: 640 },
+      { width: 1150, height: 700 },
+    ] as const;
+    const initial = {
+      target: await boxOf(listAddButton(page), '清單標題的「新增餐點」按鈕'),
+      card: await boxOf(guideCard(page), '說明卡'),
+    };
+    let target: Rect = initial.target;
+    let card: Rect = initial.card;
+    for (const size of sizes) {
+      await applySize(app, page, { kind: 'content', width: size.width, height: size.height });
+      const where = `縮放到內容區 ${size.width}×${size.height}`;
+      const vp = await viewportOf(page);
+      expect(vp.width, `${where}：前置條件（桌面寬度，不跨 960 斷點）`).toBeGreaterThanOrEqual(960);
+
+      // Then 停在第 2 步（桌面步驟 2 的標題、內文與按鈕都在）
+      await expectStep(page, 2);
+
+      // 說明卡與聚光目標依當下版面：目標與說明卡都完整在可視範圍內、說明卡不蓋住目標、說明卡仍貼著目標（設計稿 08：在目標下方、間距約 30px）
+      target = await boxOf(listAddButton(page), '清單標題的「新增餐點」按鈕');
+      card = await boxOf(guideCard(page), '說明卡');
+      expect(insideViewport(target, vp), `${where}：聚光目標應完整在可視範圍內（${JSON.stringify(target)}、視窗 ${vp.width}×${vp.height}）`).toBe(true);
+      expect(insideViewport(card, vp), `${where}：說明卡應完整在可視範圍內（${JSON.stringify(card)}、視窗 ${vp.width}×${vp.height}）`).toBe(true);
+      expect(overlaps(card, target), `${where}：說明卡不得蓋住聚光目標（卡 ${JSON.stringify(card)}、目標 ${JSON.stringify(target)}）`).toBe(false);
+      expect(gapBetween(card, target), `${where}：說明卡應跟著目標重新定位（卡 ${JSON.stringify(card)}、目標 ${JSON.stringify(target)}；縮放前卡 ${JSON.stringify(initial.card)}、目標 ${JSON.stringify(initial.target)}）`).toBeLessThanOrEqual(64);
+
+      // 沒有任何 IPC 呼叫、沒有建立或改動 hunger-settings.json（檔案在動作完成後至少觀察 1 秒，契約 §8.4）
+      await page.waitForTimeout(1000);
+      expect(await ipcCalls(app), `${where}：縮放過程不得有任何 IPC 呼叫`).toEqual([]);
+      expect(fs.existsSync(settingsPath(dirs[0])), `${where}：不得建立 ${SETTINGS_FILE}`).toBe(false);
+      expect(snapshotAppEntries(dirs[0]), `${where}：資料目錄中 App 的檔案不得新增或改動`).toEqual(filesBefore);
+      expect(strayEntries(dirs[0]), `${where}：不得有暫存檔殘留`).toEqual([]);
+    }
+
+    // 聚光（4 塊遮罩圍出）也跟著新版面：最後一個尺寸下，聚光目標不被遮罩，其餘（時段分頁、轉盤！、操作引導）被遮罩。
+    // 引導顯示中截一張，Esc 結束引導後（不動滑鼠、同一視窗尺寸）再截一張當「沒有遮罩」的對照（此後才寫設定檔，前面的檔案斷言已完成）。
+    const vp = await viewportOf(page);
+    const tabs = union(await page.locator('[role="tab"]').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }),
+    ));
+    const spinRect = await boxOf(page.locator('button').filter({ hasText: /^轉盤！$/ }), '轉盤！按鈕');
+    const helpRect = await boxOf(page.locator('button').filter({ hasText: /^操作引導$/ }), '操作引導按鈕');
+    await page.waitForTimeout(400);
+    const withGuide = await page.screenshot({ animations: 'disabled', caret: 'hide' });
+    await page.keyboard.press('Escape');
+    await expect(guideSkip(page)).toBeHidden();
+    await page.waitForTimeout(400);
+    const reference = await page.screenshot({ animations: 'disabled', caret: 'hide' });
+    const targetAfter = await boxOf(listAddButton(page), '清單標題的「新增餐點」按鈕');
+    expect(Math.abs(targetAfter.x - target.x) + Math.abs(targetAfter.y - target.y), `結束引導後版面位置不應改變（引導中 ${JSON.stringify(target)}、結束後 ${JSON.stringify(targetAfter)}）`).toBeLessThanOrEqual(2);
+
+    const litDiff = await meanDiff(page, withGuide, reference, inset(target, 4));
+    expect(litDiff, `縮放後第 2 步：聚光的「新增餐點」按鈕不應被遮罩（與沒有引導時相同），平均差 ${litDiff.toFixed(1)}`).toBeLessThan(12);
+    const darkCandidates = [
+      { what: '時段分頁', rect: tabs },
+      { what: '「轉盤！」按鈕', rect: spinRect },
+      { what: '「操作引導」按鈕', rect: helpRect },
+    ].filter(({ rect }) => insideViewport(rect, vp) && !overlaps(rect, card));
+    expect(darkCandidates.length, '應至少有一個落在畫面內且不被說明卡蓋住的非聚光元素可比對').toBeGreaterThan(0);
+    for (const { what, rect } of darkCandidates) {
+      const darkDiff = await meanDiff(page, withGuide, reference, inset(rect, 4));
+      expect(darkDiff, `縮放後第 2 步：非聚光的${what}應被遮罩，平均差 ${darkDiff.toFixed(1)}`).toBeGreaterThan(40);
+    }
   } finally {
     cleanupError = await cleanup(current, dirs);
   }
