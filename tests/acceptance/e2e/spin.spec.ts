@@ -96,10 +96,13 @@ interface MealResult {
   name: string;
 }
 
+// result-announcer 必須同時帶 data-testid 與 aria-live="polite"（契約 §7.5：專用的 aria-live="polite" 元素）
+const RESULT_ANNOUNCER_SELECTOR = '[data-testid="result-announcer"][aria-live="polite"]';
+
 // 讀取 result-announcer 朗讀的結果「〇〇就吃：名稱」（契約 §7.5，全形冒號）；沒有結果時回傳 null
 async function readResult(page: Page): Promise<MealResult | null> {
   const texts = await page
-    .getByTestId('result-announcer')
+    .locator(RESULT_ANNOUNCER_SELECTOR)
     .evaluateAll((elements) => elements.map((element) => (element.textContent ?? '').trim()));
   for (const text of texts) {
     const match = /^(早餐|午餐|晚餐|宵夜)就吃：(.+)$/s.exec(text);
@@ -181,7 +184,7 @@ async function installProbe(page: Page): Promise<void> {
       const texts = buttonTexts();
       const spinning = texts.includes('轉動中…');
       if (probe.clickAt !== null && spinning) probe.sawSpinning = true;
-      const live = Array.from(document.querySelectorAll('[data-testid="result-announcer"]'))
+      const live = Array.from(document.querySelectorAll('[data-testid="result-announcer"][aria-live="polite"]'))
         .map((element) => (element.textContent ?? '').trim())
         .find((text) => text.includes('就吃'));
       if (live !== undefined && probe.results[probe.results.length - 1] !== live) probe.results.push(live);
@@ -441,6 +444,8 @@ test('三個以上餐點可轉並顯示一個結果', async () => {
     const result = await waitForResult(page, 6000);
     expect(result.label).toBe('午餐');
     expect(LUNCH as readonly string[]).toContain(result.name);
+    // 朗讀元素必須是專用的 aria-live="polite" 元素（契約 §7.5）
+    await expect(page.getByTestId('result-announcer')).toHaveAttribute('aria-live', 'polite');
     await expect(page.getByText('午餐就吃', { exact: true })).toBeVisible();
     await expect(buttonNamed(page, RESPIN)).toBeVisible();
     await expect(buttonNamed(page, SPIN)).toHaveCount(0);
