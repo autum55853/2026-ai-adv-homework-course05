@@ -53,8 +53,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { LABELS, applySize, launchApp } from './support/hunger-app';
+import type { Locator, Page } from '@playwright/test';
+import { LABELS, applySize, installIpcMonitor, ipcCalls, launchApp } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -1188,36 +1188,6 @@ function gapBetween(a: Rect, b: Rect): number {
 // 桌面步驟 2 的聚光目標：清單標題的「新增餐點」按鈕（引導顯示時背景可能 inert，用 CSS 選擇器；結果區的「新增〇〇餐點」名稱不同，不會符合）
 function listAddButton(page: Page): Locator {
   return page.locator('button').filter({ hasText: /^[＋+]?\s*新增餐點$/ });
-}
-
-// 在 main 監看 IPC（S-2「重新定位不得觸發任何 IPC」）：包住 ipcMain 已登錄的 invoke 處理器，並記錄 send 型訊息。
-// 這是 Electron 45 的內部結構（ipcMain._invokeHandlers），結構不在時明確失敗而不是默默通過。安裝之後的每一次 IPC 都會記在 main 的 globalThis.__qaIpc.calls。
-async function installIpcMonitor(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ ipcMain }) => {
-    const holder = globalThis as unknown as { __qaIpc?: { calls: string[] } };
-    if (holder.__qaIpc !== undefined) return;
-    const state = { calls: [] as string[] };
-    holder.__qaIpc = state;
-    const handlers = (ipcMain as unknown as { _invokeHandlers?: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers;
-    if (!(handlers instanceof Map)) throw new Error('找不到 ipcMain._invokeHandlers，無法監看 IPC（Electron 內部結構改變？）');
-    for (const [channel, handler] of Array.from(handlers.entries())) {
-      handlers.set(channel, (...args: unknown[]) => {
-        state.calls.push(`invoke:${channel}`);
-        return handler(...args);
-      });
-    }
-    const originalEmit = ipcMain.emit.bind(ipcMain);
-    ipcMain.emit = (channel: string | symbol, ...args: unknown[]): boolean => {
-      if (channel !== 'newListener' && channel !== 'removeListener') state.calls.push(`send:${String(channel)}`);
-      return originalEmit(channel, ...args);
-    };
-  });
-}
-
-async function ipcCalls(app: ElectronApplication): Promise<string[]> {
-  const calls = await app.evaluate(() => (globalThis as unknown as { __qaIpc?: { calls: string[] } }).__qaIpc?.calls ?? null);
-  if (calls === null) throw new Error('尚未安裝 IPC 監看（installIpcMonitor）');
-  return calls;
 }
 
 // userData 根目錄中屬於 App 的項目（以 hunger- 開頭，含暫存檔）與其大小、修改時間；用來確認「沒有建立或改動」
