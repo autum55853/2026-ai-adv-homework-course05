@@ -1,4 +1,4 @@
-// QA 驗收測試：Issue #15 AC-1、AC-2、AC-3、AC-4、AC-7、AC-8、AC-9（AC-5、AC-6 為單元測試，見 tests/acceptance/unit/wheel-label.test.ts）
+// QA 驗收測試：Issue #15 AC-1、AC-2、AC-3、AC-4、AC-7、AC-8、AC-9、AC-10（AC-5、AC-6 為單元測試，見 tests/acceptance/unit/wheel-label.test.ts）
 // 依據：Issue #15「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/04、05、06、31、43 與 docs/design/README.md §3.3、§4.2、§4.10、§8.3、§8.5。
 //
@@ -936,6 +936,88 @@ test('扇區標籤以純文字顯示含 HTML 字元的名稱', async () => {
     // 轉盤的 aria-label 與清單也不受影響（名稱沒有被當成 HTML 解讀）
     await expect(rowOf(page, hostile)).toHaveCount(1);
     expect(await rowOf(page, hostile).innerText()).toContain(hostile);
+  } finally {
+    cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// AC-10（U-01，契約 §7.4）：鍵盤檢視剛取得焦點時不選任何扇區；未選時 →／↓ 選第 1 個、←／↑ 選第 N 個；到頭循環；
+// 焦點離開轉盤後標籤隱藏，下次進來重新從未選開始。
+test('鍵盤檢視剛聚焦不選扇區且到頭循環', async () => {
+  test.setTimeout(240_000);
+  const names = mealNames(30);
+  const total = names.length;
+  const launched = await launchWithMeals({ meals: { 午餐: names }, size: WIDE, tab: '午餐' });
+  let cleanupError: unknown;
+  try {
+    const { page } = launched;
+    const wheel = wheelOf(page);
+    const KEY_HINT = '・← → 切換';
+    const activeIsWheel = (): Promise<boolean> => page.evaluate(() => document.activeElement?.getAttribute('aria-roledescription') === '轉盤');
+    const liveTexts = (): Promise<string[]> =>
+      page.locator('[aria-live="polite"]').evaluateAll((elements) => elements.map((element) => (element.textContent ?? '').trim()));
+    const visibleTagCount = (): Promise<number> => page.getByTestId('wheel-name-tag').filter({ visible: true }).count();
+    // 沒有任何名稱標籤（滑鼠標籤與鍵盤標籤都沒有）
+    const expectNoAnyTag = async (message: string): Promise<void> => {
+      await page.waitForTimeout(300);
+      expect(await readTags(page, names), `${message}：不應有滑鼠標籤`).toHaveLength(0);
+      expect(await readTags(page, names, KEY_HINT), `${message}：不應有鍵盤標籤`).toHaveLength(0);
+      expect(await visibleTagCount(), `${message}：不應有可見的名稱標籤`).toBe(0);
+    };
+    // 朗讀「第 k 個，共 N 個：名稱」並出現對應的鍵盤標籤
+    const expectSelectedSector = async (k: number): Promise<void> => {
+      const expected = `第 ${k} 個，共 ${total} 個：${names[k - 1]}`;
+      await expect
+        .poll(async () => (await liveTexts()).includes(expected), { timeout: 2000, message: `應朗讀「${expected}」` })
+        .toBe(true);
+      const tag = await waitForTag(page, names, `應顯示第 ${k} 個的標籤`, `${k}／${total}${KEY_HINT}`);
+      expect(tag.text, `標籤第一行是名稱、第二行是「${k}／${total}${KEY_HINT}」`).toContain(names[k - 1]);
+    };
+
+    // 不寫字模式（30 個）：轉盤是 Tab 停駐點
+    await expect(wheel).toBeVisible();
+    expect(await wheel.getAttribute('tabindex'), '不寫字模式：轉盤是 Tab 停駐點').toBe('0');
+    await page.mouse.move(4, WIDE.height / 2); // 滑鼠移開轉盤，避免滑鼠標籤干擾
+
+    // Given 目前時段有 30 個餐點，When 我用 Tab 讓焦點進到轉盤
+    await buttonNamed(page, '操作引導').focus();
+    await page.keyboard.press('Tab');
+    await expect.poll(activeIsWheel, { message: 'Tab 應讓焦點進到轉盤' }).toBe(true);
+
+    // Then 沒有選中的扇區、名稱標籤不顯示、朗讀區沒有「第 k 個」的文字
+    await expectNoAnyTag('剛取得焦點');
+    expect((await liveTexts()).filter((text) => /第\s*\d+\s*個/.test(text)), '朗讀區不應有「第 k 個」的文字').toEqual([]);
+
+    // When 我按 →，Then 選到第 1 個（「第 1 個，共 30 個：名稱」）
+    await page.keyboard.press('ArrowRight');
+    await expectSelectedSector(1);
+
+    // When 我按 End 再按 →，Then 回到第 1 個（第 N 個按 → 回第 1 個）
+    await page.keyboard.press('End');
+    await expectSelectedSector(total);
+    await page.keyboard.press('ArrowRight');
+    await expectSelectedSector(1);
+
+    // When 我按 ←，Then 到第 30 個（第 1 個按 ← 到第 N 個）
+    await page.keyboard.press('ArrowLeft');
+    await expectSelectedSector(total);
+    expect(await activeIsWheel(), '方向鍵操作期間焦點仍在轉盤上').toBe(true);
+
+    // When 我按 Tab 離開轉盤，Then 標籤隱藏
+    await page.keyboard.press('Tab');
+    await expect.poll(activeIsWheel, { message: 'Tab 後焦點應離開轉盤' }).toBe(false);
+    await expectNoAnyTag('焦點離開轉盤後');
+
+    // 再按 Shift+Tab 回到轉盤，Then 標籤隱藏、回到未選狀態
+    await page.keyboard.press('Shift+Tab');
+    await expect.poll(activeIsWheel, { message: 'Shift+Tab 應回到轉盤' }).toBe(true);
+    await expectNoAnyTag('重新聚焦轉盤');
+
+    // 這時按 ←，Then 選到第 30 個（若還記得上次選中的第 30 個，會變成第 29 個）
+    await page.keyboard.press('ArrowLeft');
+    await expectSelectedSector(total);
+    expect(await readTags(page, names, `${total - 1}／${total}${KEY_HINT}`), '回到未選狀態後第一次按 ← 不應是第 29 個').toHaveLength(0);
   } finally {
     cleanupError = await closeApp(launched);
   }
