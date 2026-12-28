@@ -1,4 +1,4 @@
-// QA 驗收測試：Issue #17 AC-1 至 AC-8（八條都是 integration，沒有單元測試），另加一個對應「錯誤與邊界情境」表「繞過 renderer」列的測試
+// QA 驗收測試：Issue #17 AC-1 至 AC-11（十一條都是 integration，沒有單元測試；AC-9 對應「錯誤與邊界情境」表「繞過 renderer」列）
 // 依據：Issue #17「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/22、50、11 與 docs/design/README.md §4.4 第 2 點、§4.7、§4.10、§8.3「對話框」。
 //
@@ -1140,4 +1140,109 @@ test('main 端拒絕不存在的餐點 id', async () => {
     cleanupError = current === null ? undefined : await closeApp(current);
   }
   if (cleanupError) throw cleanupError;
+});
+
+// ---------- AC-10、AC-11（契約批次 qa-sync：U-04、U-05；契約 §7.8、§7.6） ----------
+
+// 清單標題的「新增餐點」按鈕（清單面板內；結果區的「新增〇〇餐點」名稱不同，不會混淆）
+function listHeaderAddButton(page: Page): Locator {
+  return page.getByTestId('meal-list-panel').getByRole('button', { name: '新增餐點', exact: true });
+}
+
+// AC-10（U-04）：刪除成功後焦點依序取第一個存在的——原位置的下一列「刪除 X」→ 上一列「刪除 X」→ 清單標題「新增餐點」。
+test('刪除成功後焦點移到相鄰列的刪除或新增餐點', async () => {
+  test.setTimeout(180_000);
+  // Given 午餐有 5 個餐點，依序為「蛋餅」「鍋貼」「飯糰」「牛肉麵」「滷肉飯」；宵夜只有 1 個只勾宵夜的「鹹酥雞」
+  const launched = await launchWithMeals({
+    meals: [
+      { name: '蛋餅', periods: ['午餐'] },
+      { name: '鍋貼', periods: ['午餐'] },
+      { name: '飯糰', periods: ['午餐'] },
+      { name: '牛肉麵', periods: ['午餐'] },
+      { name: '滷肉飯', periods: ['午餐'] },
+      { name: '鹹酥雞', periods: ['宵夜'] },
+    ],
+    tab: '午餐',
+  });
+  let cleanupError: unknown;
+  try {
+    const { page } = launched;
+    expect(await rowNames(page)).toEqual(['蛋餅', '鍋貼', '飯糰', '牛肉麵', '滷肉飯']);
+
+    // When 我（正在看午餐）確認刪除「鍋貼」，Then 焦點在「刪除 飯糰」（原位置的下一列）
+    await confirmDelete(await openDelete(page, '鍋貼'));
+    await expectNoPopup(page, '午餐刪除後剩 4 個，不應跳窗');
+    expect(await rowNames(page)).toEqual(['蛋餅', '飯糰', '牛肉麵', '滷肉飯']);
+    await expect(deleteButtonOf(page, '飯糰'), '刪除中間列後焦點應在下一列的「刪除 飯糰」').toBeFocused();
+
+    // When 我再確認刪除最後一列「滷肉飯」，Then 焦點在「刪除 牛肉麵」（沒有下一列時取上一列）
+    await confirmDelete(await openDelete(page, '滷肉飯'));
+    await expectNoPopup(page, '午餐刪除後剩 3 個，不應跳窗');
+    expect(await rowNames(page)).toEqual(['蛋餅', '飯糰', '牛肉麵']);
+    await expect(deleteButtonOf(page, '牛肉麵'), '刪除最後一列後焦點應在上一列的「刪除 牛肉麵」').toBeFocused();
+
+    // When 我（正在看宵夜）確認刪除唯一的「鹹酥雞」，Then 焦點在清單標題的「新增餐點」
+    await selectTab(page, '宵夜');
+    expect(await rowNames(page)).toEqual(['鹹酥雞']);
+    await confirmDelete(await openDelete(page, '鹹酥雞'));
+    // 宵夜本來就不足 3 個：若實作因此跳窗，焦點先進彈窗，關閉後仍依 §7.8／§7.6 落在清單標題「新增餐點」
+    await dismissNotEnoughPopup(page);
+    await expect(rowsOf(page)).toHaveCount(0);
+    await expect(listHeaderAddButton(page), '清單沒有餐點列時焦點應在清單標題的「新增餐點」').toBeFocused();
+  } finally {
+    cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// AC-11（U-05）：刪除造成目前時段不足而跳窗時，焦點先進彈窗；關閉彈窗（稍後再說／Esc／✕）後依 §7.8 落在相鄰列的「刪除」。
+test('刪除造成不足時關閉彈窗後焦點移到相鄰列的刪除', async () => {
+  test.setTimeout(300_000);
+  const closers = ['稍後再說', 'Esc', '✕'] as const;
+  const cases = [
+    { deleted: '飯糰', focused: '三明治', where: '中間列（原位置的下一列）' },
+    { deleted: '三明治', focused: '飯糰', where: '最後一列（沒有下一列時取上一列）' },
+  ] as const;
+
+  for (const { deleted, focused, where } of cases) {
+    for (const closer of closers) {
+      const caseName = `刪除${where}「${deleted}」，以「${closer}」關閉彈窗`;
+      // Given 早餐剛好 3 個餐點，依序為「蛋餅」「飯糰」「三明治」，我正在看早餐
+      const launched = await launchWithMeals({
+        meals: [
+          { name: '蛋餅', periods: ['早餐'] },
+          { name: '飯糰', periods: ['早餐'] },
+          { name: '三明治', periods: ['早餐'] },
+        ],
+        tab: '早餐',
+      });
+      let cleanupError: unknown;
+      try {
+        const { page } = launched;
+        expect(await rowNames(page), caseName).toEqual(['蛋餅', '飯糰', '三明治']);
+        expect(await badgeCount(page, '早餐'), caseName).toBe(3);
+
+        // When 我確認刪除該列
+        await confirmDelete(await openDelete(page, deleted));
+
+        // 早餐剩 2 個，立即跳出「早餐還不能轉盤」，焦點先進彈窗
+        const popup = popupOf(page, '早餐');
+        await expect(popup, `${caseName}：確認刪除後應立即跳窗`).toBeVisible();
+        await expect(popup.locator(':focus'), `${caseName}：焦點應先進彈窗`).toHaveCount(1);
+        await expect(deleteButtonOf(page, deleted), `${caseName}：「刪除 ${deleted}」已不在清單`).toHaveCount(0);
+
+        // 關閉彈窗
+        if (closer === '稍後再說') await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
+        else if (closer === 'Esc') await page.keyboard.press('Escape');
+        else await popup.getByRole('button', { name: '關閉', exact: true }).click();
+        await expect(popup, `${caseName}：彈窗應關閉`).toBeHidden();
+
+        // Then 焦點在相鄰列的「刪除」
+        await expect(deleteButtonOf(page, focused), `${caseName}：焦點應在「刪除 ${focused}」`).toBeFocused();
+      } finally {
+        cleanupError = await closeApp(launched);
+      }
+      if (cleanupError) throw cleanupError;
+    }
+  }
 });
