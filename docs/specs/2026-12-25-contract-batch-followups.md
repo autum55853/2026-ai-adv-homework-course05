@@ -227,20 +227,22 @@
   - #21：新增 AC-16「設定檔損毀且餐點庫為空時顯示引導且餐點庫不受影響」與對應驗收測試（QA 6743a1c，followups Q-12）。
   - #28：「測試契約」第 4 點改寫為 U-07 定案後的敘述；AC-10 與「目前時段已有 3 個以上時的步驟 2」第 1 點補「可視區＝內容區 `window.innerHeight`」（依 design README §8.3「捲動與不破版」：窄版頁首不固定、標題列是系統視窗框）。
 
-### 4.2 待 Amber 決定
+### 4.2 待 Amber 決定 → **全部已裁決（Amber 2026-12-28：P-01～P-10 照 Spec 推薦）**
+
+> 套用位置：P-01 → 契約 §3.1.2（含資安觀察 A 的「副作用限制不論回傳哪個代碼都成立」）；P-02 → 契約 §3.1.1、§5.11、§9.5；P-03、P-05、P-06 → 契約 §9.2、§9.2.1；P-04 → 契約 §9.2.2；P-07 → Issue #22 規則與 AC-13；P-08 → Issue #17 規則與 AC-10；P-09 → Issue #16 AC-3、#18 AC-8、#20 AC-9；P-10 → Issue #13～#28「QA 驗收測試」欄（#11、#12 依 Amber 先前指示保留 293493b、56194df）。契約 v3.6，待 Amber 審核。對應的測試調整見 4.3。
 
 | # | 問題 | 影響 | Spec 推薦 | 理由與殘餘風險 |
 |---|---|---|---|---|
-| P-01 | 錯誤代碼同時成立時的優先序（契約 §3.1.2 `invalid-input` 對 §3.1.4 `locked`；同理 `not-found`、`duplicate-name`） | #12–#26 的 main 實作；#25 AC-4、#26 AC-5 | **`locked` 最優先**：寫入類與復原類請求進入 main 時先檢查狀態，狀態不允許就直接回 `locked`，不解析參數、不查 id | SEC-C #2「錯誤畫面期間拒絕所有寫入」最容易稽核的寫法是入口一道閘；與 QA 現行寫法一致（以合法參數、未載入的 id `m-0001` 斷言 `locked`），不需改測試；也不會在鎖定狀態洩漏參數驗證結果。殘餘風險：無明顯 |
-| P-02 | 「沒有 IPC 呼叫」怎麼觀察（契約 §5.11） | #21 AC-15、#28 AC-11 | **契約明定「preload 只用 `ipcRenderer.invoke`、main 只用 `ipcMain.handle`」**，QA 把兩份 `installIpcMonitor` 搬進共用 `support/hunger-app.ts`；不定義通道名稱、不加產品端計數鉤子 | 現行監看只包 `ipcMain._invokeHandlers`，實作若改用 `ipcMain.on`／`send` 會漏算、測試誤判通過，明定只用 invoke／handle 才封住這個漏洞；產品端計數鉤子會多一條打包版要排除的程式路徑，要再做資安複查，不划算。殘餘風險：依賴 Electron 內部結構，升級時可能失效，但失效時是明確失敗（現行寫法找不到結構就 throw），不會默默通過 |
-| P-03 | `mainScreen: false` 是否也用於「開啟時的彈窗是受測對象」，或另加 `keepOpeningPopup` | #14（`not-enough.spec.ts` 現行用 `mainScreen: false` 自己等分頁） | **不加 `keepOpeningPopup`**；§9.2 把 `mainScreen: false` 定義為「只啟動並套用 size，不做 9.4 的等分頁、略過引導、關彈窗、切分頁；用於錯誤畫面，或開啟時的彈窗／引導本身是受測對象」 | 與 helper 現行行為、#14 現行寫法一致，零測試改動；少一個選項就少一種組合要維護。殘餘風險：名稱 `mainScreen` 字面上不夠貼切，靠契約文字說明 |
-| P-04 | `Launched` 是否加 stdout／stderr 收集欄位 `output` | #23 AC-16（現行在 `map-log.spec.ts` 自建啟動，未經 `launchApp`，與契約 §9.1 不一致） | **共用 `Launched` 加 `output: { stdout: Buffer[]; stderr: Buffer[] }`**，`launchApp` 在 `electron.launch` 之後立刻開始收集；#23 改用 `launchApp`、刪掉自建啟動。由 #23 的 QA 在 `feat/23-map-log` 修改 helper | 回到「啟動一律經 `launchApp`」；收集只讀輸出，對其他測試沒有影響；只有 #23 改 helper，其他分支不動，合併不會衝突。殘餘風險：#23 合併前其他分支看不到這個欄位（目前沒有其他測試需要） |
-| P-05 | `onboarding: 'show'` 的語意 | #21、#28 | **照 helper 現行行為寫進 §9.2**：不寫設定檔；允許 `meals: []`（＝空餐點庫檔存在、設定檔不存在，或由 `beforeLaunch` 放損毀設定檔，#21 AC-16 即此用法），`meals` 非空時 throw；啟動後只等分頁出現並調成內容區 1280×800，不略過引導、不關彈窗、不切分頁，有給 `size` 時仍套用 | 零測試改動；`'show'` 的受測對象就是引導，不能讓 9.4 的步驟替它關掉。殘餘風險：無 |
-| P-06 | `meals` 未給（`undefined`）與空陣列的差別 | 全部用 `launchApp` 的測試 | **照 helper 現行行為**：未給＝不寫 `hunger-meals.json`（與 `'completed'` 組合即「引導已完成但餐點庫不存在」→「找不到餐點資料」畫面），空陣列＝空餐點庫；另請 QA 在 helper 加防呆：`meals` 未給、`onboarding` 為 `'completed'` 且 `mainScreen` 不是 `false` 時直接 throw 明確錯誤 | 現在 `launchApp({})` 會停在錯誤畫面、一直等分頁到逾時，錯誤訊息看不出原因；防呆讓誤用立刻失敗。殘餘風險：無 |
-| P-07 | #22 AC-13「結果區回到該時段目前餐點數對應的外觀」的「目前餐點數」是畫面清單（renderer 舊值）還是 main 真值 | #22（QA (f) 現行兩種解讀擇一整組都接受，8b90ec4） | **main 真值**：openMaps 回 `not-found` 後，renderer 呼叫讀取類的 `getInitialState()`（A1）重讀餐點，重繪分頁徽章、清單與結果區（3 → 2 時結果區為「不足 3 個」外觀） | 畫面與資料一致（被刪的餐點也從清單消失）；只用讀取類 IPC，不違反 S-1「無寫入類 IPC」與契約 §3.1.5（renderer 依自己呼叫的回應更新）；不改 `openMaps` 的回傳形狀。殘餘風險：重讀時若餐點庫已讀不到（`unreadable`／`missing`），要轉到 #25／#26 的錯誤畫面，Engineer 需處理這條分支；決定後 QA 把 (f) 收斂成單一斷言 |
-| P-08 | #17 AC-10：宵夜只有 1 個、刪除它之後是否跳不足彈窗 | #17（QA 現行以 `dismissNotEnoughPopup` 寬鬆處理） | **不跳窗**，焦點直接到清單標題「新增餐點」 | #14 規則 2 已定義「因此變成不足」＝操作前 ≥ 3、操作後 < 3，「儲存前就已不足、儲存後仍不足時不跳窗」；1 → 0 屬前後都不足，與 Q-15 在 #16／#18／#20 的負向斷言一致。決定後 Spec 在 #17 AC-10 補一句，QA 可把寬鬆處理改成斷言不跳窗（可選）。殘餘風險：無 |
-| P-09 | Q-15 是否另開 AC | #16、#18、#20 | **不另開 AC**，在既有 AC 的 Then 補一句：#16 AC-3、#18 AC-8「儲存前已不足時，數量不變或仍不足都不跳窗（#14 規則 2）」；#20 AC-9「刪除後不跳不足彈窗」 | 查證：Q-15 的斷言已在既有測試內（#16 67a038e 在 AC-3 測試、#18 ef9565e 在 AC-8 測試、#20 e955f5a 在 AC-9 測試，測試名稱都沒變）；補 AC 文字讓 Issue 與斷言一致，不必新增測試名稱。殘餘風險：無 |
-| P-10 | #13～#28 的「QA 驗收測試」欄也停在 QA 原始 commit 的 SHA（同 #11、#12 本輪修正前的寫法） | #13～#28 Issue 內文 | **只留分支名、不寫 SHA**（例：`feat/13-spin`，最新 commit 以 `git log` 為準） | QA 每補一批測試 SHA 就過期，本輪 #11、#12 是第二次修同一類問題；改成分支名後不會再過期。殘餘風險：要看當時版本時得自己查 `git log` |
+| P-01（**已裁決**） | 錯誤代碼同時成立時的優先序（契約 §3.1.2 `invalid-input` 對 §3.1.4 `locked`；同理 `not-found`、`duplicate-name`） | #12–#26 的 main 實作；#25 AC-4、#26 AC-5 | **`locked` 最優先**：寫入類與復原類請求進入 main 時先檢查狀態，狀態不允許就直接回 `locked`，不解析參數、不查 id | SEC-C #2「錯誤畫面期間拒絕所有寫入」最容易稽核的寫法是入口一道閘；與 QA 現行寫法一致（以合法參數、未載入的 id `m-0001` 斷言 `locked`），不需改測試；也不會在鎖定狀態洩漏參數驗證結果。殘餘風險：無明顯 |
+| P-02（**已裁決**） | 「沒有 IPC 呼叫」怎麼觀察（契約 §5.11） | #21 AC-15、#28 AC-11 | **契約明定「preload 只用 `ipcRenderer.invoke`、main 只用 `ipcMain.handle`」**，QA 把兩份 `installIpcMonitor` 搬進共用 `support/hunger-app.ts`；不定義通道名稱、不加產品端計數鉤子 | 現行監看只包 `ipcMain._invokeHandlers`，實作若改用 `ipcMain.on`／`send` 會漏算、測試誤判通過，明定只用 invoke／handle 才封住這個漏洞；產品端計數鉤子會多一條打包版要排除的程式路徑，要再做資安複查，不划算。殘餘風險：依賴 Electron 內部結構，升級時可能失效，但失效時是明確失敗（現行寫法找不到結構就 throw），不會默默通過 |
+| P-03（**已裁決**） | `mainScreen: false` 是否也用於「開啟時的彈窗是受測對象」，或另加 `keepOpeningPopup` | #14（`not-enough.spec.ts` 現行用 `mainScreen: false` 自己等分頁） | **不加 `keepOpeningPopup`**；§9.2 把 `mainScreen: false` 定義為「只啟動並套用 size，不做 9.4 的等分頁、略過引導、關彈窗、切分頁；用於錯誤畫面，或開啟時的彈窗／引導本身是受測對象」 | 與 helper 現行行為、#14 現行寫法一致，零測試改動；少一個選項就少一種組合要維護。殘餘風險：名稱 `mainScreen` 字面上不夠貼切，靠契約文字說明 |
+| P-04（**已裁決**） | `Launched` 是否加 stdout／stderr 收集欄位 `output` | #23 AC-16（現行在 `map-log.spec.ts` 自建啟動，未經 `launchApp`，與契約 §9.1 不一致） | **共用 `Launched` 加 `output: { stdout: Buffer[]; stderr: Buffer[] }`**，`launchApp` 在 `electron.launch` 之後立刻開始收集；#23 改用 `launchApp`、刪掉自建啟動。由 #23 的 QA 在 `feat/23-map-log` 修改 helper | 回到「啟動一律經 `launchApp`」；收集只讀輸出，對其他測試沒有影響；只有 #23 改 helper，其他分支不動，合併不會衝突。殘餘風險：#23 合併前其他分支看不到這個欄位（目前沒有其他測試需要） |
+| P-05（**已裁決**） | `onboarding: 'show'` 的語意 | #21、#28 | **照 helper 現行行為寫進 §9.2**：不寫設定檔；允許 `meals: []`（＝空餐點庫檔存在、設定檔不存在，或由 `beforeLaunch` 放損毀設定檔，#21 AC-16 即此用法），`meals` 非空時 throw；啟動後只等分頁出現並調成內容區 1280×800，不略過引導、不關彈窗、不切分頁，有給 `size` 時仍套用 | 零測試改動；`'show'` 的受測對象就是引導，不能讓 9.4 的步驟替它關掉。殘餘風險：無 |
+| P-06（**已裁決**） | `meals` 未給（`undefined`）與空陣列的差別 | 全部用 `launchApp` 的測試 | **照 helper 現行行為**：未給＝不寫 `hunger-meals.json`（與 `'completed'` 組合即「引導已完成但餐點庫不存在」→「找不到餐點資料」畫面），空陣列＝空餐點庫；另請 QA 在 helper 加防呆：`meals` 未給、`onboarding` 為 `'completed'` 且 `mainScreen` 不是 `false` 時直接 throw 明確錯誤 | 現在 `launchApp({})` 會停在錯誤畫面、一直等分頁到逾時，錯誤訊息看不出原因；防呆讓誤用立刻失敗。殘餘風險：無 |
+| P-07（**已裁決**） | #22 AC-13「結果區回到該時段目前餐點數對應的外觀」的「目前餐點數」是畫面清單（renderer 舊值）還是 main 真值 | #22（QA (f) 現行兩種解讀擇一整組都接受，8b90ec4） | **main 真值**：openMaps 回 `not-found` 後，renderer 呼叫讀取類的 `getInitialState()`（A1）重讀餐點，重繪分頁徽章、清單與結果區（3 → 2 時結果區為「不足 3 個」外觀） | 畫面與資料一致（被刪的餐點也從清單消失）；只用讀取類 IPC，不違反 S-1「無寫入類 IPC」與契約 §3.1.5（renderer 依自己呼叫的回應更新）；不改 `openMaps` 的回傳形狀。殘餘風險：重讀時若餐點庫已讀不到（`unreadable`／`missing`），要轉到 #25／#26 的錯誤畫面，Engineer 需處理這條分支；決定後 QA 把 (f) 收斂成單一斷言 |
+| P-08（**已裁決**） | #17 AC-10：宵夜只有 1 個、刪除它之後是否跳不足彈窗 | #17（QA 現行以 `dismissNotEnoughPopup` 寬鬆處理） | **不跳窗**，焦點直接到清單標題「新增餐點」 | #14 規則 2 已定義「因此變成不足」＝操作前 ≥ 3、操作後 < 3，「儲存前就已不足、儲存後仍不足時不跳窗」；1 → 0 屬前後都不足，與 Q-15 在 #16／#18／#20 的負向斷言一致。決定後 Spec 在 #17 AC-10 補一句，QA 可把寬鬆處理改成斷言不跳窗（可選）。殘餘風險：無 |
+| P-09（**已裁決**） | Q-15 是否另開 AC | #16、#18、#20 | **不另開 AC**，在既有 AC 的 Then 補一句：#16 AC-3、#18 AC-8「儲存前已不足時，數量不變或仍不足都不跳窗（#14 規則 2）」；#20 AC-9「刪除後不跳不足彈窗」 | 查證：Q-15 的斷言已在既有測試內（#16 67a038e 在 AC-3 測試、#18 ef9565e 在 AC-8 測試、#20 e955f5a 在 AC-9 測試，測試名稱都沒變）；補 AC 文字讓 Issue 與斷言一致，不必新增測試名稱。殘餘風險：無 |
+| P-10（**已裁決**） | #13～#28 的「QA 驗收測試」欄也停在 QA 原始 commit 的 SHA（同 #11、#12 本輪修正前的寫法） | #13～#28 Issue 內文 | **只留分支名、不寫 SHA**（例：`feat/13-spin`，最新 commit 以 `git log` 為準） | QA 每補一批測試 SHA 就過期，本輪 #11、#12 是第二次修同一類問題；改成分支名後不會再過期。殘餘風險：要看當時版本時得自己查 `git log` |
 
 ### 4.3 交 QA 待辦（Spec 不改 `tests/`）
 
@@ -249,4 +251,29 @@
   - :21「窄版步驟 2 的目標＝結果區的「新增〇〇餐點」」→ 補「目前時段已有 3 個以上時改指清單標題「新增餐點」（U-08，AC-10）」
   - :29、:102、:271「引導顯示中縮放視窗是否即時重排，Issue 沒定義／沒有契約」→ 已由 U-07 定案（#28 AC-11、契約 §7.10）；「下一步→上一步」重新進入的寫法仍成立，只改說明文字
   - 依據：Issue #28「測試契約」第 4 點、契約 §7.10
-- 以下等 4.2 決定後才做（決定後由 Spec 補成正式項目）：P-02（搬 `installIpcMonitor` 進共用 helper）、P-04（#23 改用 `launchApp` 的 `output`）、P-06（helper 防呆）、P-07（#22 AC-13 (f) 收斂成單一解讀）、P-08（#17 AC-10 改斷言不跳窗，可選）。
+- **共用 helper 的修改方式（Q-25～Q-27）**：`tests/acceptance/e2e/support/hunger-app.ts` 在 main 上、各 feature branch 都是同一份。Spec 建議比照 PR #39（`qa/support-hunger-app`），由 QA 開**一個** helper PR 一次完成 Q-25～Q-27 並合併到 main，各分支再 merge main 後改用；不要在多個 feature branch 各改 helper，以免像 Q-09 一樣要排合併順序。實際做法由主 agent／Amber 決定。
+- [ ] **Q-25**（#21、#28；P-02）把 `installIpcMonitor` 搬進共用 helper
+  - 改動：helper 新增並 export `installIpcMonitor(app)`（以及讀取呼叫紀錄的函式），寫法沿用兩檔現行版本（包裝 `ipcMain._invokeHandlers`，結構不在時 throw）；`onboarding.spec.ts`、`narrow-onboarding.spec.ts` 刪除檔內複製、改 import。斷言不變。
+  - 位置：`feat/21-onboarding:tests/acceptance/e2e/onboarding.spec.ts:1195`；`feat/28-narrow-onboarding-final:tests/acceptance/e2e/narrow-onboarding.spec.ts:828`
+  - 依據：契約 §5.11、§9.5（v3.6）
+- [ ] **Q-26**（#23；P-04）`Launched` 加 `output`，#23 AC-16 改用 `launchApp`
+  - 改動：helper 的 `Launched` 加 `output: { stdout: Buffer[]; stderr: Buffer[] }`，`launchApp` 在 `electron.launch` 之後立刻掛 `app.process()` 的 stdout／stderr；`map-log.spec.ts` 刪除 `launchWithOutputCapture` 與 `LaunchedWithOutput`，AC-16 改用 `launchApp` 的 `output`。斷言不變（含 Q-16 的編碼後名稱與網址）。
+  - 位置：`feat/23-map-log:tests/acceptance/e2e/map-log.spec.ts:63`；`feat/23-map-log:tests/acceptance/e2e/map-log.spec.ts:249`
+  - 依據：契約 §9.1、§9.2.2（v3.6）
+- [ ] **Q-27**（共用 helper；P-06）`launchApp` 誤用防呆
+  - 改動：`meals` 未給、`onboarding` 為 `'completed'`（含預設）且 `mainScreen` 不是 `false` 時，`launchApp` 立即 throw 明確錯誤（說明要給 `meals: []` 或 `mainScreen: false`），不等分頁逾時。
+  - 位置：`main:tests/acceptance/e2e/support/hunger-app.ts:89`（`writeSeeds`）或 `:120`（`launchApp` 開頭）
+  - 依據：契約 §9.2.1（v3.6）
+- [ ] **Q-28**（#22；P-07）AC-13 (f) 收斂成「main 真值」單一斷言
+  - 改動：(f) 午餐 3 個、刪掉結果本身後點過期結果卡：只接受「不足 3 個」外觀（「轉盤！」停用、有不足提示），並斷言清單不再有被刪的餐點、午餐徽章為 2；移除兩種解讀擇一的寫法與 annotation。
+  - 位置：`feat/22-open-maps:tests/acceptance/e2e/open-maps.spec.ts:985`、`:1036`
+  - 依據：Issue #22 規則與 AC-13（P-07）
+- [ ] **Q-29**（#17；P-08，可選）AC-10 宵夜刪除改斷言不跳窗
+  - 改動：刪除唯一的「鹹酥雞」後，把 `dismissNotEnoughPopup(page)` 改成斷言不出現「宵夜還不能轉盤」（觀察時間依契約 §8.4），焦點直接在清單標題「新增餐點」。
+  - 位置：`feat/17-delete-meal:tests/acceptance/e2e/delete-meal.spec.ts:1189`
+  - 依據：Issue #17 AC-10（P-08）、#14 規則 2
+- [ ] **Q-30**（#25、#26；資安觀察 B）驗收寫法 (2) 也掛記錄器
+  - 改動：`callWriteApis` 列舉呼叫期間沿用 (1) 的 `shell.openExternal`、`clipboard.writeText` 記錄器，結束後斷言兩者都沒有被呼叫（目前 (2) 只斷言資料目錄沒變）。
+  - 位置：`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:693`；`feat/26-meals-missing:tests/acceptance/e2e/data-missing.spec.ts:562`
+  - 依據：契約 §3.1.4 驗收寫法 (2)（v3.6）、`docs/security/2026-12-28-pr-spec-revision-round2.md` 觀察 B
+- P-09、P-10 不需要改測試（P-09 的斷言已在 67a038e、ef9565e、e955f5a；P-10 只改 Issue 內文）。
