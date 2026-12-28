@@ -321,6 +321,25 @@ function expectNoMapRecord(userDataDir: string, name: string, where: string): vo
   expect(content.includes(Buffer.from(name, 'utf8')), `${where}：地圖開啟紀錄不應含有「${name}」`).toBe(false);
 }
 
+// 寫入基準（AC-13，S-1「清掉結果卡不得呼叫任何寫入類 IPC」）：契約沒有定義 IPC 通道名稱，所以以「效果」驗證——
+// userData 根目錄中 App 的項目（以 hunger- 開頭，含暫存檔與地圖開啟紀錄）的大小與修改時間，加上餐點庫的位元組。
+// 任何寫入（餐點庫、設定檔、地圖開啟紀錄，含改寫成相同內容）都會改變修改時間或新增項目。
+interface WriteBaseline {
+  entries: Record<string, string>;
+  meals: string | null;
+}
+
+function writeBaseline(userDataDir: string): WriteBaseline {
+  const entries: Record<string, string> = {};
+  for (const name of fs.readdirSync(userDataDir).sort()) {
+    if (!name.startsWith('hunger-')) continue;
+    const stat = fs.statSync(path.join(userDataDir, name));
+    entries[name] = `${stat.isDirectory() ? 'dir' : String(stat.size)}@${String(stat.mtimeMs)}`;
+  }
+  const mealsFile = path.join(userDataDir, MEALS_FILE);
+  return { entries, meals: fs.existsSync(mealsFile) ? fs.readFileSync(mealsFile).toString('base64') : null };
+}
+
 // ---------- 呼叫 preload API（見檔頭假設） ----------
 
 interface ApiCall {
@@ -840,6 +859,9 @@ test('id 不存在時不開地圖且只顯示固定文字', async () => {
       expect(await mapsTargetCount(page), '結果卡已清除').toBe(0);
       expect(await alertTexts(page), '沒有任何錯誤提示').toEqual([]);
     }
+    // 提示出現後結果卡被清掉：沒有可點擊的結果，也沒有「〇〇就吃」
+    await expect.poll(() => mapsTargetCount(page), { message: 'id 不存在後結果卡應被清掉（沒有可點擊的結果）' }).toBe(0);
+    await expect(page.getByText(/^(早餐|午餐|晚餐|宵夜)就吃$/)).toHaveCount(0);
 
     // (c) 該餐點已被刪除後，再以原本的 id 呼叫：不開地圖、不寫紀錄
     const again = await callHunger(page, 'openMaps', [staleId, 'lunch']);
@@ -851,6 +873,111 @@ test('id 不存在時不開地圖且只顯示固定文字', async () => {
     cleanupError = await closeApp(launched);
   }
   if (cleanupError) throw cleanupError;
+
+  // ===== 補強（契約批次 qa-sync：U-06、S-1）：結果卡被清掉、結果區回到對應外觀、過程沒有任何寫入 =====
+  // 過期結果卡的製造方式依契約 §5.3：以 preload 直接刪掉作為結果的餐點（main 不推送變更，畫面上的結果卡不會更新），之後再點那張結果卡。
+
+  // (d) 餐點足夠（午餐 4 個，刪掉結果那個後仍有 3 個）：結果卡被清掉，結果區回到「未轉」佔位外觀
+  {
+    const launchedEnough = await launchWithMeals({ meals: only('午餐', [...LUNCH, '燒肉飯']), tab: '午餐' });
+    let cleanupErrorEnough: unknown;
+    try {
+      const { app, page, userDataDir } = launchedEnough;
+      await fakeOpenExternal(app, 'success');
+      await writeClipboard(app, CLIPBOARD_SENTINEL);
+      const result = await spinOnce(page);
+      const staleId = findMealId(readMealsJson(userDataDir), result.name);
+      expect(staleId, `資料檔中應找得到「${result.name}」的 id`).not.toBeUndefined();
+
+      const removed = await callHunger(page, 'deleteMeal', [staleId]);
+      expect(removed.available, 'window.hunger.deleteMeal 應存在（沿用 #17 的假設）').toBe(true);
+      await page.waitForTimeout(500);
+      expect(await readResult(page), '前提：main 不推送變更，過期的結果卡仍在畫面上').toEqual({ label: '午餐', name: result.name });
+      const baseline = writeBaseline(userDataDir);
+
+      await mapsButton(page, result.name).click();
+
+      // 固定文字提示：只有「找不到這個餐點，請再轉一次」，不含 id、餐點名稱，沒有「複製餐點名稱」
+      const notFound = page.getByRole('alert').filter({ hasText: NOT_FOUND_TEXT });
+      await expect(notFound, '應顯示固定文字提示').toBeVisible();
+      const noticeText = (await notFound.innerText()).trim();
+      expect(squash(noticeText), '提示只有固定文字（可帶「關閉」按鈕文字）').toBe(squash(NOT_FOUND_TEXT) + (noticeText.includes(CLOSE) ? CLOSE : ''));
+      expect(noticeText, '文案不含餐點名稱').not.toContain(result.name);
+      expect(noticeText, '文案不含 id').not.toContain(String(staleId));
+      await expect(page.getByRole('button', { name: COPY, exact: true }), '沒有「複製餐點名稱」').toHaveCount(0);
+      await expect(notFound.getByRole('button', { name: CLOSE, exact: true }), '只有「關閉」').toBeVisible();
+
+      // 結果卡被清掉，結果區回到餐點數足夠的「未轉」佔位外觀
+      await expect.poll(() => mapsTargetCount(page), { message: '結果卡應被清掉（沒有可點擊的結果）' }).toBe(0);
+      expect(await readResult(page)).toBeNull();
+      await expect(page.getByText(/^(早餐|午餐|晚餐|宵夜)就吃$/)).toHaveCount(0);
+      await expect(page.getByText(PLACEHOLDER, { exact: true }), '結果區回到未轉佔位外觀').toBeVisible();
+      await expect(page.getByRole('button', { name: SPIN, exact: true }), '轉盤按鈕回到「轉盤！」且可按').toBeEnabled();
+      await expect(page.getByRole('button', { name: RESPIN, exact: true }), '沒有「再轉一次」').toHaveCount(0);
+      await expect(page.getByText('至少需要 3 個餐點才能轉盤', { exact: true }), '餐點足夠時不顯示不足提示').toHaveCount(0);
+
+      // 過程中沒有任何寫入（觀察至少 1 秒，契約 §8.4）：不開地圖、剪貼簿不變、資料目錄沒有新增或改動任何項目、餐點庫位元組不變
+      await page.waitForTimeout(1000);
+      expect(await openCalls(app), '查不到餐點：不得呼叫 shell.openExternal').toEqual([]);
+      expect(await readClipboard(app), '不得寫剪貼簿').toBe(CLIPBOARD_SENTINEL);
+      const after = writeBaseline(userDataDir);
+      expect(after.entries, '清掉結果卡不得寫入任何檔案（餐點庫、設定檔、地圖開啟紀錄、暫存檔）').toEqual(baseline.entries);
+      expect(after.meals, '餐點庫位元組不變').toBe(baseline.meals);
+      expectNoMapRecord(userDataDir, result.name, '清掉結果卡');
+    } finally {
+      cleanupErrorEnough = await closeApp(launchedEnough);
+    }
+    if (cleanupErrorEnough) throw cleanupErrorEnough;
+  }
+
+  // (e) 餐點不足（午餐剩 2 個、結果卡保留，再刪掉結果那個）：結果卡被清掉，結果區回到「不足 3 個」外觀，過程沒有任何寫入
+  {
+    const launchedShort = await launchLunchAtBeef();
+    let cleanupErrorShort: unknown;
+    try {
+      const { app, page, userDataDir } = launchedShort;
+      await fakeOpenExternal(app, 'success');
+      await writeClipboard(app, CLIPBOARD_SENTINEL);
+
+      // 刪除另一個午餐餐點 → 午餐剩 2 個、結果卡保留（#20，同 AC-12 的前置）
+      await deleteMeal(page, '滷肉飯');
+      await dismissAnyPopup(page, 1500);
+      await expect.poll(() => readResult(page), { message: '前提：結果卡保留' }).toEqual({ label: '午餐', name: BEEF });
+
+      const staleId = findMealId(readMealsJson(userDataDir), BEEF);
+      expect(staleId, `資料檔中應找得到「${BEEF}」的 id`).not.toBeUndefined();
+      const removed = await callHunger(page, 'deleteMeal', [staleId]);
+      expect(removed.available, 'window.hunger.deleteMeal 應存在（沿用 #17 的假設）').toBe(true);
+      await page.waitForTimeout(500);
+      expect(await readResult(page), '前提：main 不推送變更，過期的結果卡仍在畫面上').toEqual({ label: '午餐', name: BEEF });
+      const baseline = writeBaseline(userDataDir);
+
+      await mapsButton(page, BEEF).click();
+
+      const notFound = page.getByRole('alert').filter({ hasText: NOT_FOUND_TEXT });
+      await expect(notFound, '應顯示固定文字提示').toBeVisible();
+      await expect(page.getByRole('button', { name: COPY, exact: true }), '沒有「複製餐點名稱」').toHaveCount(0);
+
+      // 結果卡被清掉，結果區回到「不足 3 個」外觀：不足提示、轉盤按鈕停用、沒有結果卡與「再轉一次」
+      await expect.poll(() => mapsTargetCount(page), { message: '結果卡應被清掉（沒有可點擊的結果）' }).toBe(0);
+      expect(await readResult(page)).toBeNull();
+      await expect(page.getByText(/^(早餐|午餐|晚餐|宵夜)就吃$/)).toHaveCount(0);
+      await expect(page.getByText('至少需要 3 個餐點才能轉盤', { exact: true }), '結果區回到不足 3 個外觀').toBeVisible();
+      await expect(page.getByRole('button', { name: SPIN, exact: true }), '轉盤按鈕停用').toBeDisabled();
+      await expect(page.getByRole('button', { name: RESPIN, exact: true }), '沒有「再轉一次」').toHaveCount(0);
+
+      await page.waitForTimeout(1000);
+      expect(await openCalls(app), '查不到餐點：不得呼叫 shell.openExternal').toEqual([]);
+      expect(await readClipboard(app), '不得寫剪貼簿').toBe(CLIPBOARD_SENTINEL);
+      const after = writeBaseline(userDataDir);
+      expect(after.entries, '清掉結果卡不得寫入任何檔案（餐點庫、設定檔、地圖開啟紀錄、暫存檔）').toEqual(baseline.entries);
+      expect(after.meals, '餐點庫位元組不變').toBe(baseline.meals);
+      expectNoMapRecord(userDataDir, BEEF, '清掉結果卡');
+    } finally {
+      cleanupErrorShort = await closeApp(launchedShort);
+    }
+    if (cleanupErrorShort) throw cleanupErrorShort;
+  }
 });
 
 // ---------- 額外測試（見檔頭） ----------
