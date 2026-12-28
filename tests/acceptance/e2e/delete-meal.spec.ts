@@ -1185,8 +1185,9 @@ test('刪除成功後焦點移到相鄰列的刪除或新增餐點', async () =>
     await selectTab(page, '宵夜');
     expect(await rowNames(page)).toEqual(['鹹酥雞']);
     await confirmDelete(await openDelete(page, '鹹酥雞'));
-    // 宵夜本來就不足 3 個：若實作因此跳窗，焦點先進彈窗，關閉後仍依 §7.8／§7.6 落在清單標題「新增餐點」
-    await dismissNotEnoughPopup(page);
+    // 宵夜刪除前後都不足 3 個（1 → 0）：#14 規則 2 只在「操作前 ≥ 3、操作後 < 3」才跳窗，所以不跳窗，
+    // 焦點直接落在清單標題「新增餐點」（Issue #17 AC-10，P-08；觀察時間依契約 §8.4）
+    await expectNoPopup(page, '宵夜刪除前就不足 3 個（1 → 0），不應跳出「宵夜還不能轉盤」');
     await expect(rowsOf(page)).toHaveCount(0);
     await expect(listHeaderAddButton(page), '清單沒有餐點列時焦點應在清單標題的「新增餐點」').toBeFocused();
   } finally {
