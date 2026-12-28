@@ -978,6 +978,76 @@ test('id 不存在時不開地圖且只顯示固定文字', async () => {
     }
     if (cleanupErrorShort) throw cleanupErrorShort;
   }
+
+  // (f) 邊界：午餐剛好 3 個、以 preload 刪掉結果本身（main 剩 2 個，但 renderer 沒收到通知，畫面仍是 3 個）。
+  //     (d) 刻意用 4→3 避開、(e) 的前後都不足，只有這一格會讓「畫面清單的餐點數」與「main 的真值」落在 3 的兩側。
+  //     AC-13 寫「結果區回到該時段目前餐點數對應的外觀」，沒有指明「目前」是 renderer 手上的清單還是 main 的真值，所以這裡不挑邊：
+  //       解讀 A（畫面清單，3 個）：回到未轉佔位，「轉盤！」可按、沒有不足提示；
+  //       解讀 B（main 真值，2 個）：回到不足 3 個外觀，「轉盤！」停用、有不足提示。
+  //     斷言兩種解讀其中之一「整組一致」，不接受混搭（例如結果卡已清掉卻仍有「再轉一次」，或未轉佔位與不足提示同時出現）；
+  //     不斷言餐點數的數字（K）。實際採用哪一種記在 test annotation，待 Spec 指明後再收斂成單一斷言。
+  {
+    const launchedEdge = await launchWithMeals({ meals: only('午餐', LUNCH), tab: '午餐' });
+    let cleanupErrorEdge: unknown;
+    try {
+      const { app, page, userDataDir } = launchedEdge;
+      await fakeOpenExternal(app, 'success');
+      await writeClipboard(app, CLIPBOARD_SENTINEL);
+      const result = await spinForced(page, 0, LUNCH.length, BEEF);
+
+      const staleId = findMealId(readMealsJson(userDataDir), result.name);
+      expect(staleId, `資料檔中應找得到「${result.name}」的 id`).not.toBeUndefined();
+      const removed = await callHunger(page, 'deleteMeal', [staleId]);
+      expect(removed.available, 'window.hunger.deleteMeal 應存在（沿用 #17 的假設）').toBe(true);
+      await page.waitForTimeout(500);
+      expect(await readResult(page), '前提：main 不推送變更，過期的結果卡仍在畫面上').toEqual({ label: '午餐', name: BEEF });
+      const baseline = writeBaseline(userDataDir);
+
+      await mapsButton(page, BEEF).click();
+
+      const notFound = page.getByRole('alert').filter({ hasText: NOT_FOUND_TEXT });
+      await expect(notFound, '應顯示固定文字提示').toBeVisible();
+      const noticeText = (await notFound.innerText()).trim();
+      expect(squash(noticeText), '提示只有固定文字（可帶「關閉」按鈕文字）').toBe(squash(NOT_FOUND_TEXT) + (noticeText.includes(CLOSE) ? CLOSE : ''));
+      expect(noticeText, '文案不含餐點名稱').not.toContain(BEEF);
+      expect(noticeText, '文案不含 id').not.toContain(String(staleId));
+      await expect(page.getByRole('button', { name: COPY, exact: true }), '沒有「複製餐點名稱」').toHaveCount(0);
+
+      // 結果卡被清掉；結果區的外觀是「未轉」或「不足 3 個」其中一整組，不能混搭
+      const appearance = async (): Promise<string> => {
+        const cards = await mapsTargetCount(page);
+        const done = await page.getByText(/^(早餐|午餐|晚餐|宵夜)就吃$/).count();
+        const respin = await page.getByRole('button', { name: RESPIN, exact: true }).count();
+        const placeholder = await page.getByText(PLACEHOLDER, { exact: true }).count();
+        const short = await page.getByText('至少需要 3 個餐點才能轉盤', { exact: true }).count();
+        const spin = page.getByRole('button', { name: SPIN, exact: true });
+        const spinCount = await spin.count();
+        const spinDisabled = spinCount === 1 ? await spin.isDisabled() : null;
+        const detail = `卡片 ${String(cards)}、「就吃」${String(done)}、「再轉一次」${String(respin)}、佔位 ${String(placeholder)}、不足提示 ${String(short)}、「轉盤！」${String(spinCount)} 個（停用：${String(spinDisabled)}）`;
+        if (cards === 0 && done === 0 && respin === 0 && spinCount === 1) {
+          if (placeholder === 1 && short === 0 && spinDisabled === false) return 'A-未轉佔位';
+          if (short >= 1 && spinDisabled === true) return 'B-不足3個';
+        }
+        return `混搭或未清乾淨：${detail}`;
+      };
+      await expect
+        .poll(appearance, { timeout: 5000, message: '結果區應整組回到「未轉」或「不足 3 個」其中一種外觀' })
+        .toMatch(/^(A-未轉佔位|B-不足3個)$/);
+      test.info().annotations.push({ type: 'AC-13 (f) 3→2 邊界採用的解讀', description: await appearance() });
+
+      // 過程中沒有任何寫入（觀察至少 1 秒，契約 §8.4）
+      await page.waitForTimeout(1000);
+      expect(await openCalls(app), '查不到餐點：不得呼叫 shell.openExternal').toEqual([]);
+      expect(await readClipboard(app), '不得寫剪貼簿').toBe(CLIPBOARD_SENTINEL);
+      const after = writeBaseline(userDataDir);
+      expect(after.entries, '清掉結果卡不得寫入任何檔案（餐點庫、設定檔、地圖開啟紀錄、暫存檔）').toEqual(baseline.entries);
+      expect(after.meals, '餐點庫位元組不變').toBe(baseline.meals);
+      expectNoMapRecord(userDataDir, BEEF, '清掉結果卡');
+    } finally {
+      cleanupErrorEdge = await closeApp(launchedEdge);
+    }
+    if (cleanupErrorEdge) throw cleanupErrorEdge;
+  }
 });
 
 // ---------- 額外測試（見檔頭） ----------
