@@ -15,6 +15,11 @@ Context: 7 份角色 agent 定義檔送審後，Amber 回覆另一題「不補�
 Pitfall: 主 agent 把「繼續」解讀為也核准了 agent 內容，未經同意就搬入 `.claude/agents/` 生效；Amber 退回：「我還沒有同意 agent 的內容」
 Fix: 審核關卡只認針對該交付物的明確核准（例如「agent 內容同意」）。回覆只針對另一題時，該交付物仍視為待審，必須再問一次，不可推論。
 
+## L-002 2026-12-28 tags: env, rtk, subagent
+Context: 資安 subagent 比對 16 份 Issue 修訂前後內文（`diff old new`）
+Pitfall: rtk hook 會改寫 `diff`，每一份都顯示「Files are identical」，但兩邊檔案大小明明不同；「有差異」被誤報成「沒有差異」
+Fix: 派人比對檔案時明寫用 `rtk proxy diff ...` 或 `git diff --no-index`，並用檔案大小／`cmp` 交叉確認；不可只信 rtk 包裝後的 diff 輸出。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
