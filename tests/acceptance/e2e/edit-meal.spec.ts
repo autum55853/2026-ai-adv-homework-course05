@@ -1,4 +1,4 @@
-// QA 驗收測試：Issue #16 AC-1 至 AC-14（十四條都是 integration，沒有單元測試）
+// QA 驗收測試：Issue #16 AC-1 至 AC-16（十六條都是 integration，沒有單元測試）
 // 依據：Issue #16「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；
 //       設計稿 docs/design/exports/20、21、36、35、16、11、47 與 docs/design/README.md §4.4、§4.6、§4.10、§8.3、§8.8、§8.9。
 //
@@ -1572,4 +1572,144 @@ test('窄版編輯表單完整顯示', async () => {
     cleanupError = await closeApp(launched);
   }
   if (cleanupError) throw cleanupError;
+});
+
+// ---------- AC-15、AC-16（契約批次 qa-sync：U-03、U-05） ----------
+
+// 欄位本身或它到對話框之間的祖先，是否有 #B91C1C 的框線、外框線或陰影（紅框）
+async function hasErrorBorderAround(field: Locator): Promise<boolean> {
+  return field.evaluate((el, errorColor) => {
+    const root = el.closest('[role="dialog"], dialog');
+    for (let cur: Element | null = el; cur && cur !== root; cur = cur.parentElement) {
+      const style = getComputedStyle(cur);
+      const borders = [style.borderTopColor, style.borderRightColor, style.borderBottomColor, style.borderLeftColor];
+      const widths = [style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth];
+      if (borders.some((color, i) => color === errorColor && parseFloat(widths[i]) > 0)) return true;
+      if (style.outlineColor === errorColor && parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== 'none') return true;
+      if (style.boxShadow.includes(errorColor)) return true;
+    }
+    return false;
+  }, ERROR_FG);
+}
+
+// AC-15（U-03，契約 §7.7）：編輯時清空名稱不是欄位錯誤，只有主按鈕停用，原因寫在按鈕旁。
+test('清空名稱時欄位不顯示紅字只在按鈕旁說明', async () => {
+  test.setTimeout(120_000);
+  const launched = await launchWithMeals({
+    meals: [
+      { name: '滷肉飯', periods: ['午餐'] },
+      { name: '鍋貼', periods: ['午餐', '晚餐'] },
+      { name: '牛肉麵', periods: ['午餐'] },
+    ],
+    tab: '午餐',
+  });
+  let cleanupError: unknown;
+  try {
+    const { page } = launched;
+    // Given 我正在編輯「鍋貼」
+    const dialog = await openEdit(page, '鍋貼');
+    const input = nameInput(dialog);
+    const button = saveButton(dialog);
+    await expect(input).toHaveValue('鍋貼');
+    // 基準：還沒清空時名稱欄不是錯誤外觀
+    expect(await input.getAttribute('aria-invalid'), '清空前名稱欄不應是 aria-invalid="true"').not.toBe('true');
+
+    // When 我把名稱清空（含只有空白）
+    for (const blank of ['', '   ']) {
+      await input.fill(blank);
+      const where = `名稱為 ${JSON.stringify(blank)}`;
+
+      // Then 名稱欄沒有 aria-invalid（不設或 "false"）、不變紅
+      expect(await input.getAttribute('aria-invalid'), `${where}：名稱欄不應 aria-invalid="true"`).not.toBe('true');
+      expect(await hasErrorBorderAround(input), `${where}：名稱欄不應有紅框`).toBe(false);
+      expect(await colorOf(input), `${where}：名稱欄文字不應是紅字`).not.toBe(ERROR_FG);
+
+      // 欄位下方沒有錯誤文字：「名稱不可空白」整個對話框只出現一次（按鈕旁的原因），沒有其他欄位錯誤文字
+      await expect(dialog.getByText('名稱不可空白', { exact: true }), `${where}：「名稱不可空白」只應出現在按鈕旁一次`).toHaveCount(1);
+      await expect(dialog.getByText(/名稱最多 8 個字（目前/), where).toHaveCount(0);
+      await expect(dialog.getByText(/餐點已存在：/), where).toHaveCount(0);
+      await expect(dialog.getByText('名稱太長', { exact: true }), where).toHaveCount(0);
+
+      // 「儲存」停用（原生 disabled），按鈕旁原因為「名稱不可空白」
+      await expectDisabledWithReason(dialog, '名稱不可空白');
+
+      // 這一則原因離「儲存」按鈕比離名稱欄近（在按鈕旁，不是欄位下方的錯誤文字）
+      const reasonBox = await dialog.getByText('名稱不可空白', { exact: true }).boundingBox();
+      const buttonBox = await button.boundingBox();
+      const inputBox = await input.boundingBox();
+      expect(reasonBox, `${where}：找不到原因文字`).not.toBeNull();
+      expect(buttonBox).not.toBeNull();
+      expect(inputBox).not.toBeNull();
+      const centerY = (box: { y: number; height: number } | null): number => (box?.y ?? 0) + (box?.height ?? 0) / 2;
+      expect(
+        Math.abs(centerY(reasonBox) - centerY(buttonBox)),
+        `${where}：原因文字應在「儲存」按鈕旁（離按鈕 ${Math.abs(centerY(reasonBox) - centerY(buttonBox))}px，離名稱欄 ${Math.abs(centerY(reasonBox) - centerY(inputBox))}px）`,
+      ).toBeLessThan(Math.abs(centerY(reasonBox) - centerY(inputBox)));
+    }
+
+    // 放棄編輯：清單不變
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(await rowNames(page)).toEqual(['滷肉飯', '鍋貼', '牛肉麵']);
+  } finally {
+    cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+// AC-16（U-05，契約 §7.6）：編輯儲存造成目前時段不足、該列離開目前時段時，關閉不足彈窗後焦點移到相鄰列的「編輯」：
+// 原位置的下一列；沒有下一列時取上一列。關閉方式涵蓋「稍後再說」、Esc、✕。
+test('編輯造成不足時關閉彈窗後焦點移到相鄰列的編輯', async () => {
+  test.setTimeout(300_000);
+  const closers = ['稍後再說', 'Esc', '✕'] as const;
+  const cases = [
+    { edited: '鍋貼', focused: '飯糰', where: '中間列（原位置的下一列）' },
+    { edited: '飯糰', focused: '鍋貼', where: '最後一列（沒有下一列時取上一列）' },
+  ] as const;
+
+  for (const { edited, focused, where } of cases) {
+    for (const closer of closers) {
+      const caseName = `取消${where}「${edited}」的午餐勾選，以「${closer}」關閉彈窗`;
+      // Given 午餐剛好 3 個餐點，依序為「蛋餅」「鍋貼」「飯糰」，「鍋貼」與「飯糰」也勾晚餐，我正在看午餐
+      const launched = await launchWithMeals({
+        meals: [
+          { name: '蛋餅', periods: ['午餐'] },
+          { name: '鍋貼', periods: ['午餐', '晚餐'] },
+          { name: '飯糰', periods: ['午餐', '晚餐'] },
+        ],
+        tab: '午餐',
+      });
+      let cleanupError: unknown;
+      try {
+        const { page } = launched;
+        expect(await rowNames(page), caseName).toEqual(['蛋餅', '鍋貼', '飯糰']);
+        expect(await badgeCount(page, '午餐'), caseName).toBe(3);
+
+        // When 我取消該列的午餐勾選並儲存
+        const dialog = await openEdit(page, edited);
+        await periodBox(dialog, '午餐').uncheck();
+        await expectEnabledWithoutReason(dialog);
+        await saveButton(dialog).click();
+        await expect(dialog, caseName).toBeHidden();
+
+        // 目前時段變成 2 個，立即跳出「午餐還不能轉盤」彈窗；該列已離開午餐清單
+        const popup = popupOf(page, '午餐');
+        await expect(popup, `${caseName}：儲存後應立即跳窗`).toBeVisible();
+        await expect(rowsOf(page).getByText(edited, { exact: true }), caseName).toHaveCount(0);
+        await expect(editButtonOf(page, edited), `${caseName}：「編輯 ${edited}」已不在午餐清單`).toHaveCount(0);
+
+        // 關閉彈窗
+        if (closer === '稍後再說') await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
+        else if (closer === 'Esc') await page.keyboard.press('Escape');
+        else await popup.getByRole('button', { name: '關閉', exact: true }).click();
+        await expect(popup, `${caseName}：彈窗應關閉`).toBeHidden();
+
+        // Then 焦點在相鄰列的「編輯」
+        await expect(editButtonOf(page, focused), `${caseName}：焦點應在「編輯 ${focused}」`).toBeFocused();
+      } finally {
+        cleanupError = await closeApp(launched);
+      }
+      if (cleanupError) throw cleanupError;
+    }
+  }
 });
