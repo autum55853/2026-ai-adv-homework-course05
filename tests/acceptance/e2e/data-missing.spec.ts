@@ -34,7 +34,8 @@
 //  - 餐點的編輯入口名稱「編輯 〇〇」、分頁 [role="tab"]、操作引導的「略過引導」按鈕與「先選時段」標題，沿用 #12／#21；各時段的頁內提示含文字「還差 3 個」（#14）。
 //  - 寫入類 preload API 的名稱沒有契約：AC-5 以「名稱開頭為寫入動詞」列舉 window.hunger（一層巢狀），排除重試／重新開始／確認類，並要求 addMeal 存在（沿用 #12、#25）。
 //  - 資料目錄「沒有新增或修改檔案」只比對 userData 根目錄中名稱像本 App 資料檔的項目（含暫存檔樣式），因為 Chromium 自己也會在 userData 寫檔。
-//  - 「hunger-settings.json 仍記為已完成」以「重開 App 不顯示引導」與「檔案仍存在且是合法 JSON」判斷，不比對位元組（重新開始是否重寫同內容的設定檔，Issue 沒規定）。
+//  - 「hunger-settings.json 仍記為已完成」以「檔案位元組與種子相同」、「重開 App 不顯示引導」判斷（followups Q-17，契約 §2.3.3：
+//    「找不到餐點資料」的「重新開始」不寫設定檔，維持已完成）。
 //  - 窄版：以 BrowserWindow.setSize(480, 600)（外框）縮小，沿用 #19、#25。
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -846,14 +847,15 @@ test('找不到資料時重新開始不改名且不顯示引導', async () => {
     expect(fresh.toString('hex'), '新餐點庫是空白的（不是原本三個餐點的內容）').not.toBe(seed.meals.toString('hex'));
     expect(entriesMatching(seed.dir, ANY_BACKUP_RE), '資料夾中沒有任何 hunger-meals.corrupt-* 檔案').toEqual([]);
 
-    // hunger-settings.json 仍記為已完成：檔案仍在且是合法 JSON；重開 App 不顯示引導、不再顯示「找不到餐點資料」
+    // hunger-settings.json 仍記為已完成：檔案仍在、位元組與重新開始前完全相同（契約 §2.3.3：不寫設定檔）；重開 App 不顯示引導、不再顯示「找不到餐點資料」
     const settings = readBytes(seed.dir, SETTINGS_FILE);
     expect(settings, 'hunger-settings.json 仍存在').not.toBeNull();
-    expect(() => JSON.parse((settings ?? Buffer.alloc(0)).toString('utf8')), 'hunger-settings.json 仍是合法 JSON').not.toThrow();
+    expectBytesEqual(settings, seed.settings, '重新開始後 hunger-settings.json 位元組不變（維持已完成）');
     await ctx.stop();
     const relaunched = await ctx.launch({ meals: [], userDataDir: seed.dir, mainScreen: false });
     await expectMainScreenWithoutGuide(relaunched.page, '重新開始後重開 App');
     expectBytesEqual(readBytes(seed.dir, MEALS_FILE), fresh, '重開 App 後空白餐點庫檔沒有被改寫');
+    expectBytesEqual(readBytes(seed.dir, SETTINGS_FILE), seed.settings, '重開 App 後 hunger-settings.json 位元組仍不變');
     expect(entriesMatching(seed.dir, ANY_BACKUP_RE), '重開 App 後仍沒有 corrupt 舊檔').toEqual([]);
   });
 });
