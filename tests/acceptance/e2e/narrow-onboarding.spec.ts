@@ -1,4 +1,4 @@
-// QA 驗收測試：Issue #28 AC-1（窄版首次使用引導）
+// QA 驗收測試：Issue #28 AC-1、AC-5 至 AC-8、AC-10、AC-11（窄版首次使用引導；AC-10、AC-11 於契約批次 qa-sync 補寫）
 // 依據：Issue #28「規則或規格」「錯誤與邊界情境」「驗收條件」「驗收測試」；Issue #21「三步聚光燈」；
 //       設計 docs/design/README.md §8.3、設計稿 53–55；US-05 AC5、US-08 AC6。
 //
@@ -758,5 +758,264 @@ test('窄版只靠引導完成新增三個轉盤看到結果', async () => {
     const result = await spinOnce(page);
     expect(result.label).toBe(period);
     expect(LUNCH as readonly string[]).toContain(result.name);
+  });
+});
+
+// ---------- AC-10、AC-11（契約批次 qa-sync：U-08、U-07、S-2；契約 §7.10） ----------
+
+// 桌面步驟 2 的內文（#21「三步聚光燈」逐字）：按鈕名稱是「新增餐點」，不帶時段
+const DESKTOP_STEP2_BODY =
+  '每個時段至少要 3 個餐點才能轉盤。按「新增餐點」輸入名稱（最多 8 個字）並勾選適合的時段；同一個餐點可以勾好幾個時段，不用重複輸入。';
+
+// 清單標題的「新增餐點」按鈕（桌面步驟 2 的目標；窄版在目前時段已有 3 個以上時也是步驟 2 的目標）
+function listAddButton(page: Page): Locator {
+  return page.locator('button').filter({ hasText: /^[＋+]?\s*新增餐點$/ });
+}
+
+function mealNames(count: number): MealSeed[] {
+  return Array.from({ length: count }, (_, i) => ({ name: `餐點${String(i + 1).padStart(2, '0')}`, periods: ['午餐'] as const }));
+}
+
+interface ScrollState {
+  top: number;
+  atBottom: boolean;
+}
+
+function scrollStateOf(page: Page): Promise<ScrollState> {
+  return page.evaluate(() => {
+    const root = document.scrollingElement ?? document.documentElement;
+    return { top: root.scrollTop, atBottom: root.scrollTop + window.innerHeight >= root.scrollHeight - 1 };
+  });
+}
+
+// 兩個矩形之間的最短距離（相交時為 0）
+function gapBetween(a: Rect, b: Rect): number {
+  const dx = Math.max(0, Math.max(a.x - (b.x + b.width), b.x - (a.x + a.width)));
+  const dy = Math.max(0, Math.max(a.y - (b.y + b.height), b.y - (a.y + a.height)));
+  return Math.hypot(dx, dy);
+}
+
+function outset(rect: Rect, by: number): Rect {
+  return { x: rect.x - by, y: rect.y - by, width: rect.width + 2 * by, height: rect.height + 2 * by };
+}
+
+// 引導顯示時畫面上、完整在可視範圍內、不被說明卡與聚光目標（含外擴）蓋住的其他元素，用來比對「其餘畫面被遮罩」
+async function darkSamples(page: Page, vp: Viewport, card: Rect, target: Rect): Promise<{ what: string; rect: Rect }[]> {
+  const groups: { what: string; locator: Locator }[] = [
+    { what: '時段分頁', locator: page.locator('[role="tab"]') },
+    { what: '「操作引導」按鈕', locator: page.locator('button').filter({ hasText: /^操作引導$/ }) },
+    { what: '「轉盤！」按鈕', locator: spinButton(page) },
+    { what: '結果區', locator: page.locator('[data-testid="result-area"]') },
+    { what: '清單的餐點列', locator: page.locator('li') },
+  ];
+  const samples: { what: string; rect: Rect }[] = [];
+  for (const { what, locator } of groups) {
+    const rects = await locator.evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }),
+    );
+    for (const rect of rects) {
+      if (insideViewport(rect, vp) && !overlaps(rect, card) && !overlaps(rect, outset(target, 14))) samples.push({ what, rect });
+    }
+  }
+  return samples;
+}
+
+// 在 main 監看 IPC（S-2「重新定位不得觸發任何 IPC」）：包住 ipcMain 已登錄的 invoke 處理器，並記錄 send 型訊息。
+// 這是 Electron 45 的內部結構（ipcMain._invokeHandlers），結構不在時明確失敗而不是默默通過。安裝之後的每一次 IPC 都會記在 main 的 globalThis.__qaIpc.calls。
+async function installIpcMonitor(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ ipcMain }) => {
+    const holder = globalThis as unknown as { __qaIpc?: { calls: string[] } };
+    if (holder.__qaIpc !== undefined) return;
+    const state = { calls: [] as string[] };
+    holder.__qaIpc = state;
+    const handlers = (ipcMain as unknown as { _invokeHandlers?: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers;
+    if (!(handlers instanceof Map)) throw new Error('找不到 ipcMain._invokeHandlers，無法監看 IPC（Electron 內部結構改變？）');
+    for (const [channel, handler] of Array.from(handlers.entries())) {
+      handlers.set(channel, (...args: unknown[]) => {
+        state.calls.push(`invoke:${channel}`);
+        return handler(...args);
+      });
+    }
+    const originalEmit = ipcMain.emit.bind(ipcMain);
+    ipcMain.emit = (channel: string | symbol, ...args: unknown[]): boolean => {
+      if (channel !== 'newListener' && channel !== 'removeListener') state.calls.push(`send:${String(channel)}`);
+      return originalEmit(channel, ...args);
+    };
+  });
+}
+
+async function ipcCalls(app: ElectronApplication): Promise<string[]> {
+  const calls = await app.evaluate(() => (globalThis as unknown as { __qaIpc?: { calls: string[] } }).__qaIpc?.calls ?? null);
+  if (calls === null) throw new Error('尚未安裝 IPC 監看（installIpcMonitor）');
+  return calls;
+}
+
+// userData 根目錄中屬於 App 的項目（以 hunger- 開頭，含暫存檔）與其大小、修改時間；用來確認「沒有建立或改動」
+function snapshotAppEntries(userDataDir: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const name of fs.readdirSync(userDataDir).sort()) {
+    if (!name.startsWith('hunger-')) continue;
+    const stat = fs.statSync(path.join(userDataDir, name));
+    result[name] = `${stat.isDirectory() ? 'dir' : String(stat.size)}@${String(stat.mtimeMs)}`;
+  }
+  return result;
+}
+
+// AC-10（U-08，設計稿 61）：目前時段已有 3 個以上時，窄版步驟 2 指向清單標題的「新增餐點」，先捲到畫面中央再聚光與顯示說明卡，內文為桌面步驟 2 的文字。
+test('已有三個以上時步驟二指向清單新增餐點並先捲到中央', async () => {
+  await runTest(async (ctx) => {
+    // Given 外框 480×600、午餐已有 12 個餐點（尚未轉盤），我從「操作引導」重看
+    const { app, page } = await ctx.launch({ meals: mealNames(12), tab: '午餐', size: MIN_OUTER });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await outerSizeOf(app), '前置：外框應為 480×600').toEqual([MIN_OUTER.width, MIN_OUTER.height]);
+    expect(await badgeCount(page, '午餐'), '前置：午餐 12 個餐點').toBe(12);
+    const vp0 = await viewportOf(page);
+    expect(vp0.width, '前置：窄版（內容寬小於 960）').toBeLessThan(960);
+
+    await guideButton(page).click();
+    await expectStep(page, 1);
+    const scrollBefore = await scrollStateOf(page);
+
+    // When 進到第 2 步
+    await clickGuide(page, NEXT);
+    await expectStep(page, 2);
+    await settleLayout(page);
+
+    // Then 內文為桌面步驟 2 的文字（按鈕名稱「新增餐點」，與聚光目標同名；不是窄版的「新增午餐餐點」）
+    const guide = guideCard(page);
+    await expect(guide, '內文應為桌面步驟 2 的文字').toContainText(DESKTOP_STEP2_BODY);
+    await expect(guide, '不應是窄版「新增〇〇餐點」的內文').not.toContainText('新增午餐餐點');
+    await expect(guide.getByRole('button', { name: NEXT, exact: true }), '第 2 步焦點在「下一步」').toBeFocused();
+
+    // 聚光目標＝清單標題的「新增餐點」按鈕（結果區沒有「新增〇〇餐點」）；完整在可視範圍內
+    await expect(resultAddButton(page), '午餐已有 3 個以上：結果區沒有「新增〇〇餐點」').toHaveCount(0);
+    const vp = await viewportOf(page);
+    const target = await rectOf(listAddButton(page), '清單標題的「新增餐點」按鈕');
+    expect(insideViewport(target, vp), `目標應完整在可視範圍內（${JSON.stringify(target)}、視窗 ${vp.width}×${vp.height}）`).toBe(true);
+
+    // 頁面先捲動：按鈕垂直中心落在可視區中央；捲不到那麼遠（已在最上或最下）時，捲到最接近的位置且按鈕完整可見
+    const scrollAfter = await scrollStateOf(page);
+    const centerOffset = Math.abs(target.y + target.height / 2 - vp.height / 2);
+    const tolerance = Math.max(48, vp.height * 0.1);
+    if (!scrollAfter.atBottom && scrollAfter.top > 1) {
+      expect(centerOffset, `按鈕垂直中心應在可視區中央（偏離 ${centerOffset.toFixed(0)}px、視窗高 ${vp.height}、捲動 ${scrollAfter.top}）`).toBeLessThanOrEqual(tolerance);
+    }
+    expect(scrollAfter.top, `進入步驟 2 時頁面應已向下捲動（捲動前 ${scrollBefore.top}）`).toBeGreaterThan(scrollBefore.top);
+
+    // 說明卡：寬同內容欄、完整在畫面內、在目標下方（下方放不下時在上方）、不蓋住目標；頁面沒有水平溢出
+    const card = await rectOf(guide, '說明卡');
+    expectColumnWidth(card, vp, '窄版步驟 2（已有三個以上）');
+    expect(insideViewport(card, vp), `說明卡應完整在可視範圍內（卡 ${JSON.stringify(card)}、視窗 ${vp.width}×${vp.height}）`).toBe(true);
+    expectPlacement(card, target, vp, '窄版步驟 2（已有三個以上）');
+    await expectNoHorizontalOverflow(page, '窄版步驟 2（已有三個以上）');
+
+    // 聚光：在捲動完成之後畫在按鈕上（按鈕不被遮罩），其餘畫面被遮罩。
+    // 引導顯示中截一張，Esc 結束引導後（不動滑鼠、不捲動）再截一張當「沒有遮罩」的對照。
+    const samples = await darkSamples(page, vp, card, target);
+    const withGuide = await shot(page);
+    await endGuideByEscape(page);
+    const reference = await shot(page);
+    const after = await rectOf(listAddButton(page), '清單標題的「新增餐點」按鈕');
+    expect(Math.abs(after.x - target.x) + Math.abs(after.y - target.y), `結束引導後版面位置不應改變（引導中 ${JSON.stringify(target)}、結束後 ${JSON.stringify(after)}）`).toBeLessThanOrEqual(2);
+
+    const litDiff = await meanDiff(page, withGuide, reference, inset(target, 4));
+    expect(litDiff, `步驟 2：聚光的清單「新增餐點」按鈕不應被遮罩（與沒有引導時相同），平均差 ${litDiff.toFixed(1)}`).toBeLessThan(12);
+    expect(samples.length, '應至少有一個落在畫面內且不被說明卡蓋住的非聚光元素可比對').toBeGreaterThan(0);
+    for (const { what, rect } of samples) {
+      const darkDiff = await meanDiff(page, withGuide, reference, inset(rect, 4));
+      expect(darkDiff, `步驟 2：非聚光的${what}應被遮罩，平均差 ${darkDiff.toFixed(1)}`).toBeGreaterThan(40);
+    }
+  });
+});
+
+// AC-11（U-07、S-2）：引導顯示在第 2 步，改變視窗尺寸（含跨過 960 斷點）→ 說明卡與聚光即時重新定位並停在第 2 步（不必重新進入步驟），
+// 跨過斷點時目標與內文依當下版面切換（桌面：清單「新增餐點」＋桌面內文；窄版：結果區「新增〇〇餐點」＋窄版內文），
+// 過程中沒有任何 IPC 呼叫、hunger-settings.json 沒有被建立或改動。
+test('引導中改變視窗尺寸即時重新定位且不寫設定檔', async () => {
+  await runTest(async (ctx) => {
+    // Given 第一次使用（空餐點庫、設定檔不存在），引導在桌面寬度（內容區 1100×720）顯示，進到第 2 步
+    const DESKTOP: WindowSize = { kind: 'content', width: 1100, height: 720 };
+    const launched = await ctx.launch({ meals: [], onboarding: 'show', size: DESKTOP });
+    const { app, page, userDataDir } = launched;
+    const settingsFile = path.join(userDataDir, 'hunger-settings.json');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expectStep(page, 1);
+    await clickGuide(page, NEXT);
+    await expectStep(page, 2);
+    await settleLayout(page);
+    const label = await currentPeriod(page); // 空餐點庫：目前時段必然不足 3 個
+    const narrowBody = STEPS[1].body?.(label);
+    if (narrowBody === undefined) throw new Error('STEPS[1] 應有窄版步驟 2 內文');
+
+    expect(fs.existsSync(settingsFile), '前置：引導進行中尚未記錄完成，設定檔不存在').toBe(false);
+    const filesBefore = snapshotAppEntries(userDataDir);
+    await installIpcMonitor(app);
+
+    // 每個尺寸之後檢查：沒有重新進入步驟（不按「上一步」「下一步」），說明卡仍是第 2 步，目標與內文依當下版面，沒有 IPC、沒有寫設定檔
+    const check = async (kind: 'desktop' | 'narrow', where: string): Promise<{ vp: Viewport; target: Rect; card: Rect }> => {
+      const vp = await viewportOf(page);
+      await expectStep(page, 2);
+      const guide = guideCard(page);
+      let target: Rect;
+      if (kind === 'desktop') {
+        expect(vp.width, `${where}：前置條件（桌面寬度，內容寬至少 960）`).toBeGreaterThanOrEqual(960);
+        await expect(guide, `${where}：桌面版面應用桌面步驟 2 的內文`).toContainText(DESKTOP_STEP2_BODY);
+        await expect(guide, `${where}：桌面版面不應是窄版內文`).not.toContainText(`新增${label}餐點`);
+        target = await rectOf(listAddButton(page), '清單標題的「新增餐點」按鈕');
+      } else {
+        expect(vp.width, `${where}：前置條件（窄版，內容寬小於 960）`).toBeLessThan(960);
+        await expect(guide, `${where}：窄版（目前時段不足 3 個）應用窄版步驟 2 的內文`).toContainText(narrowBody);
+        await expect(guide, `${where}：窄版不應是桌面內文`).not.toContainText(DESKTOP_STEP2_BODY);
+        target = await rectOf(resultAddButton(page), '結果區的「新增〇〇餐點」按鈕');
+      }
+      const card = await rectOf(guide, '說明卡');
+      expect(insideViewport(target, vp), `${where}：聚光目標應完整在可視範圍內（${JSON.stringify(target)}、視窗 ${vp.width}×${vp.height}）`).toBe(true);
+      expect(insideViewport(card, vp), `${where}：說明卡應完整在可視範圍內（${JSON.stringify(card)}、視窗 ${vp.width}×${vp.height}）`).toBe(true);
+      expect(overlaps(card, target), `${where}：說明卡不得蓋住聚光目標（卡 ${JSON.stringify(card)}、目標 ${JSON.stringify(target)}）`).toBe(false);
+      if (kind === 'narrow') {
+        expectColumnWidth(card, vp, where);
+        expectPlacement(card, target, vp, where);
+        await expectNoHorizontalOverflow(page, where);
+      } else {
+        expect(gapBetween(card, target), `${where}：說明卡應跟著目標重新定位（卡 ${JSON.stringify(card)}、目標 ${JSON.stringify(target)}）`).toBeLessThanOrEqual(64);
+      }
+
+      // 沒有任何 IPC 呼叫、沒有建立或改動 hunger-settings.json（檔案在動作完成後至少觀察 1 秒，契約 §8.4）
+      await page.waitForTimeout(1000);
+      expect(await ipcCalls(app), `${where}：縮放過程不得有任何 IPC 呼叫`).toEqual([]);
+      expect(fs.existsSync(settingsFile), `${where}：不得建立 hunger-settings.json`).toBe(false);
+      expect(snapshotAppEntries(userDataDir), `${where}：資料目錄中 App 的檔案不得新增或改動`).toEqual(filesBefore);
+      return { vp, target, card };
+    };
+
+    await check('desktop', '起點（桌面 1100×720）');
+    // When 縮小到窄版（外框 480×600，跨過 960 斷點）→ 目標與內文切換為窄版
+    await applySize(app, page, MIN_OUTER);
+    await check('narrow', '縮小到外框 480×600（跨過 960）');
+    // When 放大回桌面寬度（跨過 960 斷點）→ 目標與內文切換回桌面
+    await applySize(app, page, DESKTOP);
+    await check('desktop', '放大到內容區 1100×720（跨過 960）');
+    // When 再縮小到窄版 → 最後停在窄版，用來檢查聚光
+    await applySize(app, page, MIN_OUTER);
+    const last = await check('narrow', '再縮小到外框 480×600（跨過 960）');
+
+    // 聚光（4 塊遮罩圍出）也跟著新版面：窄版步驟 2 的目標（結果區「新增〇〇餐點」）不被遮罩，其餘畫面被遮罩。
+    // 引導顯示中截一張，Esc 結束引導後（不動滑鼠、同一視窗尺寸）再截一張當「沒有遮罩」的對照（此後才寫設定檔，前面的檔案斷言已完成）。
+    const samples = await darkSamples(page, last.vp, last.card, last.target);
+    const withGuide = await shot(page);
+    await endGuideByEscape(page);
+    const reference = await shot(page);
+    const after = await rectOf(resultAddButton(page), '結果區的「新增〇〇餐點」按鈕');
+    expect(Math.abs(after.x - last.target.x) + Math.abs(after.y - last.target.y), `結束引導後版面位置不應改變（引導中 ${JSON.stringify(last.target)}、結束後 ${JSON.stringify(after)}）`).toBeLessThanOrEqual(2);
+    const litDiff = await meanDiff(page, withGuide, reference, inset(last.target, 4));
+    expect(litDiff, `縮放後第 2 步：聚光的結果區「新增〇〇餐點」按鈕不應被遮罩（與沒有引導時相同），平均差 ${litDiff.toFixed(1)}`).toBeLessThan(12);
+    expect(samples.length, '應至少有一個落在畫面內且不被說明卡蓋住的非聚光元素可比對').toBeGreaterThan(0);
+    for (const { what, rect } of samples) {
+      const darkDiff = await meanDiff(page, withGuide, reference, inset(rect, 4));
+      expect(darkDiff, `縮放後第 2 步：非聚光的${what}應被遮罩，平均差 ${darkDiff.toFixed(1)}`).toBeGreaterThan(40);
+    }
   });
 });
