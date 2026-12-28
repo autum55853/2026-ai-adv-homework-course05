@@ -5,10 +5,10 @@
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
 //  - 啟動方式：經 support/hunger-app.ts 的 launchApp(plan)（契約 §9），每個測試使用全新的暫存 userData 目錄。
 //  - 「時段分頁」以 ARIA `tab` 角色定位（getByRole('tab')），以分頁上的可見文字（早餐／午餐／晚餐／宵夜）區分。
-//  - 「選中」以 Issue 規定的外觀判斷：選中的分頁底色為 color-primary #C2410C（computed style rgb(194, 65, 12)）。
-//    不依賴 aria-selected 或 class 名稱（Issue 沒有規定）。
-//  - 計數徽章：分頁內「只含數字的文字」所在的元素；它或它的祖先（分頁以內）有底色即為徽章。
-//    錯誤樣式 = 底色 #FEF2F2、文字色 #B91C1C、徽章內有 svg 圖示（Issue：「錯誤不可只靠顏色表意」）。
+//  - 「選中」同時以兩項判斷（followups Q-13，契約 §7.2）：選中的分頁底色為 color-primary #C2410C
+//    （computed style rgb(194, 65, 12)），且 aria-selected="true"。不依賴 class 名稱（Issue 沒有規定）。
+//  - 計數徽章（followups Q-14，契約 §7.2、§7.14）：分頁內 data-testid="period-badge" 的元素，文字只有數字。
+//    錯誤樣式 = 該元素底色 #FEF2F2、文字色 #B91C1C、元素內有 svg 圖示（Issue：「錯誤不可只靠顏色表意」）。
 //    不比對圖示是哪一個（lucide-react 1.x 的 circle-alert 是 circle-exclamation-point 的別名，class 名稱不可靠）。
 //  - 清單面板標題以可見文字「〇〇的餐點」、副標「N 個・依新增時間排序」、空狀態標題「這個時段還沒有餐點」定位
 //    （文案取自 Issue 與設計稿 10）。
@@ -37,12 +37,15 @@ function tabOf(page: Page, label: Label): Locator {
   return page.getByRole('tab').filter({ hasText: label });
 }
 
-// 目前「選中」的分頁文字（依 Issue 規定的選中外觀：color-primary 底色）
+// 目前「選中」的分頁文字（契約 §7.2：color-primary 底色，且 aria-selected="true"）
 async function selectedLabels(page: Page): Promise<string[]> {
   return page.getByRole('tab').evaluateAll(
     (tabs, selectedBg) =>
       tabs
-        .filter((tab) => getComputedStyle(tab).backgroundColor === selectedBg)
+        .filter(
+          (tab) =>
+            getComputedStyle(tab).backgroundColor === selectedBg && tab.getAttribute('aria-selected') === 'true',
+        )
         .map((tab) => (tab.textContent ?? '').trim().slice(0, 2)),
     SELECTED_BG,
   );
@@ -68,36 +71,16 @@ interface BadgeInfo {
   iconCount: number;
 }
 
-// 讀取分頁上的計數徽章：數字文字所在元素、徽章底色、數字顏色、徽章內的圖示數量
+// 讀取分頁上的計數徽章（契約 §7.2：分頁內 data-testid="period-badge" 的元素）：數字文字、底色、數字顏色、元素內的圖示數量
 async function inspectBadge(tab: Locator): Promise<BadgeInfo | null> {
-  return tab.evaluate((tabEl) => {
-    const ownText = (el: Element): string =>
-      Array.from(el.childNodes)
-        .filter((node) => node.nodeType === Node.TEXT_NODE)
-        .map((node) => node.textContent ?? '')
-        .join('')
-        .trim();
-    const numberEl = Array.from(tabEl.querySelectorAll('*')).find((el) => /^\d+$/.test(ownText(el)));
-    if (!numberEl) return null;
-
-    // 由數字元素往上找第一個有底色的元素（不含分頁本身）＝徽章
-    let badge: Element = numberEl;
-    let background = 'transparent';
-    for (let cur: Element | null = numberEl; cur && cur !== tabEl; cur = cur.parentElement) {
-      const bg = getComputedStyle(cur).backgroundColor;
-      if (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
-        badge = cur;
-        background = bg;
-        break;
-      }
-    }
-    return {
-      text: ownText(numberEl),
-      background,
-      color: getComputedStyle(numberEl).color,
-      iconCount: badge.querySelectorAll('svg').length,
-    };
-  });
+  const badge = tab.getByTestId('period-badge');
+  if ((await badge.count()) === 0) return null;
+  return badge.first().evaluate((el) => ({
+    text: (el.textContent ?? '').trim(),
+    background: getComputedStyle(el).backgroundColor,
+    color: getComputedStyle(el).color,
+    iconCount: el.querySelectorAll('svg').length,
+  }));
 }
 
 // 在已開啟的視窗安裝假時鐘並重新載入（＝「開啟 App」，主畫面重新第一次顯示），回到指定的本地時間
