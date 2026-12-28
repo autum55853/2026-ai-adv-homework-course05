@@ -1,11 +1,12 @@
 # Hunger 跨 Issue 測試契約（test-contract）
 
-> 版本：**v3.5**（目前版本；修訂紀錄見下列各行）。初版 v3（2026-12-25，Spec Creator「契約批次」；已套用 Amber 2026-12-25 的 14 項裁決，以及第三輪審查與資安意見、復原類 locked 與 test-overrides 合併順序兩項新裁決）。
+> 版本：**v3.6**（目前版本；修訂紀錄見下列各行）。初版 v3（2026-12-25，Spec Creator「契約批次」；已套用 Amber 2026-12-25 的 14 項裁決，以及第三輪審查與資安意見、復原類 locked 與 test-overrides 合併順序兩項新裁決）。
 > 修訂 v3.1（2026-12-25，第四輪）：§3.3 表 C1、C2 補讀取成功狀態的回傳，C3 補讀取失敗狀態的回傳；§3.3.2 明列復原類方法；§3.1.2、§3.1.4 補 `retryMapLog()` 在讀取失敗狀態回傳 `locked`。狀態：**定稿（Amber 2026-12-25 核准）**。
 > 修訂 v3.2（2026-12-25，後續清單資安建議，Amber 核准）：§5.10 註明 stdout／stderr 也不得含編碼後的名稱與 Google Maps 網址；#23 AC-16 同步加嚴。
 > 修訂 v3.3（2026-12-25，U 項定案同步；依 `docs/design/2026-12-25-contract-batch-answers.md` 與 `docs/design/README.md` §8.12，Amber 2026-12-25 裁決同意推薦）：§7.2 分頁到頭循環（U-02）；§7.4 寫字模式與不足 3 個虛線佔位的 aria-label（U-10）、鍵盤檢視起點與循環（U-01）；§7.6 儲存或刪除造成的不足彈窗關閉後焦點與彈窗新增表單關閉後焦點（U-05）；§7.7 名稱清空不顯示紅字（U-03）；§7.8 刪除成功後焦點（U-04）；§7.10 引導即時重新定位（U-07）；§7.11 id 不存在的文字定案並清掉結果卡（U-06）；§7.13 窄版錯誤頁按鈕尺寸（U-09）；§3.2 多個時段的連接詞（U-11）。仍待確認、測試不得依賴：#18 撞名流程以「稍後再說」／✕／Esc 關閉不足彈窗後的焦點、從彈窗新增後該時段補到 3 個時的焦點。狀態：已隨 PR #35 合併。
 > 修訂 v3.4（2026-12-26，缺口 (a)(b)(c) 同步；依 `docs/design/2026-12-25-contract-batch-gaps-proposal.md` 與 `docs/design/README.md` v0.5.1 §4.10、§8.5，Amber 2026-12-25 裁決採推薦）：§7.4 虛線佔位 aria-label 改標 #14 驗收、補 N＝0 與即時更新，`tabindex` 明定虛線佔位一律 `-1`（(c)，#14 AC-11）；§7.6 #18 撞名流程造成的不足彈窗關閉後焦點到清單標題「新增餐點」（(a)，#18 AC-19）、補到 3 個按鈕消失時焦點到結果區的轉盤按鈕（(b)，#14 AC-12、#20 AC-19）；§10 #18 補引用 §7.6。v3.3 列的兩項「仍待確認」已定案。狀態：已隨 PR #38 合併。
-> 修訂 v3.5（2026-12-28，Spec 第二輪；依 QA 時點一回報與 #11 審查）：標題欄改為目前版本；§7.2 明定 `period-badge` 元素本身就是徽章（底色、文字色套在此元素，SVG 為其子孫節點），選中判斷的措辭改為 `aria-selected` 已是斷言依據（followups Q-13 已落實）；§3.1.4 補寫讀取失敗狀態拒絕寫入的驗收寫法（#25 AC-4、#26 AC-5）；§5.2 比照 §5.1 要求 `clipboard.writeText` 在呼叫當下取用（記錄器才攔得到）；§3.1.2、§5.11、§9.2 標出待 Amber 決定的事項（錯誤代碼優先序、IPC 觀察方式、`LaunchPlan` 語意），決定前維持 QA 現行寫法、不新增依賴（清單與推薦見 `docs/specs/2026-12-25-contract-batch-followups.md` 第 4 節）。狀態：**待 Amber 審核**。
+> 修訂 v3.5（2026-12-28，Spec 第二輪；依 QA 時點一回報與 #11 審查）：標題欄改為目前版本；§7.2 明定 `period-badge` 元素本身就是徽章（底色、文字色套在此元素，SVG 為其子孫節點），選中判斷的措辭改為 `aria-selected` 已是斷言依據（followups Q-13 已落實）；§3.1.4 補寫讀取失敗狀態拒絕寫入的驗收寫法（#25 AC-4、#26 AC-5）；§5.2 比照 §5.1 要求 `clipboard.writeText` 在呼叫當下取用（記錄器才攔得到）；§3.1.2、§5.11、§9.2 標出待 Amber 決定的事項（錯誤代碼優先序、IPC 觀察方式、`LaunchPlan` 語意），決定前維持 QA 現行寫法、不新增依賴（清單與推薦見 `docs/specs/2026-12-25-contract-batch-followups.md` 第 4 節）。狀態：與 v3.6 同一個 PR（#43）。
+> 修訂 v3.6（2026-12-28，Amber 2026-12-28 裁決 P-01～P-06 全部照 Spec 推薦）：§3.1.2 錯誤代碼優先序定案為 `locked` 最優先、入口先檢查狀態，並寫明副作用限制不論回傳哪個代碼都成立（P-01，資安觀察 A）；§5.11 定案 IPC 只用 `ipcRenderer.invoke`／`ipcMain.handle`、`installIpcMonitor` 放共用 helper、無產品端計數鉤子（P-02；§3.1.1 加指引，讓引用 §3 的 Issue 都涵蓋）；§9.2、§9.2.1、§9.5 定案 `mainScreen: false` 擴充定義（不新增 `keepOpeningPopup`，P-03）、`Launched.output`（P-04）、`onboarding: 'show'`（P-05）與 `meals` 未給／空陣列（P-06）的語意；§3.1.4 驗收寫法 (2) 加掛記錄器（資安觀察 B，QA 待辦 Q-30）；v3.5 的「待 Amber 決定」標記全部移除。狀態：**待 Amber 審核**。
 > 用途：#11–#28 共用的資料格式、preload API、測試用環境變數、測試鉤子、視窗尺寸、DOM／無障礙定位與測試啟動方式。各 Issue 只寫「依本文件 §N」加上該 Issue 特有的內容。
 > 依據：GitHub Issue #10–#28（規格唯一來源）、`docs/pm/prd.md` v0.8.1、`docs/pm/user-stories.md` v0.8.1、`docs/design/README.md`（含 §8）、`docs/specs/2026-12-21-spec-decisions.md`、`docs/security/`、main 已合併的 #10 程式（`src/main/index.ts`、`src/preload/index.ts`、`src/shared/test-overrides.ts`）、QA 在 `feat/11-*`～`feat/28-*` 各分支已 commit 的驗收測試（以下簡稱「QA 現行寫法」）。
 > 裁決紀錄見契約批次的 decisions（A-01、A-02、DC-01～DC-09、S-02）。標「待 UI/UX 確認」的項目不在契約內，測試不得依賴。
@@ -111,11 +112,11 @@
 
 ### 3.1 通則
 
-- **3.1.1** preload 以 `contextBridge.exposeInMainWorld('hunger', Object.freeze({...}))` 暴露**下表全部且只有下表**的方法（#10 資安基線：不暴露 `ipcRenderer` 或通用 `invoke`）。要新增方法須先回報主 agent 轉 Spec 修改本表。
-- **3.1.2** 每個方法都回傳 `Promise`，**不以 reject 表示業務失敗**：成功 resolve `{ ok: true, ... }`；失敗 resolve `{ ok: false, error: <錯誤代碼> }`。錯誤代碼只有：`'invalid-input'`（參數型別或規則不合）、`'duplicate-name'`、`'not-found'`（id 不存在）、`'write-failed'`、`'locked'`（目前狀態不允許這個動作：讀取失敗狀態下呼叫寫入類或 `retryMapLog()`，或讀取成功狀態下呼叫復原類，見 §3.1.4）、`'open-failed'`（`shell.openExternal` 回報失敗）。不回傳 `error.message`、錯誤碼字串（`EPERM` 等）或路徑。參數個數或型別不對時同樣 resolve `{ ok: false, error: 'invalid-input' }`，不得 throw。多個錯誤條件同時成立時（例如讀取失敗狀態下以不合法參數呼叫寫入類方法，`invalid-input` 對 `locked`）回傳哪一個代碼，**待 Amber 決定**（v3.5；followups 第 4 節 P-01）。決定前：讀取失敗狀態下以合法參數呼叫寫入類方法回傳 `locked` 的寫法照常成立（此時沒有載入任何餐點，不會判斷 `not-found`）；其他組合的回傳值，實作與測試都不得依賴。
+- **3.1.1** preload 以 `contextBridge.exposeInMainWorld('hunger', Object.freeze({...}))` 暴露**下表全部且只有下表**的方法（#10 資安基線：不暴露 `ipcRenderer` 或通用 `invoke`）。要新增方法須先回報主 agent 轉 Spec 修改本表。每個方法背後的 IPC 一律是 `ipcRenderer.invoke` 對 `ipcMain.handle`（§5.11，v3.6）。
+- **3.1.2** 每個方法都回傳 `Promise`，**不以 reject 表示業務失敗**：成功 resolve `{ ok: true, ... }`；失敗 resolve `{ ok: false, error: <錯誤代碼> }`。錯誤代碼只有：`'invalid-input'`（參數型別或規則不合）、`'duplicate-name'`、`'not-found'`（id 不存在）、`'write-failed'`、`'locked'`（目前狀態不允許這個動作：讀取失敗狀態下呼叫寫入類或 `retryMapLog()`，或讀取成功狀態下呼叫復原類，見 §3.1.4）、`'open-failed'`（`shell.openExternal` 回報失敗）。不回傳 `error.message`、錯誤碼字串（`EPERM` 等）或路徑。參數個數或型別不對時同樣 resolve `{ ok: false, error: 'invalid-input' }`，不得 throw。**多個錯誤條件同時成立時，`locked` 最優先**（v3.6，Amber 2026-12-28 裁決 P-01）：寫入類（W）、復原類（R）與 `retryMapLog()` 的請求進入 main 時，**先**檢查目前狀態（§3.1.4），狀態不允許就直接回傳 `{ ok: false, error: 'locked' }`，不解析參數、不查 id、不做名稱比對；所以讀取失敗狀態下以不合法參數或不存在的 id 呼叫寫入類方法，也一律回傳 `locked`。狀態允許時才做參數檢查（`invalid-input`）與其他判斷；`invalid-input`、`not-found`、`duplicate-name` 之間的順序依各 Issue。**優先序只決定回傳哪個代碼**：§3.1.4 的副作用限制（不寫任何檔案、不呼叫 `shell.openExternal`、不寫剪貼簿）是獨立的禁令，不論最後回傳哪個代碼都成立。
 - **3.1.3** 回傳的餐點物件形狀與 §2.2.2 相同（`{ id, name, periods, createdAt }`）。
 - **3.1.4** 「寫入類」方法（表中標 W）在餐點庫讀取失敗狀態（含「找不到餐點資料」）一律回傳 `{ ok: false, error: 'locked' }`，不寫任何檔案、不呼叫 `shell.openExternal`、不寫剪貼簿（#12、#25、SEC-C #2）。「復原類」（標 R：`retryLoad()`、`resetMeals()`）只在讀取失敗狀態（含「找不到餐點資料」）有效；在讀取成功狀態被呼叫一律回傳 `{ ok: false, error: 'locked' }`，不改名、不建新檔、不寫任何檔（Amber 2026-12-25 裁決；#25 AC-20、#26 AC-16）。另外，C3 `retryMapLog()` 在讀取失敗狀態（含「找不到餐點資料」）被呼叫時回傳 `{ ok: false, error: 'locked' }`，不動任何檔案（不刪、不改名、不建紀錄檔；SEC-C #2「錯誤畫面期間拒絕所有寫入」，#24「餐點庫讀取失敗時不處理紀錄檔」）。
-  - **驗收寫法**（v3.5，#25 AC-4、#26 AC-5，依 QA 現行寫法）：(1) §3.3 表 B1–B7 各以合法參數呼叫一次，斷言回傳 `{ ok: false, error: 'locked' }`，並以替換 `shell.openExternal`（§5.1）與 `clipboard.writeText` 的記錄器確認都沒有被呼叫；(2) 另以 §3.3.2 的名稱規則列舉 `window.hunger` 中的寫入類方法、以多種參數形狀呼叫，只斷言資料目錄（§2.7.4 涵蓋的名稱）沒有新增或修改，不斷言回傳值；(3) `retryMapLog()` 名稱不屬寫入類，另外直接呼叫並斷言 `locked`。`retryLoad()`、`resetMeals()` 在讀取失敗狀態是合法動作，不在 (1)(2) 內。記錄器能否攔到呼叫，取決於 §5.1、§5.2 的「呼叫當下取用」。
+  - **驗收寫法**（v3.5，#25 AC-4、#26 AC-5，依 QA 現行寫法）：(1) §3.3 表 B1–B7 各以合法參數呼叫一次，斷言回傳 `{ ok: false, error: 'locked' }`，並以替換 `shell.openExternal`（§5.1）與 `clipboard.writeText` 的記錄器確認都沒有被呼叫；(2) 另以 §3.3.2 的名稱規則列舉 `window.hunger` 中的寫入類方法、以多種參數形狀呼叫，斷言資料目錄（§2.7.4 涵蓋的名稱）沒有新增或修改，並沿用 (1) 的兩個記錄器斷言 `shell.openExternal`、`clipboard.writeText` 都沒有被呼叫（v3.6，資安觀察 B；QA 待辦 followups Q-30），不斷言回傳值；(3) `retryMapLog()` 名稱不屬寫入類，另外直接呼叫並斷言 `locked`。`retryLoad()`、`resetMeals()` 在讀取失敗狀態是合法動作，不在 (1)(2) 內。記錄器能否攔到呼叫，取決於 §5.1、§5.2 的「呼叫當下取用」。
 - **3.1.5** main 不主動推送任何資料變更給 renderer（不提供 `onXxx` 訂閱類 API）；renderer 只依自己呼叫的回應更新畫面。（測試鉤子 §5.3 依賴這條。）
 
 ### 3.2 時段 id
@@ -195,7 +196,11 @@
 - **5.8 離線**（#10 不變）：`session.defaultSession.enableNetworkEmulation({ offline: true })`。
 - **5.9 淺色外觀**（#28）：main 設 `nativeTheme.themeSource = 'light'`；BrowserWindow 的 `backgroundColor` 設 `#FFF7ED`（`getBackgroundColor()` 讀回 `#RRGGBB` 格式，測試以不分大小寫比對 `#FFF7ED`；官方說明只寫 Hex 格式、未寫大小寫）；`body` 有效背景 `#FFF7ED`；CSS 不寫 `prefers-color-scheme: dark` 樣式。
 - **5.10 stdout／stderr**（#23 AC-16）：main 不輸出餐點名稱與紀錄內容，含編碼後的名稱（`encodeURIComponent` 結果）與 Google Maps 網址（SEC-A #6）。
-- **5.11 觀察「沒有 IPC 呼叫」**（v3.5，**待 Amber 決定**，followups 第 4 節 P-02）：#21 AC-15、#28 AC-11 斷言「重新定位不觸發 IPC」，本文件沒有定義 IPC 通道名稱或計數鉤子；QA 現行寫法是兩個測試檔各自包裝 Electron 內部的 `ipcMain._invokeHandlers`（結構不在時明確失敗）。決定前維持現行寫法；實作不得新增測試專用的 IPC 計數程式。
+- **5.11 IPC 機制與「沒有 IPC 呼叫」的觀察**（v3.6，Amber 2026-12-28 裁決 P-02）：
+  - preload 呼叫 main 一律用 `ipcRenderer.invoke`（不用 `send`、`sendSync`、`postMessage`）；main 一律用 `ipcMain.handle` 註冊（不用 `ipcMain.on`、`ipcMain.once`）。§3.1.5 已規定 main 不主動推送，所以也沒有 `webContents.send`。IPC 通道名稱不在契約內，測試不得依賴。
+  - 理由：#21 AC-15、#28 AC-11 斷言「重新定位不觸發 IPC」，測試包裝 Electron 內部的 `ipcMain._invokeHandlers` 觀察每一次 invoke；全部 IPC 都經 `handle`，監看才不會漏算（若實作改用 `ipcMain.on`，監看會看不到而誤判通過）。內部結構不在時監看明確失敗（throw），不會默默通過。
+  - 監看 helper `installIpcMonitor` 由 QA 放在共用 `support/hunger-app.ts`（§9.5），各測試檔不再自行複製。
+  - 產品端不提供測試專用的 IPC 計數鉤子或程式路徑（打包版不多出測試用程式，同 §4.1.1 的方向）。
 
 ## §6 視窗尺寸
 
@@ -360,12 +365,16 @@ interface LaunchPlan {
   userDataDir?: string;                 // 沿用既有目錄（重開 App）；不給則新建暫存目錄
   beforeLaunch?: (userDataDir: string) => void; // 啟動前再放檔案（損毀檔、紀錄檔等）
   faults?: readonly string[];           // HUNGER_TEST_FAULTS（§4.3）
-  mainScreen?: boolean;                 // false：不等主畫面（錯誤畫面情境）；預設 true
+  mainScreen?: boolean;                 // false：只啟動並套用 size，不做 9.4 的其餘步驟（見 9.2.1）；預設 true
   size?: WindowSize;                    // 準備完成後調整尺寸（§6.2.4）；預設內容區 1280×800
 }
 ```
 
-- **9.2.1 待 Amber 決定的語意**（v3.5，followups 第 4 節 P-03～P-06）：`mainScreen: false` 是否也用於「開啟時的彈窗是受測對象」（#14 現行寫法；QA 曾提議另加 `keepOpeningPopup`）、`Launched` 是否加上 stdout／stderr 收集欄位 `output`（#23 AC-16 現行自行啟動、未經 `launchApp`，與 9.1 不一致）、`onboarding: 'show'` 時 `launchApp` 略過 9.4 哪些步驟、`meals` 未給（`undefined`）與空陣列的差別。決定前以 `support/hunger-app.ts` 現行行為為準：`meals` 未給＝不寫 `hunger-meals.json`，空陣列＝空餐點庫；`'show'` 只等分頁出現並調成內容區 1280×800，不略過引導、不關彈窗、不切分頁，有給 `size` 時仍套用；`mainScreen: false` 只在有給 `size` 時套用尺寸，不等分頁。
+- **9.2.1 `plan` 欄位語意**（v3.6，Amber 2026-12-28 裁決 P-03、P-05、P-06，照 `support/hunger-app.ts` 現行行為）：
+  - `meals`：**未給（`undefined`）＝不寫 `hunger-meals.json`**；空陣列＝寫 `{ "version": 1, "meals": [] }`（空餐點庫）。未給且 `onboarding` 為 `'completed'`＝「引導已完成但餐點庫不存在」，App 會停在「找不到餐點資料」畫面，所以必須搭配 `mainScreen: false`；`launchApp` 遇到「`meals` 未給、`onboarding` 為 `'completed'`、`mainScreen` 不是 `false`」時立即 throw 明確錯誤，不等到逾時（P-06）。
+  - `onboarding: 'show'`：不寫設定檔；允許 `meals` 未給或空陣列，非空時 throw。可再以 `beforeLaunch` 放入損毀的設定檔（#21 AC-16）。啟動後只等四個分頁出現並調成內容區 1280×800，**不略過引導、不關彈窗、不切分頁**（引導本身是受測對象）；有給 `size` 時仍套用（P-05）。
+  - `mainScreen: false`：只啟動並在有給 `size` 時套用尺寸，**不做 9.4 的等分頁、略過引導、關彈窗、切分頁**。用於錯誤畫面（#25、#26），或開啟時的彈窗／引導本身是受測對象（#14 開啟時跳窗）；測試自己等需要的畫面。不新增 `keepOpeningPopup` 之類的選項（P-03）。
+- **9.2.2 `Launched`**（v3.6，P-04）：`launchApp` 回傳 `{ app, page, userDataDir, output }`；`output` 為 `{ stdout: Buffer[]; stderr: Buffer[] }`，在 `electron.launch` 之後立刻開始收集 main 程序的輸出（#23 AC-16 用；只讀，不影響其他測試）。#23 改用 `launchApp`，不再自建啟動（9.1）。
 - **9.3 種子**：`meals` 有給時，啟動前寫 `hunger-meals.json`（§2.2，`id` 用 `m-0001` 起的流水號、`createdAt` 用固定基準時間每筆加 1 秒）；`onboarding: 'completed'` 時寫 `hunger-settings.json` `{ "version": 1, "onboardingCompleted": true }`。
   - 「空餐點庫」＝已完成的設定檔＋`{ "version": 1, "meals": [] }`（取代 #11 以「全新 userData」表示空庫的寫法；#21 之後全新 userData 會顯示引導）。
   - 「第一次使用」＝`onboarding: 'show'`、沒有任何資料檔。
@@ -373,7 +382,7 @@ interface LaunchPlan {
   - 「有效的餐點庫再弄壞」＝寫種子後在 `beforeLaunch` 覆寫（取代 #25 經畫面建立有效檔案的作法；`mutateMeals` 可直接改種子物件）。
   - 種子內容必須符合 §2.2；需要「不符 schema」的情境才故意寫錯。
 - **9.4 啟動後**：等四個分頁出現 → 調成內容區 1280×800 → `skipOnboardingIfShown(page, 1500)` → `dismissAnyPopup(page, 300 或 600)` → 切到 `tab` → 調成 `size`。種子已完成引導時引導不會出現，`skipOnboardingIfShown` 保留作保險。開啟時預選的時段依電腦時間，可能停在不足時段，所以 `dismissAnyPopup` 仍必要。
-- **9.5 共用 helper**（名稱沿用 QA 現行寫法）：`skipOnboardingIfShown(page, timeoutMs)`（看到「略過引導」就按）、`dismissAnyPopup(page, timeoutMs)`（名稱符合 `/(早餐|午餐|晚餐|宵夜)(還不能轉盤|只剩 \d 個餐點)/` 的 dialog 出現就按「稍後再說」）、`closeApp`、`applySize(app, page, size)`、`setFaults(app, faults)`／`liftFaults(app)`（§4.2.2）、`fakeOpenExternal(app, mode)`（§5.1）、`appFiles(dir)`（§2.7）。
+- **9.5 共用 helper**（名稱沿用 QA 現行寫法）：`skipOnboardingIfShown(page, timeoutMs)`（看到「略過引導」就按）、`dismissAnyPopup(page, timeoutMs)`（名稱符合 `/(早餐|午餐|晚餐|宵夜)(還不能轉盤|只剩 \d 個餐點)/` 的 dialog 出現就按「稍後再說」）、`closeApp`、`applySize(app, page, size)`、`setFaults(app, faults)`／`liftFaults(app)`（§4.2.2）、`fakeOpenExternal(app, mode)`（§5.1）、`appFiles(dir)`（§2.7）、`installIpcMonitor(app)`（§5.11，v3.6 由 #21、#28 的檔內複製搬入）。
 - **9.6** 驗收「經畫面新增」本身的測試（#12、#18 等）仍經畫面操作，不用種子取代受測行為。
 
 ## §10 Issue 引用對照
