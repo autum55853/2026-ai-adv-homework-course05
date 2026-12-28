@@ -38,6 +38,8 @@
 //  - 改名失敗的固定文字是頁面上的可見文字（不限定 role）。
 //  - 餐點的編輯入口名稱「編輯 〇〇」、分頁 [role="tab"]、操作引導的「略過引導」按鈕與「先選時段」標題，沿用 #12／#21。
 //  - 寫入類 preload API 的名稱沒有契約：AC-4 以「名稱開頭為寫入動詞」列舉 window.hunger（一層巢狀），排除重試／重新開始／確認類，並要求 addMeal 存在（沿用 #12）。
+//    另外（followups 補強）：契約 §3.3 標 W 的全部方法（addMeal、editMeal、updateMealPeriods、deleteMeal、completeOnboarding、openMaps、copyMealName）以合法參數逐一呼叫，
+//    斷言回傳值都是 { ok: false, error: 'locked' }（§3.1.4），並以記錄器確認沒有呼叫 shell.openExternal、沒有寫剪貼簿；參數不合法時 invalid-input 與 locked 誰優先契約沒有寫，所以不用不合法參數斷言回傳值。
 //  - 資料目錄「沒有新增或修改檔案」只比對 userData 根目錄中名稱像本 App 資料檔的項目（含暫存檔樣式），因為 Chromium 自己也會在 userData 寫檔。
 //  - 窄版：以 BrowserWindow.setSize(480, 600)（外框）縮小，沿用 #19。
 import * as crypto from 'node:crypto';
@@ -606,6 +608,64 @@ async function callRetryMapLog(page: Page): Promise<unknown> {
   });
 }
 
+// 契約 §3.3 表中標 W 的全部方法（B1–B7），各用符合契約型別的合法參數（id 符合 §2.2.2 格式；m-0001 是 §9.3 種子的第一筆）。
+// 讀取失敗狀態下一律回傳 { ok: false, error: 'locked' }（§3.1.4「一律」）；參數不合法時 invalid-input 與 locked 誰優先契約沒寫，所以這裡只用合法參數。
+const CONTRACT_WRITE_CALLS: ReadonlyArray<{ method: string; args: unknown[] }> = [
+  { method: 'addMeal', args: ['QA寫入測試', ['lunch']] },
+  { method: 'editMeal', args: ['m-0001', 'QA寫入測試', ['lunch']] },
+  { method: 'updateMealPeriods', args: ['m-0001', ['lunch', 'dinner']] },
+  { method: 'deleteMeal', args: ['m-0001'] },
+  { method: 'completeOnboarding', args: [] },
+  { method: 'openMaps', args: ['m-0001', 'lunch'] },
+  { method: 'copyMealName', args: ['m-0001'] },
+];
+
+// 逐一呼叫 CONTRACT_WRITE_CALLS，回傳「方法名稱 → 回傳值」；方法不存在為 'missing'、3 秒沒回應為 'timeout'、reject 為 'rejected:<例外名稱>'
+async function callContractWriteApis(page: Page): Promise<Record<string, unknown>> {
+  return page.evaluate(async (calls) => {
+    const api = (window as unknown as { hunger?: Record<string, unknown> }).hunger;
+    const out: Record<string, unknown> = {};
+    for (const { method, args } of calls) {
+      const fn = api?.[method];
+      if (typeof fn !== 'function') {
+        out[method] = 'missing';
+        continue;
+      }
+      try {
+        out[method] = await Promise.race([
+          (fn as (...a: unknown[]) => Promise<unknown>).apply(api, args),
+          new Promise((resolve) => setTimeout(() => resolve('timeout'), 3000)),
+        ]);
+      } catch (error) {
+        out[method] = `rejected:${error instanceof Error ? error.name : 'unknown'}`;
+      }
+    }
+    return out;
+  }, CONTRACT_WRITE_CALLS);
+}
+
+// 把 main 的 shell.openExternal 與 clipboard.writeText 換成記錄器（不真的開瀏覽器、不碰系統剪貼簿），供檢查「被拒絕的寫入類方法沒有副作用」（§3.1.4）
+async function watchSideEffects(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ shell, clipboard }) => {
+    const g = globalThis as unknown as { __qaSideEffects?: { open: string[]; clip: string[] } };
+    const record = { open: [] as string[], clip: [] as string[] };
+    g.__qaSideEffects = record;
+    shell.openExternal = async (url: string) => {
+      record.open.push(url);
+    };
+    clipboard.writeText = async (text: string) => {
+      record.clip.push(text);
+    };
+  });
+}
+
+async function readSideEffects(app: ElectronApplication): Promise<{ open: string[]; clip: string[] }> {
+  return app.evaluate(() => {
+    const g = globalThis as unknown as { __qaSideEffects?: { open: string[]; clip: string[] } };
+    return { open: [...(g.__qaSideEffects?.open ?? [])], clip: [...(g.__qaSideEffects?.clip ?? [])] };
+  });
+}
+
 // 在 renderer 呼叫復原類方法（契約 §3.3 R：retryLoad、resetMeals）；方法不存在回傳 'missing'
 async function callRecoveryApis(page: Page): Promise<{ resetMeals: unknown; retryLoad: unknown }> {
   return page.evaluate(async () => {
@@ -910,11 +970,19 @@ test('讀取失敗畫面期間拒絕所有寫入', async () => {
     const launched = await ctx.openError(seed.dir);
     const { app, page } = launched;
     await fakeOpenExternal(app);
+    await watchSideEffects(app);
     await settle(page, 800);
     expect(dataSnapshot(seed.dir), '剛開啟讀取失敗畫面：紀錄檔沒被處理、沒有新增任何檔案').toEqual(before);
 
     const called = await callWriteApis(page);
     expect(called, 'window.hunger.addMeal 應存在（沿用 #12 的假設）').toContain('addMeal');
+    // 上面的列舉只看資料目錄有沒有變；locked 語意另外逐一驗證：契約 §3.3 標 W 的全部方法以合法參數呼叫，一律回傳 { ok: false, error: "locked" }（§3.1.4），
+    // 且不呼叫 shell.openExternal、不寫剪貼簿
+    expect(
+      await callContractWriteApis(page),
+      '讀取失敗狀態呼叫契約 §3.3 標 W 的每個方法：回傳 { ok: false, error: "locked" }',
+    ).toEqual(Object.fromEntries(CONTRACT_WRITE_CALLS.map(({ method }) => [method, { ok: false, error: 'locked' }])));
+    expect(await readSideEffects(app), '被拒絕的寫入類方法不得呼叫 shell.openExternal、不得寫剪貼簿').toEqual({ open: [], clip: [] });
     // retryMapLog() 不在上面的列舉內（名稱含 retry，SAFE 排除；retryLoad／resetMeals 在讀取失敗狀態是合法動作）：另外直接呼叫（契約 §3.1.4）
     expect(await callRetryMapLog(page), '讀取失敗狀態呼叫 retryMapLog()：回傳 { ok: false, error: "locked" }').toEqual({ ok: false, error: 'locked' });
     await settle(page, 1500);
