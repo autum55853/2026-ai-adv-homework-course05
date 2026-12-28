@@ -20,6 +20,11 @@ Context: 資安 subagent 比對 16 份 Issue 修訂前後內文（`diff old new`
 Pitfall: rtk hook 會改寫 `diff`，每一份都顯示「Files are identical」，但兩邊檔案大小明明不同；「有差異」被誤報成「沒有差異」
 Fix: 派人比對檔案時明寫用 `rtk proxy diff ...` 或 `git diff --no-index`，並用檔案大小／`cmp` 交叉確認；不可只信 rtk 包裝後的 diff 輸出。
 
+## L-003 2026-12-28 tags: env, sandbox, qa, electron
+Context: QA 為 #37 開 feature branch 並實跑 Electron 驗收測試
+Pitfall: (1) 沙箱內 `git checkout -b <新分支> origin/main` 只做了一半：工作樹與 index 已換成 origin/main，HEAD 仍停在原分支，`git status` 顯示一堆假的 staged 刪除／修改，容易被誤 commit。(2) 沙箱內跑 `playwright test`（含 `xvfb-run`）會因 `Missing X server or $DISPLAY`、dbus socket `Operation not permitted` 讓 `electron.launch` 失敗，看起來像測試壞了。
+Fix: (1) 切分支依既有授權在沙箱外執行 `git switch <分支>` 補完，再用 `git status` 確認乾淨才動工；切完前不要 stage／commit。(2) Electron 整合測試用沙箱外的 `xvfb-run -a npx playwright test <檔>` 執行；失敗訊息出現 X server／dbus 就先判斷是沙箱而不是測試。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
