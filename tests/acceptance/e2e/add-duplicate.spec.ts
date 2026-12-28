@@ -34,8 +34,9 @@
 //  - 視窗尺寸：AC-14 以 `BrowserWindow.setSize(480, 600)` 設定含框架的外框（#10「測試工具契約」；官方文件：setSize 為外框、
 //    setContentSize 為內容區）；其餘測試的內容區尺寸以 `setContentSize(1280, 800)` 設定。
 //    窄版只檢查表單對話框：先在桌面寬度開啟表單再縮小視窗，因此不依賴 #27 的主畫面窄版版面。
-//  - 「儲存前後目前時段都不足 3 個」的情況 Issue 沒定義是否跳窗（§4.4 第 2 點只說「因此變成不足」），
-//    所以本檔所有「儲存」都安排在「目前時段儲存前後都足夠」或「儲存讓它從足夠變成不足」的情境，不斷言這種灰色地帶。
+//  - 「儲存前後目前時段都不足 3 個」的情況：Issue 規則「儲存前目前時段就已不足、儲存後仍不足時，不跳不足彈窗」
+//    （#14 規則 2「因此變成不足」＝操作前 ≥ 3、操作後 < 3）。其餘「儲存」都安排在「目前時段儲存前後都足夠」或
+//    「儲存讓它從足夠變成不足」的情境；「撞名儲存造成目前時段不足時跳窗」的結尾另以嚴格斷言驗證「前後都不足不跳窗」（followups Q-15）。
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -993,6 +994,33 @@ test('撞名儲存造成目前時段不足時跳窗', async () => {
     await expect(popup).toBeHidden();
     expect(await rowNames(page)).toEqual(['牛肉麵', '鍋貼']);
     expect(await badgeCounts(page)).toEqual({ 早餐: 0, 午餐: 2, 晚餐: 1, 宵夜: 0 });
+
+    // --- 儲存前目前時段就已不足（午餐 2 個）：「儲存時段」後數量不變或仍不足都不跳窗（Issue 規則、#14 規則 2；followups Q-15） ---
+    // 數量不變：「鍋貼」留在午餐、再加勾晚餐
+    const same = await openAdd(page);
+    await nameInput(same).fill('鍋貼');
+    await expectModifyMode(page);
+    expect(await checkedPeriods(same)).toEqual(['午餐']);
+    await periodBox(same, '晚餐').check();
+    await expectEnabledWithoutReason(same);
+    await saveButton(same).click();
+    await expect(same).toBeHidden();
+    await expectNoPopup(page, '午餐儲存前已不足，儲存後數量不變（2 個），不應跳窗');
+    expect(await badgeCounts(page)).toEqual({ 早餐: 0, 午餐: 2, 晚餐: 2, 宵夜: 0 });
+
+    // 仍不足：「牛肉麵」取消午餐、改勾晚餐（午餐 2 個變 1 個）
+    const shrink = await openAdd(page);
+    await nameInput(shrink).fill('牛肉麵');
+    await expectModifyMode(page);
+    expect(await checkedPeriods(shrink)).toEqual(['午餐']);
+    await periodBox(shrink, '午餐').uncheck();
+    await periodBox(shrink, '晚餐').check();
+    await expectEnabledWithoutReason(shrink);
+    await saveButton(shrink).click();
+    await expect(shrink).toBeHidden();
+    await expectNoPopup(page, '午餐儲存前已不足，儲存後仍不足（2 個變 1 個），不應再跳窗');
+    expect(await badgeCounts(page)).toEqual({ 早餐: 0, 午餐: 1, 晚餐: 3, 宵夜: 0 });
+    await expect(buttonNamed(page, SPIN)).toBeDisabled();
   } finally {
     cleanupError = await closeApp(launched);
   }
