@@ -965,6 +965,8 @@ test('找不到資料畫面期間拒絕所有寫入', async () => {
 
     const called = await callWriteApis(page);
     expect(called, 'window.hunger.addMeal 應存在（沿用 #12 的假設）').toContain('addMeal');
+    // 契約 §3.1.4 驗收寫法 (2)（followups Q-30）：列舉呼叫期間沿用 (1) 的記錄器，shell.openExternal 與 clipboard.writeText 都不得被呼叫（不斷言回傳值）
+    expect(await readSideEffects(app), '列舉呼叫寫入類方法期間不得呼叫 shell.openExternal、不得寫剪貼簿').toEqual({ open: [], clip: [] });
     // 上面的列舉只看資料目錄有沒有變；locked 語意另外逐一驗證：契約 §3.3 標 W 的全部方法以合法參數呼叫，一律回傳 { ok: false, error: "locked" }（§3.1.4，含找不到餐點資料），
     // 且不呼叫 shell.openExternal、不寫剪貼簿
     expect(
