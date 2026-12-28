@@ -1321,54 +1321,63 @@ test('切回時段與刪除其他餐點後結果扇區仍對準指針', async ()
 });
 
 test('結果保留但不足的時段第一次被切到時跳出結果保留彈窗', async () => {
-  test.setTimeout(180_000);
-  // 「牛肉麵」勾午餐與晚餐；午餐有 3 個、晚餐有 3 個。人在晚餐把「牛肉麵」的午餐勾選取消 → 午餐掉到 2 個，但目前時段（晚餐）仍足夠
-  const launched = await launchWithMeals({
-    meals: [
-      { name: '牛肉麵', periods: ['午餐', '晚餐'] },
-      ...only('午餐', ['滷肉飯', '排骨飯']),
-      ...only('晚餐', ['水餃', '炒麵']),
-    ],
-    tab: '午餐',
-  });
-  let cleanupError: unknown;
-  try {
-    const { page } = launched;
-    // 結果不能是「牛肉麵」（否則取消它的午餐勾選會清除結果）：午餐 3 個（牛肉麵、滷肉飯、排骨飯），指定第 2 個「滷肉飯」
-    const result = await spinForced(page, 1, 3, '滷肉飯');
+  // 結果可以是「牛肉麵」以外的任何一個午餐餐點（結果是「牛肉麵」時，取消它的午餐勾選會清除結果，不是本測試的情境）。
+  // 原本以真實亂數（spinUntil 轉到「不是牛肉麵」為止）時，每次執行隨機落在「滷肉飯」（建立順序第 2 個）或「排骨飯」（第 3 個）；
+  // forceNextResult 改成指定結果後，兩個各跑一輪（各自全新啟動），涵蓋範圍不小於原本（結果列在清單的位置、結果保留彈窗內文的名稱都不同）。
+  test.setTimeout(300_000);
+  const lunchOrder = ['牛肉麵', '滷肉飯', '排骨飯'] as const;
+  for (const index of [1, 2]) {
+    const resultName = lunchOrder[index];
+    await test.step(`結果是「${resultName}」（午餐第 ${index + 1}／${lunchOrder.length} 個）`, async () => {
+      // 「牛肉麵」勾午餐與晚餐；午餐有 3 個、晚餐有 3 個。人在晚餐把「牛肉麵」的午餐勾選取消 → 午餐掉到 2 個，但目前時段（晚餐）仍足夠
+      const launched = await launchWithMeals({
+        meals: [
+          { name: '牛肉麵', periods: ['午餐', '晚餐'] },
+          ...only('午餐', ['滷肉飯', '排骨飯']),
+          ...only('晚餐', ['水餃', '炒麵']),
+        ],
+        tab: '午餐',
+      });
+      let cleanupError: unknown;
+      try {
+        const { page } = launched;
+        // 結果不能是「牛肉麵」（否則取消它的午餐勾選會清除結果）：午餐 3 個（牛肉麵、滷肉飯、排骨飯），依輪次指定第 2 或第 3 個
+        const result = await spinForced(page, index, lunchOrder.length, resultName);
 
-    await selectEnoughTab(page, '晚餐');
-    await editAndSave(page, '牛肉麵', async (dialog) => {
-      await periodBox(dialog, '午餐').uncheck();
-      expect(await checkedPeriods(dialog)).toEqual(['晚餐']);
+        await selectEnoughTab(page, '晚餐');
+        await editAndSave(page, '牛肉麵', async (dialog) => {
+          await periodBox(dialog, '午餐').uncheck();
+          expect(await checkedPeriods(dialog)).toEqual(['晚餐']);
+        });
+        await expectNoPopup(page, '目前時段（晚餐）仍有 3 個，儲存後不應跳窗');
+        expect(await badgeCount(page, '午餐')).toBe(2);
+
+        // 這次開啟後第一次切到不足 3 個的午餐：跳出結果保留彈窗（規則 1，只換文案）
+        await tabOf(page, '午餐').click();
+        const popup = await expectKeptPopup(page, '午餐', 2, result.name);
+        await closeKeptPopup(popup);
+        await expectKeptNotEnough(
+          page,
+          { label: '午餐', k: 2, result, remaining: ['滷肉飯', '排骨飯'] },
+          '第一次切到午餐後',
+        );
+
+        // 同一時段這次開啟只跳一次：再切走再切回不會再跳
+        await selectEnoughTab(page, '晚餐');
+        await tabOf(page, '午餐').click();
+        await expect(page.getByText('午餐的餐點', { exact: true })).toBeVisible();
+        await expectNoPopup(page, '午餐這次開啟已跳過窗，切回不應再跳');
+        await expectKeptNotEnough(
+          page,
+          { label: '午餐', k: 2, result, remaining: ['滷肉飯', '排骨飯'] },
+          '切回午餐後',
+        );
+      } finally {
+        cleanupError = await closeApp(launched);
+      }
+      if (cleanupError) throw cleanupError;
     });
-    await expectNoPopup(page, '目前時段（晚餐）仍有 3 個，儲存後不應跳窗');
-    expect(await badgeCount(page, '午餐')).toBe(2);
-
-    // 這次開啟後第一次切到不足 3 個的午餐：跳出結果保留彈窗（規則 1，只換文案）
-    await tabOf(page, '午餐').click();
-    const popup = await expectKeptPopup(page, '午餐', 2, result.name);
-    await closeKeptPopup(popup);
-    await expectKeptNotEnough(
-      page,
-      { label: '午餐', k: 2, result, remaining: ['滷肉飯', '排骨飯'] },
-      '第一次切到午餐後',
-    );
-
-    // 同一時段這次開啟只跳一次：再切走再切回不會再跳
-    await selectEnoughTab(page, '晚餐');
-    await tabOf(page, '午餐').click();
-    await expect(page.getByText('午餐的餐點', { exact: true })).toBeVisible();
-    await expectNoPopup(page, '午餐這次開啟已跳過窗，切回不應再跳');
-    await expectKeptNotEnough(
-      page,
-      { label: '午餐', k: 2, result, remaining: ['滷肉飯', '排骨飯'] },
-      '切回午餐後',
-    );
-  } finally {
-    cleanupError = await closeApp(launched);
   }
-  if (cleanupError) throw cleanupError;
 });
 
 test('刪除其他餐點寫入失敗時結果與外觀不變', async () => {
