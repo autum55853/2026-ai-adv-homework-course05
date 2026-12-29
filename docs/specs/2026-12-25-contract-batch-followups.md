@@ -2,6 +2,8 @@
 
 > 建立：2026-12-25（Spec Creator）。來源：`docs/specs/test-contract.md` v3.1、PR #31（契約批次，已合併）、GitHub Issue #11–#28（已依契約批次草稿更新）。本檔由契約批次的 decisions 與 UI/UX 待辦整理而來。
 > 回填：2026-12-28（Spec Creator 第二輪）：Q-01～Q-09、Q-11～Q-23 依各 feature branch 的 commit 實測勾選（每項附 SHA）；Q-10 未完成；UX-01～UX-09 對照 PR #33 勾選。第二輪新增的待決事項與交 QA 待辦見第 4 節。
+> 回填：2026-12-28（Spec Creator 第三輪）：4.3 的 Q-24～Q-30 依 `git log origin/main..origin/feat/<N>`、PR #46（已合併）實測勾選（每項附 SHA）；資安檢查通過（`docs/security/2026-12-28-qa-q24-q30.md`）。Q-10 以 `gh issue view` 重查仍未完成。
+> 回填：2026-12-29（Spec Creator 第四輪）：5.3 的 Q-31 與 5.4 的 S-31a～S-31c、S-01～S-12 全部勾選（已處理者附查證依據）；契約升 v3.8（Amber 2026-12-29 核准，已隨 PR #50 合併）；新增交 QA 待辦 Q-32，見第 6 節。
 
 ## 使用方式
 
@@ -88,7 +90,7 @@
   - 改動：#12 合併後、#18 開工前，QA 在 #18 分支把 add-meal.spec.ts 的 AC-17 測試改為「進入修改既有餐點」；persistence.spec.ts 經查不需改。
   - 位置：`feat/12-add-meal:tests/acceptance/e2e/add-meal.spec.ts:731`；`feat/12-add-meal:tests/acceptance/e2e/add-meal.spec.ts:751`；`feat/12-add-meal:tests/acceptance/e2e/add-meal.spec.ts:782`
   - 依據：契約 §1.1
-  - 未完成（2026-12-28）：#12 尚未合併。順序：#11 合併 → #12 加 `ready` → Engineer 實作並合併 → #18 的 QA 在 #18 分支做本項
+  - 未完成（2026-12-28；第三輪以 `gh issue view` 重查：#11 OPEN、有 `ready`，#12 OPEN、只有 `qa-ready`）：#12 尚未合併。順序：#11 合併 → #12 加 `ready` → Engineer 實作並合併 → #18 的 QA 在 #18 分支做本項
 - [x] **Q-11**（#25、#26）#25／#26 的有效檔改用種子並可直接改種子物件
   - 改動：mutateMeals 改為直接修改 §2.2 種子物件（不再遞迴找字串），錯誤訊息「JSON 結構沒有契約」移除。
   - 位置：`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:880`
@@ -246,34 +248,140 @@
 
 ### 4.3 交 QA 待辦（Spec 不改 `tests/`）
 
-- [ ] **Q-24**（#28）`feat/28-narrow-onboarding-final:tests/acceptance/e2e/narrow-onboarding.spec.ts` 檔頭與註解的舊敘述（Issue #28「測試契約」第 4 點本輪已改）
+- [x] **Q-24**（#28）`feat/28-narrow-onboarding-final:tests/acceptance/e2e/narrow-onboarding.spec.ts` 檔頭與註解的舊敘述（Issue #28「測試契約」第 4 點本輪已改）
   - :5「額外測試（Issue 驗收測試欄沒列…之後由 Spec 補進驗收欄）」→ 這四個測試已是 #28 AC-5～AC-8，改成對應 AC 編號
   - :21「窄版步驟 2 的目標＝結果區的「新增〇〇餐點」」→ 補「目前時段已有 3 個以上時改指清單標題「新增餐點」（U-08，AC-10）」
   - :29、:102、:271「引導顯示中縮放視窗是否即時重排，Issue 沒定義／沒有契約」→ 已由 U-07 定案（#28 AC-11、契約 §7.10）；「下一步→上一步」重新進入的寫法仍成立，只改說明文字
   - 依據：Issue #28「測試契約」第 4 點、契約 §7.10
+  - 完成（2026-12-28 Spec 以 `git log origin/main..origin/feat/<N>` 實測）：#28 a2d3f4e（只改註解：檔頭改列 AC-5～AC-8、步驟 2 目標補 U-08／AC-10、三處即時重排說明改為 U-07 已定案；`git show` 確認無斷言或程式碼變動）
 - **共用 helper 的修改方式（Q-25～Q-27）**：`tests/acceptance/e2e/support/hunger-app.ts` 在 main 上、各 feature branch 都是同一份。Spec 建議比照 PR #39（`qa/support-hunger-app`），由 QA 開**一個** helper PR 一次完成 Q-25～Q-27 並合併到 main，各分支再 merge main 後改用；不要在多個 feature branch 各改 helper，以免像 Q-09 一樣要排合併順序。實際做法由主 agent／Amber 決定。
-- [ ] **Q-25**（#21、#28；P-02）把 `installIpcMonitor` 搬進共用 helper
+  - 已採此做法（2026-12-28）：helper PR #46（`qa/support-hunger-app-v36`，QA commit be43749）已合併到 main（0fc4a63）；#17、#21、#22、#23、#25、#26、#28 七個分支的 `support/hunger-app.ts` 與 `origin/main` 為同一個 blob（`git rev-parse` 比對）。
+- [x] **Q-25**（#21、#28；P-02）把 `installIpcMonitor` 搬進共用 helper
   - 改動：helper 新增並 export `installIpcMonitor(app)`（以及讀取呼叫紀錄的函式），寫法沿用兩檔現行版本（包裝 `ipcMain._invokeHandlers`，結構不在時 throw）；`onboarding.spec.ts`、`narrow-onboarding.spec.ts` 刪除檔內複製、改 import。斷言不變。
   - 位置：`feat/21-onboarding:tests/acceptance/e2e/onboarding.spec.ts:1195`；`feat/28-narrow-onboarding-final:tests/acceptance/e2e/narrow-onboarding.spec.ts:828`
   - 依據：契約 §5.11、§9.5（v3.6）
-- [ ] **Q-26**（#23；P-04）`Launched` 加 `output`，#23 AC-16 改用 `launchApp`
+  - 完成（2026-12-28 Spec 以 `git log origin/main..origin/feat/<N>` 與 PR #46 實測）：helper be43749（export `installIpcMonitor`、`ipcCalls`，結構不在時 throw）、#21 5e73297、#28 b049894（兩檔刪除檔內複製、改 import）
+- [x] **Q-26**（#23；P-04）`Launched` 加 `output`，#23 AC-16 改用 `launchApp`
   - 改動：helper 的 `Launched` 加 `output: { stdout: Buffer[]; stderr: Buffer[] }`，`launchApp` 在 `electron.launch` 之後立刻掛 `app.process()` 的 stdout／stderr；`map-log.spec.ts` 刪除 `launchWithOutputCapture` 與 `LaunchedWithOutput`，AC-16 改用 `launchApp` 的 `output`。斷言不變（含 Q-16 的編碼後名稱與網址）。
   - 位置：`feat/23-map-log:tests/acceptance/e2e/map-log.spec.ts:63`；`feat/23-map-log:tests/acceptance/e2e/map-log.spec.ts:249`
   - 依據：契約 §9.1、§9.2.2（v3.6）
-- [ ] **Q-27**（共用 helper；P-06）`launchApp` 誤用防呆
+  - 完成（2026-12-28 Spec 以 `git log origin/main..origin/feat/<N>` 與 PR #46 實測）：helper be43749（`Launched.output`，`electron.launch` 後立刻收集 stdout／stderr）、#23 6761ba2（刪除 `launchWithOutputCapture`／`LaunchedWithOutput`，AC-16 改用 `launchApp` 的 `output`）
+- [x] **Q-27**（共用 helper；P-06）`launchApp` 誤用防呆
   - 改動：`meals` 未給、`onboarding` 為 `'completed'`（含預設）且 `mainScreen` 不是 `false` 時，`launchApp` 立即 throw 明確錯誤（說明要給 `meals: []` 或 `mainScreen: false`），不等分頁逾時。
   - 位置：`main:tests/acceptance/e2e/support/hunger-app.ts:89`（`writeSeeds`）或 `:120`（`launchApp` 開頭）
   - 依據：契約 §9.2.1（v3.6）
-- [ ] **Q-28**（#22；P-07）AC-13 (f) 收斂成「main 真值」單一斷言
+  - 完成（2026-12-28 Spec 以 PR #46 實測）：helper be43749（`meals` 未給、`onboarding` 為 `'completed'`（含預設）且 `mainScreen !== false` 時在啟動前 throw，訊息指引改給 `meals: []` 或 `mainScreen: false`）
+- [x] **Q-28**（#22；P-07）AC-13 (f) 收斂成「main 真值」單一斷言
   - 改動：(f) 午餐 3 個、刪掉結果本身後點過期結果卡：只接受「不足 3 個」外觀（「轉盤！」停用、有不足提示），並斷言清單不再有被刪的餐點、午餐徽章為 2；移除兩種解讀擇一的寫法與 annotation。
   - 位置：`feat/22-open-maps:tests/acceptance/e2e/open-maps.spec.ts:985`、`:1036`
   - 依據：Issue #22 規則與 AC-13（P-07）
-- [ ] **Q-29**（#17；P-08，可選）AC-10 宵夜刪除改斷言不跳窗
+  - 完成（2026-12-28 Spec 以 `git log origin/main..origin/feat/<N>` 實測）：#22 73aa7e7（只接受「不足 3 個」外觀，加斷言清單不再有被刪的餐點、午餐徽章為 2；兩種解讀擇一的寫法與 annotation 已移除）
+- [x] **Q-29**（#17；P-08，可選）AC-10 宵夜刪除改斷言不跳窗
   - 改動：刪除唯一的「鹹酥雞」後，把 `dismissNotEnoughPopup(page)` 改成斷言不出現「宵夜還不能轉盤」（觀察時間依契約 §8.4），焦點直接在清單標題「新增餐點」。
   - 位置：`feat/17-delete-meal:tests/acceptance/e2e/delete-meal.spec.ts:1189`
   - 依據：Issue #17 AC-10（P-08）、#14 規則 2
-- [ ] **Q-30**（#25、#26；資安觀察 B）驗收寫法 (2) 也掛記錄器
+  - 完成（2026-12-28 Spec 以 `git log origin/main..origin/feat/<N>` 實測）：#17 a750bcf（`dismissNotEnoughPopup` 改 `expectNoPopup`，焦點斷言不變）
+- [x] **Q-30**（#25、#26；資安觀察 B）驗收寫法 (2) 也掛記錄器
   - 改動：`callWriteApis` 列舉呼叫期間沿用 (1) 的 `shell.openExternal`、`clipboard.writeText` 記錄器，結束後斷言兩者都沒有被呼叫（目前 (2) 只斷言資料目錄沒變）。
   - 位置：`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:693`；`feat/26-meals-missing:tests/acceptance/e2e/data-missing.spec.ts:562`
   - 依據：契約 §3.1.4 驗收寫法 (2)（v3.6）、`docs/security/2026-12-28-pr-spec-revision-round2.md` 觀察 B
+  - 完成（2026-12-28 Spec 以 `git log origin/main..origin/feat/<N>` 實測）：#25 e4c214f、#26 91aff36（`callWriteApis` 後斷言 `readSideEffects` 為 `{ open: [], clip: [] }`）
 - P-09、P-10 不需要改測試（P-09 的斷言已在 67a038e、ef9565e、e955f5a；P-10 只改 Issue 內文）。
+
+## 5. 第三輪 Spec 修訂（2026-12-28）
+
+> 來源：Amber 2026-12-28 核准 Spec 第三輪回報的第 1～4 項（主 agent 轉達）。第 5 項（契約標頭 v3.6「待 Amber 審核」）Amber 未明確核准，v3.6 那行維持原樣。
+
+### 5.1 裁決
+
+| # | 問題 | 決定 | 影響 |
+|---|---|---|---|
+| D1 | #37 由引導第 3 步「開始新增餐點」開啟的表單一般關閉後焦點 | 清單標題「新增餐點」；補到 3 個時也不套用缺口 (b) | #37、契約 §7.6、§7.10 |
+| D2 | #37 是否含第一次自動顯示的引導 | 納入，仍放 #37、不改 #21；相依維持 #21、#18；新增 AC-4（0 個餐點、第一次引導，取消與新增成功各一次） | #37 |
+| D3 | #37 驗收測試檔 | 新檔 `tests/acceptance/e2e/onboarding-form-focus.spec.ts`（只寫在 Issue 內文，由 QA 撰寫） | #37 |
+| D4 | #16、#17 的 §10 與標頭是否補 §7.6 | 補（比照 v3.4 #18）；刪 #17 內文過時句「契約 §7.8 原標…契約條文待同步」 | #16、#17、契約 §10 |
+
+### 5.2 本輪已改
+
+- 契約 v3.7（`docs/specs/test-contract.md`，**定稿（Amber 2026-12-29 核准）**；已隨 PR #47 合併）：標題欄改 v3.7、新增 v3.7 修訂紀錄；§7.6 末句註明由引導開啟的表單不受結果區規則（含缺口 (b)）影響；§7.10 標題加 #37，並補一條「由第 3 步『開始新增餐點』開啟的新增表單關閉後的焦點」；§10 #16、#17 列補 §7.6，新增 #37 列（§7.1.3、§7.3、§7.6、§7.10、§9）。
+- GitHub Issue（`gh issue edit`，原內文備份在本機暫存目錄，不進 repo）：
+  - #37：標題移除「（建議答案，待 Amber 審核）」並改為涵蓋第一次引導；內文移除待審標記、契約改 v3.7、規則改寫為已核准並註明寫在 §7.10、標頭補 §7.6、錯誤表加第一次引導兩列、新增 AC-4、驗收測試改放 `onboarding-form-focus.spec.ts`、估點 1 → 2、平台驗證加第一次引導、DoD 勾選 Amber 審核。本地草稿 `docs/specs/issues/17-onboarding-form-close-focus.md` 同步（與線上逐字相同，`validate_issue.py` PASS）。
+  - #16：「測試契約」標頭補 §7.6。
+  - #17：「測試契約」標頭補 §7.6；刪除「（契約 §7.8 原標「待 UI/UX 確認、測試不得依賴」，已由 U-04 定案，契約條文待同步）」，改為「（契約 §7.8）」。
+- `ready` 未加在 #37：#37 的相依 #21、#18 尚未合併，也還沒有 QA 驗收測試與 `qa-ready`；依 Issue「開工前置」與 spec-issue-creator 規則，要等這兩項完成後由主 agent 加（已回報主 agent）。
+
+### 5.3 交 QA 待辦（Spec 不改 `tests/`）
+
+- [x] **Q-31**（#37）新增 `tests/acceptance/e2e/onboarding-form-focus.spec.ts`，寫 AC-1～AC-4 四個測試（名稱見 #37「驗收測試」欄），commit 到 #37 的 feature branch 並在 Issue 留言寫明分支名稱，完成後加 `qa-ready`。不得修改 #21 分支的 `onboarding.spec.ts`。完成：`feat/37-onboarding-form-focus` QA commit `3c39d938c70abc43fd8ed70dcdd535ff3d4cf956`（分支最新為 6936caa，之後只有文件／lessons commit）；`onboarding-form-focus.spec.ts` 共 4 個測試；已 push、已加 `qa-ready`；PR 待 Engineer 實作後才開（QA 時點一不開 PR，L-004）。
+  - 依據：Issue #37、契約 §7.10（v3.7）
+- #16、#17 只補契約引用，不需改測試（#16 AC-16、#17 AC-11 的斷言已在各分支）。
+
+### 5.4 交 Spec 待辦（QA → Spec Creator，2026-12-29）
+
+> 來源：QA Q-31 完成（#37 驗收測試）後的交棒。Spec 只改契約、Issue 與本文件，不改 `tests/`、不改 #21 分支的 `onboarding.spec.ts`。PR #47（契約 v3.7）已於 2026-12-29 合併（merge commit `73bc8ed`），請從最新 main 開分支。QA 證據：Issue #37 留言；分支 `feat/37-onboarding-form-focus`（已 push、已加 `qa-ready`）。
+
+**A. Q-31 完成後的三項（Amber 2026-12-29 已裁決，只剩寫入）**
+
+- [x] **S-31a** 契約 `docs/specs/test-contract.md` §7.3 補一句：清單標題的「新增餐點」按鈕位於清單面板（`meal-list-panel`）之內，焦點與定位測試以此為準。v3.7 修訂紀錄補一行，版號不升。（來源：QA 疑點 1，測試沿用 #17 的假設，按鈕若放在面板外測試會紅。） → 完成：契約 v3.8 §7.3「新增餐點」一條（因本輪另有新規則需升 v3.8，記在 v3.8 修訂紀錄，v3.7 核准內容不動）。
+- [x] **S-31b** Issue #37 補明文「結果區『轉盤！』可按」於 AC-3（午餐 2 個補到 3 個）或錯誤表「重看後新增成功、補到 3 個」列；測試已有此斷言（#14 行為），Amber 決定保留。本地草稿 `docs/specs/issues/17-onboarding-form-close-focus.md` 與線上內文同步，`validate_issue.py` PASS，並以 `cmp` 或 `git diff --no-index` 確認逐字一致（rtk 會改寫 `diff`，見 L-002）。 → 完成：#37 AC-3 與錯誤表「重看後新增成功、補到 3 個」列補「結果區的『轉盤！』可按（#14 行為）」，另把測試契約版號改 v3.8、DoD 註明 v3.7 已核准；本地草稿 `validate_issue.py` PASS，`gh issue edit 37` 後抓回線上內文與草稿 `cmp` 逐字相同。
+- [x] **S-31c** 本文件 §5.3 的 Q-31 勾成 `[x]`，句尾註明「`feat/37-onboarding-form-focus` `3c39d938c70abc43fd8ed70dcdd535ff3d4cf956`；`onboarding-form-focus.spec.ts` 共 4 個測試；已 push、已加 `qa-ready`；PR 待 Engineer 實作後才開（QA 時點一不開 PR，L-004）」。 → 完成：§5.3 Q-31 已勾，寫「QA commit 3c39d93」並註明分支最新 6936caa。
+
+**B. QA 累積、尚未處理的 Spec 待辦（來源：Notion「⑥ QA 階段」頁「待 Spec 彙整」）**
+
+先查證是否已被前幾輪處理，已處理的只勾選不重做；需要 Amber 裁決者列問題回報主 agent。
+
+- [x] **S-01** #11 與契約 §7.2：補「`period-badge` 元素本身即為徽章 pill，錯誤樣式的底色與文字色套在此元素本身，SVG 為其子孫節點」；Issue 內「QA 驗收測試」行舊 SHA `94d6d68` 改為現行遠端 SHA（以 `git ls-remote` 查證）並移除「契約批次定稿後 QA 同步」過時字樣。 → 已處理，只勾選（2026-12-29 Spec 第四輪查證）：契約 §7.2 徽章條（v3.5）已有；#11「QA 驗收測試」為 293493b，與 `git ls-remote` 的 `feat/11-period-preselect` 最新相同；「契約批次定稿後 QA 同步」字樣已不存在。
+- [x] **S-02** #12 Issue 關聯段舊 SHA `e109953` 改為 `56194df`（或現行遠端 SHA）。 → 已處理，只勾選（2026-12-29 Spec 第四輪查證）：#12 為 56194df，與 `feat/12-add-meal` 遠端最新相同。
+- [x] **S-03** #21 驗收欄新增 AC-16，寫入 Q-12 的測試名稱「設定檔損毀且餐點庫為空時顯示引導且餐點庫不受影響」。（先查線上 #21 是否已有，2026-12-28 記錄為「已有、一致」則只勾選。） → 已處理，只勾選（2026-12-29 Spec 第四輪查證）：線上 #21 已有 AC-16 與對應驗收測試。
+- [x] **S-04**（需 Amber 裁決）#22 AC-13「目前餐點數」是 renderer 畫面清單或 main 真值；QA 現採「分別驗證」，建議查無 id 後 renderer 以唯讀 IPC 重讀。 → 已結案（Amber 2026-12-29 確認）：即 P-07（§4.2），#22 規則與 AC-13 已寫入，Q-28 完成（73aa7e7）。
+- [x] **S-05**（需 Amber 裁決）#25／#26：參數不合法時 `invalid-input` 與 `locked` 的優先序。 → 已結案（Amber 2026-12-29 確認）：即 P-01，契約 §3.1.2（v3.6）；本輪另在 #25 AC-4、#26 AC-5 補引用 §3.1.2（可選補充，Amber 同意）。
+- [x] **S-06**（需 Amber 裁決）#17 AC-10：宵夜 1 個刪除後是否仍跳不足彈窗；#28 AC-10：窄版是否 sticky 頁首。 → 已結案（Amber 2026-12-29 確認）：#17 AC-10 即 P-08（Q-29 完成，a750bcf）；#28 AC-10 依 `docs/design/README.md` §8.3「窄版頁首不固定」，已寫入 #28 規則與 AC-10。
+- [x] **S-07** #28 Issue 規則第 4 點的舊敘述；`narrow-onboarding.spec.ts` 檔頭舊敘述屬 QA（Q-24 已處理，查證後勾選）。 → 已處理，只勾選（2026-12-29 Spec 第四輪查證）：#28「測試契約」第 4 點已是 U-07 定案後的敘述；檔頭舊敘述 Q-24 已完成（a2d3f4e）。
+- [x] **S-08**（需 Amber 裁決）契約未定處：IPC 計數鉤子（`installIpcMonitor`／`ipcCalls`）通道名稱與語意、`keepOpeningPopup`、`Launched.output`、`onboarding:'show'` 語意、`meals: undefined` 語意、`forceNextResult` 一次性語意（提前被吃掉）、Q-04 殘餘（App 暫存檔命名須照 §2.6.2）。 → 完成：P-02～P-06 已於 v3.6 定案；`forceNextResult` 一次性語意 → Amber 2026-12-29 裁決 S-08a＝A，契約 v3.8 §4.4.2；Q-04 殘餘 → S-08b＝A，契約 v3.8 §2.7.3，helper 部分交 QA（§6.3 Q-32）。
+- [x] **S-09** 契約小修：§7.2 第 238 行「可加嚴為 aria-selected」措辭（Q-13 已落實）；標題欄寫 v3 與 3.4 修訂行不一致；v3.6／v3.7 標頭仍寫「待 Amber 審核」，是否已核准須 Amber 明講（L-001），不可自行改。 → 完成：§7.2 措辭（v3.5）與標題欄（v3.5）已處理；Amber 2026-12-29 明確核准契約 v3.6、v3.7，兩行狀態改為「定稿（Amber 2026-12-29 核准）；已隨 PR #44／#47 合併」；另更正 v3.5 狀態誤寫的 PR 編號（v3.5＝PR #43、v3.6＝PR #44）。
+- [x] **S-10** 本文件勾選回填：Q-13、Q-14 仍 `[ ]`；Q-24～Q-30 核對（證據：Notion「⑥ QA 階段」頁與各分支 commit）。Q-10 仍卡在 #11、#12 實作合併，保持未勾。 → 已處理，只勾選（2026-12-29 Spec 第四輪查證）：Q-13、Q-14、Q-24～Q-30 都已是 `[x]`；Q-10 依規定保持未勾。
+- [x] **S-11** 契約 §3.3 A1 與 #22 寫明 `getInitialState()` 與 main locked 狀態為同一份（資安觀察 A）。 → 完成（Amber 2026-12-29 同意 Spec 寫法）：契約 v3.8 新增 §3.3.4；#22 規則該句主詞改為「renderer 與 main 都」並引用 §3.3.4，不規定快取或重讀。
+- [x] **S-12** #16／#17 §7.6 引用：已併入契約 v3.7（PR #47），查證後勾選。 → 已處理，只勾選（2026-12-29 Spec 第四輪查證）：契約 §10 #16、#17 列已含 §7.6（v3.7）。
+
+**給 Spec Creator 的提醒**：L-003（沙箱內切分支只做一半、Electron 測試要在沙箱外用 `xvfb-run`）與 L-004（QA 時點一不開 PR）在分支 `feat/37-onboarding-form-focus` 的 `ops/lessons.md`，尚未進 main；#37 沒有 `ready`（等 #21、#18 合併），不要加。
+
+## 6. 第四輪 Spec 修訂（2026-12-29）
+
+> 來源：§5.4 交 Spec 待辦的盤點，以及 Amber 2026-12-29 的裁決（主 agent 轉達）。本節只記本輪改了什麼、交 QA 的待辦。
+
+### 6.1 裁決
+
+| # | 問題 | 決定 | 套用位置 |
+|---|---|---|---|
+| S-08a | `forceNextResult` 只生效一次，renderer 若在別處呼叫 `Math.random` 會吃掉指定值 | A：契約明定每次按下轉盤 renderer 恰好呼叫一次 `Math.random` 作為 `pickIndex` 參數，轉盤動畫與其他 renderer 程式不得呼叫 | 契約 §4.4.2（v3.8） |
+| S-08b | 暫存檔殘留只認 §2.6.2 的檔名，App 命名錯誤又沒清掉時測試會默默通過 | A：`hunger-` 開頭但不屬 §2.7.1～2.7.3 的項目一律視為非預期檔案，測試應失敗 | 契約 §2.7.3（v3.8）；helper 交 QA（6.3 Q-32） |
+| S-09 | 契約 v3.6、v3.7 狀態仍為「待 Amber 審核」 | Amber 明確核准 v3.6、v3.7 | 契約標頭 v3.6、v3.7 兩行 |
+| S-11 | A1 回傳狀態與 main 判斷 `locked` 的狀態是否同一份（資安觀察 A） | 照 Spec 寫法：要求同一份，不規定快取或重讀 | 契約 §3.3.4（v3.8）；#22 規則 |
+| S-04、S-05、S-06 | — | 依盤點視為已結案（P-07、P-01、P-08、設計 §8.3）；S-05 可選補充照做 | #25 AC-4、#26 AC-5 |
+
+### 6.2 本輪已改
+
+- 契約 v3.8（`docs/specs/test-contract.md`，**定稿（Amber 2026-12-29 核准）；已隨 PR #50 合併**）：標題欄改 v3.8、新增 v3.8 修訂紀錄；v3.5 狀態更正為「已隨 PR #43 合併」；v3.6、v3.7 狀態改為定稿（Amber 2026-12-29 核准）；§2.7.3 新增「非預期檔案」（S-08b）；§3.3.4 新增 A1 與 `locked` 同一份狀態（S-11）；§4.4.2 補恰好呼叫一次 `Math.random`（S-08a）；§7.3 補「新增餐點」按鈕位於 `meal-list-panel` 之內（S-31a）。
+- GitHub Issue（`gh issue edit`，原內文備份在本機暫存目錄，不進 repo；改完以 `gh issue view --json body` 抓回與送出的檔案 `cmp` 逐字相同，`validate_issue.py` 改前改後皆 PASS）：
+  - #37：AC-3 與錯誤表補「結果區的『轉盤！』可按（#14 行為）」（S-31b）；測試契約版號 v3.7 → v3.8；DoD 註明契約 v3.7 已核准。本地草稿 `docs/specs/issues/17-onboarding-form-close-focus.md` 同步。
+  - #22：規則段「重讀回應不是 `ok` 時」的主詞改為「renderer 與 main 都」，並引用契約 §3.3.4（S-11）；AC-13 驗收測試列刪除「（QA 待辦）」（Q-28 已完成）。
+  - #25 AC-4、#26 AC-5：補「不論參數是否合法、id 是否存在，`locked` 最優先，契約 §3.1.2」（S-05 可選補充）。
+  - #22、#25、#26 的本地草稿（`13-open-google-maps.md`、`15a-load-error-reset.md`、`15b-data-missing.md`）自契約批次起就與線上內文不同步，線上為準，本輪沒有改本地草稿。
+- `ready` 未變動：#37 仍沒有 `ready`（相依 #21、#18 未合併）。
+
+### 6.3 交 QA 待辦（Spec 不改 `tests/`）
+
+- [ ] **Q-32**（共用 helper，以及有自建暫存檔判定的分支；S-08b）非預期 `hunger-` 檔案要讓測試失敗
+  - 改動：`appFiles()` 新增 `unexpected` 欄位＝以 `hunger-` 開頭、但不屬正式檔（§2.7.1）、舊檔（§2.7.2）、暫存檔（§2.7.3 正規表示式）的項目；檢查暫存檔殘留或檔案清單的測試一併斷言 `unexpected` 為空。各分支自建的 `TEMP_FILE_RE` 殘留判定也要涵蓋非預期檔案（建議改用 helper 的 `appFiles()`）。
+  - 位置（證據，2026-12-29 以 `git grep` 查得）：
+    - `main:tests/acceptance/e2e/support/hunger-app.ts:322`（`TEMP_FILE_RE`）、`:340-348`（`appFiles()`，目前只有 `all`／`formal`／`backups`／`tempResidue`）
+    - 自建 `TEMP_FILE_RE`：`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:37`、`feat/16-edit-meal:tests/acceptance/e2e/edit-meal.spec.ts:384`、`feat/17-delete-meal:tests/acceptance/e2e/delete-meal.spec.ts:383`、`feat/18-duplicate-name:tests/acceptance/e2e/add-duplicate.spec.ts:423`、`feat/19-write-failure:tests/acceptance/e2e/write-failure.spec.ts:264`、`feat/21-onboarding:tests/acceptance/e2e/onboarding.spec.ts:454`
+    - 已用 `appFiles()`：`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:390`（斷言 `all` 等於完整清單，已能抓到非預期檔案）、`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:684`、`:1020`
+  - 依據：契約 §2.7.3（v3.8，Amber 2026-12-29 裁決 S-08b）
+  - 建議做法：比照 Q-25～Q-27，由 QA 開一個 helper PR 加 `unexpected`，各分支 merge main 後改用；實際做法由主 agent／Amber 決定。這是收緊斷言，不放寬既有測試。
+  - 進度（QA，2026-12-29）：
+    - [x] 第一步：共用 helper 完成（本機分支 `qa/support-hunger-app-v38`，尚未 push、尚未開 PR，待資安檢查與 Amber push）：`appFiles()` 新增 `unexpected`（`all`、`formal`、`backups`、`tempResidue` 語意不變）；自測 `tests/acceptance/unit/support-app-files.test.ts`（6 個測試，改回舊 helper 時 6 個全紅）。main 上沒有其他測試用 `appFiles()` 檢查暫存檔殘留，無須收緊。
+    - [ ] 第二步：各分支 merge main 後改用 helper（`feat/12-add-meal`、`feat/16-edit-meal`、`feat/17-delete-meal`、`feat/18-duplicate-name`、`feat/19-write-failure`、`feat/21-onboarding`；`feat/25-meals-corrupt` 視情況補 `unexpected` 斷言）。**未做**，須等 helper 合併進 main。
+    - 盤點發現：上述六分支自建的殘留判定其實已含非預期檔案（`TEMP_FILE_RE.test(name) || (name.startsWith('hunger-') && !OFFICIAL_FILES.includes(name) && !OLD_FILE_RE.test(name))`），所以現況不是「漏判」，第二步的目的是去除重複、讓判定只在 helper 一處維護。
+- S-08a（§4.4.2）是 Engineer 的實作限制，不需要改測試：`forceNextResult`（`main:tests/acceptance/e2e/support/hunger-app.ts:360`）的一次性寫法維持不變；目前 `src/renderer` 沒有任何 `Math.random` 呼叫（`git grep` 查無）。
+- S-11（§3.3.4）不需要改測試：#22 AC-13 (f) 已斷言 main 真值（Q-28）。
