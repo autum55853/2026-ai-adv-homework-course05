@@ -4,7 +4,8 @@
 //
 // 對應契約條文：
 //  - §9.2 LaunchPlan 形狀、§9.3 種子、§9.4 啟動後的步驟、§9.5 共用 helper
-//  - §2.2 hunger-meals.json、§2.3 hunger-settings.json（種子格式）、§2.6.2／§2.7 App 檔案辨識（appFiles）
+//  - §2.2 hunger-meals.json、§2.3 hunger-settings.json（種子格式）、§2.6.2／§2.7 App 檔案辨識（appFiles；
+//    v3.8 §2.7.3 非預期檔案＝AppFiles.unexpected，followups Q-32）
 //  - §4.2.2 setFaults／liftFaults、§4.4.3 forceNextResult（Q-18）、§5.1 fakeOpenExternal、§6.2.4 applySize
 //  - §5.11 installIpcMonitor／ipcCalls（v3.6，followups Q-25）、§9.2.1 plan 欄位語意與誤用防呆（Q-27）、§9.2.2 Launched.output（Q-26）
 //
@@ -325,7 +326,7 @@ const BACKUP_FILE_RE = /^hunger-(map-log|meals)\.corrupt-\d{8}-\d{6}(-\d+)?\.jso
 const FORMAL_FILES: readonly string[] = ['hunger-meals.json', 'hunger-settings.json', 'hunger-map-log.json'];
 
 export interface AppFiles {
-  // §2.7.4 涵蓋的所有項目（正式檔、舊檔、暫存檔殘留，以及任何以 hunger- 開頭的項目），已排序
+  // §2.7.4 涵蓋的所有項目（正式檔、舊檔、暫存檔殘留、非預期檔案，以及任何以 hunger- 開頭的項目），已排序
   all: string[];
   // §2.7.1 正式檔（存在者）
   formal: string[];
@@ -333,17 +334,24 @@ export interface AppFiles {
   backups: string[];
   // §2.7.3 暫存檔殘留（符合 §2.6.2 的項目）
   tempResidue: string[];
+  // §2.7.3 非預期檔案（v3.8，Amber 2026-12-29 裁決 S-08b）：以 hunger- 開頭、但不屬正式檔（§2.7.1）、舊檔（§2.7.2）、
+  // 暫存檔（§2.7.3 正規表示式）任一種的項目，已排序。例：命名錯誤的暫存檔 hunger-meals.json.tmp。
+  // 檢查 App 檔案（暫存檔殘留、檔案清單）的測試必須一併斷言它為空（expect(files.unexpected).toEqual([])），
+  // 否則 App 的暫存檔若未照 §2.6.2 命名又沒清掉，會因為正規表示式比對不到而默默通過。
+  unexpected: string[];
 }
 
 // 列出 userData 根目錄中屬於 App 資料的項目（含資料夾形式的項目）。
 // userData 中其他項目（Cache、Local Storage、Preferences 等）一律不列入（§2.7.4）。
 export function appFiles(dir: string): AppFiles {
   const names = fs.readdirSync(dir).sort();
+  const isKnown = (name: string): boolean => FORMAL_FILES.includes(name) || BACKUP_FILE_RE.test(name) || TEMP_FILE_RE.test(name);
   return {
-    all: names.filter((name) => name.startsWith('hunger-') || FORMAL_FILES.includes(name) || BACKUP_FILE_RE.test(name) || TEMP_FILE_RE.test(name)),
+    all: names.filter((name) => name.startsWith('hunger-') || isKnown(name)),
     formal: names.filter((name) => FORMAL_FILES.includes(name)),
     backups: names.filter((name) => BACKUP_FILE_RE.test(name)),
     tempResidue: names.filter((name) => TEMP_FILE_RE.test(name)),
+    unexpected: names.filter((name) => name.startsWith('hunger-') && !isKnown(name)),
   };
 }
 
