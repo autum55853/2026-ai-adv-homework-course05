@@ -45,6 +45,11 @@ Context: Engineer 在 WSL sandbox 內跑 `npm run test:integration`（Playwright
 Pitfall: `DISPLAY=:0` 雖有值，Electron 仍報 `The platform failed to initialize`（連不到 WSLg 的 X socket）；改用 `xvfb-run` 也失敗，Xvfb 在 sandbox 內無法建立 `/tmp/.tX99-lock`（`-nolock` 只有 root 可用）。三次都紅在「啟動」而不是斷言，容易誤判成實作問題
 Fix: 先確認紅燈原因是斷言還是啟動；整合測試在 sandbox 外用 `env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:integration`（只對這個指令關 sandbox，其他指令照常在 sandbox 內）。單元測試、lint、build 不需要顯示。
 
+## L-010 2026-12-29 tags: engineer, e2e, qa-handoff, env
+Context: Engineer 做 #12，QA 驗收測試 17 個 e2e 跑完 13 過、4 紅；實作端逐一查證後，4 個紅燈都不是實作錯
+Pitfall: 紅燈要分辨四種來源，只看「紅在斷言」不夠：(1) helper 防呆與測試寫法互相衝突（`launchApp({ userDataDir })` 重開 App 被 meals 未給的防呆擋下）；(2) 測試資料自己違反規格（名稱 12 字卻斷言按鈕可按）；(3) 測試手法做不到（`page.evaluate` 不能傳函式當參數；停用按鈕做 `click({ trial: true })` 仍會等到逾時）；(4) 環境差異（Xvfb 沒有視窗管理員時外框＝內容區，`setSize(480, 600)` 後 `innerWidth` 是 480 而不是更小）。Engineer 不能改 `tests/acceptance/`，硬改實作去配合只會做出錯的產品
+Fix: 紅燈先看錯誤訊息屬於上述哪一種；把驗收測試複製到 scratchpad（含 `node_modules` symlink 與自己的 playwright config，從專案目錄用 `--config` 執行），只在複製品上修正測試本身的問題，證明「修正後實作會過」，再把原測試的行號、原因與建議改法回報主 agent 轉 QA；複製品不進 repo。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
