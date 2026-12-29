@@ -485,10 +485,10 @@
 ### 7.2 另發現的不一致（提案時只列；Amber 2026-12-29 裁決：第 1、3 項併入 v3.9，第 2 項另立一題 S-18、不改契約）
 
 - **（已處理，見 7.4）§10 與 Issue 標頭沒有引用 §2.7**：`docs/specs/test-contract.md:404-406`、`:409`、`:413` 的 #16、#17、#18、#21、#25 列沒有 §2.7，線上 Issue 的「測試契約」標頭同樣沒有（`gh issue view` 2026-12-29 查）；但這五個分支的測試已經用 `appFiles()` 斷言殘留與非預期檔案（例 `feat/16-edit-meal:tests/acceptance/e2e/edit-meal.spec.ts:381-384`、`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:684`）。目前只靠 §9.5（`:390`）列出 `appFiles(dir)（§2.7）` 間接引用。
-- **（另立 S-18，見 7.3）舊檔序號 `N` 的範圍**：契約 §2.5.1（`:97`）寫 `N` 從 2 起算；helper `BACKUP_FILE_RE`（`main:tests/acceptance/e2e/support/hunger-app.ts:325`）與 `feat/12` 的 `OLD_FILE_RE`（`persistence.spec.ts:36`）用 `(-\d+)?`，`-1`、`-0`、`-01` 也會被當成舊檔。所以 `hunger-meals.corrupt-20261229-101500-1.json` 現在歸入 `backups`，不算 `unexpected`。日期時間部分 `\d{8}-\d{6}` 也不檢查是不是合法的日期時間。S-16 的改寫寫「完整符合 2.5.1 的舊檔格式」，如果照字面嚴格解讀，helper 會比契約寬。
+- **（另立 S-18，見 7.3；Amber 2026-12-29 裁決 A，契約 v3.10）舊檔序號 `N` 的範圍**：契約 §2.5.1（`:97`）寫 `N` 從 2 起算；helper `BACKUP_FILE_RE`（`main:tests/acceptance/e2e/support/hunger-app.ts:325`）與 `feat/12` 的 `OLD_FILE_RE`（`persistence.spec.ts:36`）用 `(-\d+)?`，`-1`、`-0`、`-01` 也會被當成舊檔。所以 `hunger-meals.corrupt-20261229-101500-1.json` 現在歸入 `backups`，不算 `unexpected`。日期時間部分 `\d{8}-\d{6}` 也不檢查是不是合法的日期時間。S-16 的改寫寫「完整符合 2.5.1 的舊檔格式」，如果照字面嚴格解讀，helper 會比契約寬。
 - **（已處理，見 7.4）本文件 §6.3 的行號已過期**：`:377` 寫 `hunger-app.ts:322`（`TEMP_FILE_RE`）、`:340-348`（`appFiles()`），PR #52 合併後實際是 `:323`、`:346-356`。
 
-### 7.3 待 Amber 裁決 → **S-13～S-17 已裁決（Amber 2026-12-29，全照 Spec 推薦）**；S-18 待裁決
+### 7.3 待 Amber 裁決 → **S-13～S-18 全部已裁決（Amber 2026-12-29，全照 Spec 推薦）**
 
 - [x] **S-13** `feat/12` 遞迴殘留檢查：A 不納入／**B 契約只寫原則（推薦）**／C 完整納入並搬進 helper → **B**（Amber 2026-12-29），契約 v3.9 §2.6.1、§2.7.3「子目錄」
 - [x] **S-14** `hunger-` 前綴大小寫：A 分大小寫／**B 前綴不分、已知名稱分（推薦）**／C 全部不分 → **B**（Amber 2026-12-29），契約 v3.9 §2.7.3、§2.7.4；helper 兩行與自測案例交 QA（7.5）
@@ -496,7 +496,7 @@
 - [x] **S-16** §2.7.3 自我參照：**A 原位改寫，用 7.1 的建議全文（推薦）**／B 拆成新條 → **A**（Amber 2026-12-29），契約 v3.9 §2.7.3 照 7.1 建議全文寫入
 - [x] **S-17** helper 自測位置：**A 維持原位並寫進契約 §9.5、§0.3（推薦）**／B 搬目錄／C 改成 Playwright spec／D 不進 CI → **A**（Amber 2026-12-29），契約 v3.9 §9.5、§0.3
 - [x] 7.2 三項另發現：是否併入 v3.9 一起處理（Spec 建議：第 1、3 項併入；第 2 項另列一題，因為收緊舊檔格式會牽動 helper 的 `BACKUP_FILE_RE`、`feat/12` 的 `OLD_FILE_RE`、`feat/25`／`feat/26` 的 `MAP_LOG_BACKUP_RE`（`load-error.spec.ts:104`、`data-missing.spec.ts:99`），以及 `feat/24` 的 `backup-name.test.ts`） → Amber 2026-12-29：第 1、3 項併入（7.4），第 2 項另立 S-18、不改契約
-- [ ] **S-18**（待 Amber 裁決）舊檔序號 `N` 的寫出規則與辨識規則不一致
+- [x] **S-18**（Amber 2026-12-29 裁決 A）舊檔序號 `N` 的寫出規則與辨識規則不一致 → **A**（Amber 2026-12-29），契約 v3.10 §2.7.2、§2.7.3 (2)；helper、測試、#24 不改（見 7.6）
   - **問題**：契約 §2.5.1 寫 App 寫出舊檔時 `N` 從 2 起算；但 §2.7.2 用來辨識舊檔的格式沒有寫 `N` 的範圍。實際用的正規表示式都是 `(-\d+)?`，`-1`、`-0`、`-01` 也算舊檔。v3.9 §2.7.3 (2) 寫「完整符合 2.5.1 的舊檔格式」，照字面嚴格讀，`hunger-meals.corrupt-20261229-101500-1.json` 應該算非預期，但 helper 把它歸入 `backups`。
   - **現況（契約／Issue）**：`docs/specs/test-contract.md` §2.5.1（v3.9 為 `:99`，「`N` 從 2 起算」）、§2.7.2（`:111`，「2.5.1 的兩種格式（錨定完整比對）」）、§2.7.3 (2)（`:113`）。線上 #24「規則或規格」步驟 1 把產品端 `isMapLogBackup` 的辨識格式定為 `^hunger-map-log\.corrupt-\d{8}-\d{6}(-\d+)?\.json$`（`gh issue view 24` 2026-12-29 查，內文第 45 行），AC-15「序號為多位數的紀錄舊檔名回傳 true」；`backupFileName` 寫出時依序用 `-2`、`-3`…（第 75 行、AC-7、AC-18）。也就是說，「寫出從 2 起算、辨識接受任意位數」是 #24 本來的設計，只是契約 §2.7.2 沒有寫出來。
   - **現況（測試）**：helper `main:tests/acceptance/e2e/support/hunger-app.ts:325` `BACKUP_FILE_RE`、`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:36` `OLD_FILE_RE`、`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:104`、`feat/26-meals-missing:tests/acceptance/e2e/data-missing.spec.ts:99` `MAP_LOG_BACKUP_RE` 都用 `(-\d+)?`；`feat/24-map-log-corrupt:tests/acceptance/unit/backup-name.test.ts:50-51` 斷言 `-10`、`-123` 為 true，沒有 `-1`、`-0` 的案例。日期時間部分 `\d{8}-\d{6}` 都不檢查是不是合法的日期時間。
@@ -509,7 +509,7 @@
 
 ### 7.4 本輪已改（Spec 第五輪，2026-12-29）
 
-- 契約 v3.9（`docs/specs/test-contract.md`，**待 Amber 審核**；分支 `spec/s13-s17-27-3-proposal`，尚未 push）：標題欄改 v3.9、新增 v3.9 修訂紀錄；§0.3 補一條（S-17）；§2.6.1 補暫存檔只建立在根目錄（S-13）；§2.7.3「非預期檔案」照 7.1 建議全文改寫（S-14～S-16），新增「子目錄」條（S-13）；§2.7.4 補「前綴不分大小寫」（S-14）；§9.5 補「helper 自測」（S-17）；§10 #16、#17、#18、#21、#25 列補 §2.7（7.2 第 1 項）。v3.8 及更早的修訂紀錄不動。
+- 契約 v3.9（`docs/specs/test-contract.md`，**定稿（Amber 2026-12-29 核准）**；已隨 PR #54 合併，`24483df`）：標題欄改 v3.9、新增 v3.9 修訂紀錄；§0.3 補一條（S-17）；§2.6.1 補暫存檔只建立在根目錄（S-13）；§2.7.3「非預期檔案」照 7.1 建議全文改寫（S-14～S-16），新增「子目錄」條（S-13）；§2.7.4 補「前綴不分大小寫」（S-14）；§9.5 補「helper 自測」（S-17）；§10 #16、#17、#18、#21、#25 列補 §2.7（7.2 第 1 項）。v3.8 及更早的修訂紀錄不動。
 - GitHub Issue（`gh issue edit`；原內文備份在本機暫存目錄，不進 repo；改完以 `gh issue view --json body` 抓回，與送出的內文逐字相同，每張只多 `§2.7、` 5 個字元）：#16、#17、#18、#21、#25 的「測試契約」標頭補 §2.7，與契約 §10 一致（7.2 第 1 項）。本地草稿（`07-edit-meal.md`、`08-delete-meal.md`、`09-add-duplicate-flow.md`、`12-onboarding.md`、`15a-load-error-reset.md`）本輪沒改，線上為準（同 6.2 的做法）。
 - 本文件 §6.3 的 helper 行號更新為 `:323`、`:346-356`（7.2 第 3 項）。
 - 契約與 helper 衝突檢查：PR #47（`docs/spec-37-contract-v3.7`，分支最新 `983c084`）已於 2026-12-29 合併（`73bc8ed`），而且分支最新 commit 是本分支的祖先；本分支的契約基底是 v3.8（PR #50），接著升 v3.9 不會有版號衝突。
@@ -521,5 +521,15 @@
   - 自測：`tests/acceptance/unit/support-app-files.test.ts` 補一個案例，例如 `Hunger-meals.json.12345-9f3a0c1d.tmp`、`HUNGER-foo`、`Hunger-meals.json` 都落入 `unexpected`，也都在 `all` 內，不落入 `formal`／`tempResidue`。改回舊 helper 時這個案例要紅（比照 Q-32 的自測驗證方式，L-006）。
   - `feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:43` 的 `isAppStray`（`strayTempEntriesDeep` 用）同步改成不分大小寫；`:40-41` 註解「遞迴語意是否納入契約，待 Spec 裁決」改成引用契約 v3.9 §2.7.3「子目錄」（S-13，只改註解）。
   - 做法：比照 Q-32，先開 helper 分支、過資安檢查、由 Amber push 與合併；Q-32 第二步已改用 helper 的七個分支再 merge main 一次就生效，不用逐分支改 spec。這是收緊斷言，不放寬既有測試。
-  - 依據：契約 v3.9 §2.7.3、§2.7.4（Amber 2026-12-29 裁決 S-14＝B；契約本身待 Amber 審核）
+  - 依據：契約 v3.9 §2.7.3、§2.7.4（Amber 2026-12-29 裁決 S-14＝B；契約 v3.9 已核准，Amber 2026-12-29）
+  - 狀態：待 QA，**非阻擋**（現行 helper 分大小寫只是少擋一種命名錯誤，不會讓合法實作變紅；不影響各 Issue 開工與合併）。
 - S-13、S-15、S-16、S-17 不需要改測試（S-13 讓 `feat/12` 現有的遞迴斷言有契約依據；S-15、S-16 與現行 helper 行為一致；S-17 只把自測現在的位置寫進契約）。
+
+### 7.6 第六輪已改（Spec，2026-12-29；S-18）
+
+> 來源：Amber 2026-12-29 裁決 S-18＝A、核准契約 v3.9（主 agent 轉達）。分支 `spec/s18-contract-v3.9-approved`（從 main `24483df` 開），尚未 push。
+
+- 契約 v3.10（`docs/specs/test-contract.md`，**待 Amber 審核**）：標題欄改 v3.10、新增 v3.10 修訂紀錄；v3.9 狀態改為「定稿（Amber 2026-12-29 核准）；已隨 PR #54 合併」；§2.7.2 寫明舊檔辨識格式 `^hunger-(map-log|meals)\.corrupt-\d{8}-\d{6}(-\d+)?\.json$`（序號接受任意位數字），並註明 2.5.1「`N` 從 2 起算」只約束 App 寫出，辨識時不檢查序號是否 ≥ 2，也不檢查日期時間是否合法；§2.7.3「非預期檔案」(2)「完整符合 2.5.1 的舊檔格式」改為「符合 2.7.2 的舊檔辨識格式」。
+- 版號升 v3.10、不留在 v3.9：v3.9 已經以「待審」內容隨 PR #54 合併，Amber 核准的也是那份內容；契約慣例是「已核准的版本內容不動、新增條文就升版」（v3.8 修訂紀錄：S-31a 原裁決記入 v3.7 不升版，因另有新規則才記到 v3.8，v3.7 核准內容不動）。S-18 改的是規則文字，不是勘誤，所以升版。
+- GitHub Issue：不改。#24 的規則步驟 1、AC-15 本來就是「錨定格式、序號接受任意位數」，v3.10 只是把它寫進契約；#24 的「測試契約」標頭（`gh issue view 24` 查，§2.4、§2.5、§3、§4、§7.12、§9）沒有引用 §2.7，`feat/24-map-log-corrupt` 的 e2e 也沒有用 `appFiles()`，所以不需要連動。
+- 測試：不改（S-18＝A 與 helper `BACKUP_FILE_RE`、`feat/12` `OLD_FILE_RE`、`feat/25`／`feat/26` `MAP_LOG_BACKUP_RE` 的現行寫法一致）。
