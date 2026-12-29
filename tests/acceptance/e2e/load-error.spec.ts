@@ -1018,6 +1018,7 @@ test('讀取成功時呼叫復原類 API 被拒絕且不動任何檔案', async 
 
     expect(appFileBytes(userDataDir), '檔案清單與每個檔案的位元組都不變（沒有改名、沒有建新檔）').toEqual(before);
     expect(appFiles(userDataDir).backups, '沒有出現 hunger-meals.corrupt-* 舊檔').toEqual([]);
+    expect(appFiles(userDataDir).unexpected, '沒有非預期的 hunger- 檔案').toEqual([]);
     expect(mealBackups(userDataDir), '沒有出現餐點庫舊檔').toEqual([]);
     await expectLunchMealsIntact(page, '呼叫復原類 API 後');
     await expect(errorTitle(page), '呼叫後仍不是讀取失敗畫面').toHaveCount(0);
