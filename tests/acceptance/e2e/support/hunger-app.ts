@@ -4,8 +4,10 @@
 //
 // 對應契約條文：
 //  - §9.2 LaunchPlan 形狀、§9.3 種子、§9.4 啟動後的步驟、§9.5 共用 helper
-//  - §2.2 hunger-meals.json、§2.3 hunger-settings.json（種子格式）、§2.6.2／§2.7 App 檔案辨識（appFiles）
+//  - §2.2 hunger-meals.json、§2.3 hunger-settings.json（種子格式）、§2.6.2／§2.7 App 檔案辨識（appFiles；
+//    v3.8 §2.7.3 非預期檔案＝AppFiles.unexpected，followups Q-32）
 //  - §4.2.2 setFaults／liftFaults、§4.4.3 forceNextResult（Q-18）、§5.1 fakeOpenExternal、§6.2.4 applySize
+//  - §5.11 installIpcMonitor／ipcCalls（v3.6，followups Q-25）、§9.2.1 plan 欄位語意與誤用防呆（Q-27）、§9.2.2 Launched.output（Q-26）
 //
 // 契約沒有定義、本檔採用的解讀見各函式的註解（標「解讀」）；QA 回報已列為待釐清問題。
 import * as fs from 'node:fs';
@@ -54,16 +56,24 @@ export interface LaunchPlan {
   beforeLaunch?: (userDataDir: string) => void;
   // HUNGER_TEST_FAULTS（契約 §4.3）
   faults?: readonly string[];
-  // false：不等主畫面（錯誤畫面情境）；預設 true
+  // false：只啟動並在有給 size 時套用尺寸，不做 §9.4 的等分頁、略過引導、關彈窗、切分頁（契約 §9.2.1）。
+  // 用於錯誤畫面（#25、#26），或開啟時的彈窗／引導本身是受測對象（#14）；預設 true
   mainScreen?: boolean;
   // 準備完成後調整尺寸（§6.2.4）；預設內容區 1280×800
   size?: WindowSize;
+}
+
+// main 程序的 stdout／stderr（契約 §9.2.2）：在 electron.launch 之後立刻開始收集，只讀，不影響其他測試
+export interface ProcessOutput {
+  stdout: Buffer[];
+  stderr: Buffer[];
 }
 
 export interface Launched {
   app: ElectronApplication;
   page: Page;
   userDataDir: string;
+  output: ProcessOutput;
 }
 
 // ---------- 種子（契約 §9.3、§2.2、§2.3） ----------
@@ -115,9 +125,17 @@ function writeSeeds(userDataDir: string, plan: LaunchPlan): void {
 //
 // 解讀（契約未明寫）：
 //  - plan.meals 未給＝不寫 hunger-meals.json（「引導已完成但餐點庫不存在」，§9.3），主畫面不會出現；
-//    要「空餐點庫」必須明確給 meals: []。
+//    要「空餐點庫」必須明確給 meals: []。未給且 onboarding 為 'completed'、mainScreen 不是 false 時，launchApp 開頭直接 throw（§9.2.1）。
 //  - onboarding 為 'show' 時引導就是受測對象，所以不略過引導、不處理彈窗、不切分頁（只等分頁出現並調成預設尺寸）。
 export async function launchApp(plan: LaunchPlan = {}): Promise<Launched> {
+  // 誤用防呆（契約 §9.2.1，P-06）：meals 未給＝不寫餐點庫檔；搭配「引導已完成」會停在「找不到餐點資料」畫面，
+  // 主畫面永遠不會出現，等分頁會一路等到逾時、錯誤訊息看不出原因，所以在啟動前就直接拋出。
+  if (plan.meals === undefined && (plan.onboarding ?? 'completed') === 'completed' && plan.mainScreen !== false) {
+    throw new Error(
+      "launchApp：meals 未給且 onboarding 為 'completed'（預設）時不會寫入餐點庫檔，App 會停在「找不到餐點資料」畫面，主畫面不會出現。" +
+        "要空餐點庫請給 meals: []；要測「找不到餐點資料」畫面請加 mainScreen: false（契約 §9.2.1）",
+    );
+  }
   const userDataDir = plan.userDataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
   writeSeeds(userDataDir, plan);
   plan.beforeLaunch?.(userDataDir);
@@ -133,7 +151,12 @@ export async function launchApp(plan: LaunchPlan = {}): Promise<Launched> {
   if (plan.faults !== undefined && plan.faults.length > 0) env.HUNGER_TEST_FAULTS = plan.faults.join(',');
 
   const app = await electron.launch({ args: ['.'], cwd: process.cwd(), env });
-  const launched: Launched = { app, page: await app.firstWindow(), userDataDir };
+  // 契約 §9.2.2：electron.launch 之後立刻掛上 main 程序的 stdout／stderr 收集（在等視窗之前，才不會漏掉啟動輸出）
+  const output: ProcessOutput = { stdout: [], stderr: [] };
+  const child = app.process();
+  child.stdout?.on('data', (chunk: Buffer | string) => output.stdout.push(Buffer.from(chunk)));
+  child.stderr?.on('data', (chunk: Buffer | string) => output.stderr.push(Buffer.from(chunk)));
+  const launched: Launched = { app, page: await app.firstWindow(), userDataDir, output };
   try {
     const { page } = launched;
     await page.waitForLoadState('load');
@@ -303,7 +326,7 @@ const BACKUP_FILE_RE = /^hunger-(map-log|meals)\.corrupt-\d{8}-\d{6}(-\d+)?\.jso
 const FORMAL_FILES: readonly string[] = ['hunger-meals.json', 'hunger-settings.json', 'hunger-map-log.json'];
 
 export interface AppFiles {
-  // §2.7.4 涵蓋的所有項目（正式檔、舊檔、暫存檔殘留，以及任何以 hunger- 開頭的項目），已排序
+  // §2.7.4 涵蓋的所有項目（正式檔、舊檔、暫存檔殘留、非預期檔案，以及任何以 hunger- 開頭的項目），已排序
   all: string[];
   // §2.7.1 正式檔（存在者）
   formal: string[];
@@ -311,17 +334,24 @@ export interface AppFiles {
   backups: string[];
   // §2.7.3 暫存檔殘留（符合 §2.6.2 的項目）
   tempResidue: string[];
+  // §2.7.3 非預期檔案（v3.8，Amber 2026-12-29 裁決 S-08b）：以 hunger- 開頭、但不屬正式檔（§2.7.1）、舊檔（§2.7.2）、
+  // 暫存檔（§2.7.3 正規表示式）任一種的項目，已排序。例：命名錯誤的暫存檔 hunger-meals.json.tmp。
+  // 檢查 App 檔案（暫存檔殘留、檔案清單）的測試必須一併斷言它為空（expect(files.unexpected).toEqual([])），
+  // 否則 App 的暫存檔若未照 §2.6.2 命名又沒清掉，會因為正規表示式比對不到而默默通過。
+  unexpected: string[];
 }
 
 // 列出 userData 根目錄中屬於 App 資料的項目（含資料夾形式的項目）。
 // userData 中其他項目（Cache、Local Storage、Preferences 等）一律不列入（§2.7.4）。
 export function appFiles(dir: string): AppFiles {
   const names = fs.readdirSync(dir).sort();
+  const isKnown = (name: string): boolean => FORMAL_FILES.includes(name) || BACKUP_FILE_RE.test(name) || TEMP_FILE_RE.test(name);
   return {
-    all: names.filter((name) => name.startsWith('hunger-') || FORMAL_FILES.includes(name) || BACKUP_FILE_RE.test(name) || TEMP_FILE_RE.test(name)),
+    all: names.filter((name) => name.startsWith('hunger-') || isKnown(name)),
     formal: names.filter((name) => FORMAL_FILES.includes(name)),
     backups: names.filter((name) => BACKUP_FILE_RE.test(name)),
     tempResidue: names.filter((name) => TEMP_FILE_RE.test(name)),
+    unexpected: names.filter((name) => name.startsWith('hunger-') && !isKnown(name)),
   };
 }
 
@@ -350,4 +380,40 @@ export async function forceNextResult(page: Page, k: number, n: number): Promise
     },
     { k, n },
   );
+}
+
+// ---------- IPC 監看（契約 §5.11，followups Q-25） ----------
+
+// 在 main 監看 IPC（S-2「重新定位不得觸發任何 IPC」，#21 AC-15、#28 AC-11）：包住 ipcMain 已登錄的 invoke 處理器，並記錄 send 型訊息。
+// 契約 §5.11 規定 preload 只用 ipcRenderer.invoke、main 只用 ipcMain.handle，所以包住 _invokeHandlers 就涵蓋全部 IPC。
+// 這是 Electron 45 的內部結構（ipcMain._invokeHandlers），結構不在時明確失敗（throw）而不是默默通過。
+// 安裝之後的每一次 IPC 都會記在 main 的 globalThis.__qaIpc.calls；重複呼叫不會重複包裝。
+// 必須在 App 已註冊 handler 之後呼叫（launchApp 回傳後即可）。
+export async function installIpcMonitor(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ ipcMain }) => {
+    const holder = globalThis as unknown as { __qaIpc?: { calls: string[] } };
+    if (holder.__qaIpc !== undefined) return;
+    const state = { calls: [] as string[] };
+    holder.__qaIpc = state;
+    const handlers = (ipcMain as unknown as { _invokeHandlers?: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers;
+    if (!(handlers instanceof Map)) throw new Error('找不到 ipcMain._invokeHandlers，無法監看 IPC（Electron 內部結構改變？）');
+    for (const [channel, handler] of Array.from(handlers.entries())) {
+      handlers.set(channel, (...args: unknown[]) => {
+        state.calls.push(`invoke:${channel}`);
+        return handler(...args);
+      });
+    }
+    const originalEmit = ipcMain.emit.bind(ipcMain);
+    ipcMain.emit = (channel: string | symbol, ...args: unknown[]): boolean => {
+      if (channel !== 'newListener' && channel !== 'removeListener') state.calls.push(`send:${String(channel)}`);
+      return originalEmit(channel, ...args);
+    };
+  });
+}
+
+// 讀取 installIpcMonitor 安裝之後的 IPC 呼叫紀錄（每次回傳目前為止的完整清單）；尚未安裝時 throw
+export async function ipcCalls(app: ElectronApplication): Promise<string[]> {
+  const calls = await app.evaluate(() => (globalThis as unknown as { __qaIpc?: { calls: string[] } }).__qaIpc?.calls ?? null);
+  if (calls === null) throw new Error('尚未安裝 IPC 監看（installIpcMonitor）');
+  return calls;
 }
