@@ -35,6 +35,11 @@ Context: Q-32 第二步，七個分支各 `git merge main` 後本機 commit（co
 Pitfall: (1) `git merge main` 不帶 `-m` 會產生沒有 trailer 的預設 merge commit，事後想用 `git commit --amend` 補，被 PreToolUse hook 擋下（禁止 amend）；(2) rtk 改寫 `grep` 後輸出被壓成「N matches in M files」摘要，行號與內容殘缺，不能直接拿來定位要改的行
 Fix: (1) 一開始就寫 `git merge main -m "Merge branch 'main' into <branch>\n\nCo-Authored-By: ..."`；(2) 要看逐行結果用 `rtk proxy grep -n ...` 或 Read 工具讀檔案；改完用 `git diff --stat` 與逐分支 `playwright test --list` 前後比對確認沒有誤動。
 
+## L-008 2026-12-29 tags: spec, numbering
+Context: 在 followups 新增 Spec 提案，要求「接續現有最大 S-xx 編號、不可重號」
+Pitfall: followups 裡的 `S-` 有好幾套編號：Spec 待辦 S-01～S-12（含 S-08a／S-08b）、跟著 QA 編號的 S-31a～S-31c、§3 裁決表沿用 decisions 的 S-69／S-71，契約裡也有 decisions 的 S-02、#10 的 S-1～S-3。直接 grep 取最大值會拿到 S-71，接著編 S-72 就跳號而且混到別的編號
+Fix: 先看每個 `S-` 編號出現的位置（`rtk proxy grep -noE 'S-[0-9]+[a-z]?'` 再對照章節），只接續「Spec 待辦」那一套（本次是 S-12 → S-13），也確認 repo 其他文件沒用過新編號（`git grep -E '\bS-1[3-9]\b' -- docs ops tests`）。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
