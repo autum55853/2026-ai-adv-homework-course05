@@ -314,3 +314,32 @@
 - [ ] **Q-31**（#37）新增 `tests/acceptance/e2e/onboarding-form-focus.spec.ts`，寫 AC-1～AC-4 四個測試（名稱見 #37「驗收測試」欄），commit 到 #37 的 feature branch 並在 Issue 留言寫明分支名稱，完成後加 `qa-ready`。不得修改 #21 分支的 `onboarding.spec.ts`。
   - 依據：Issue #37、契約 §7.10（v3.7）
 - #16、#17 只補契約引用，不需改測試（#16 AC-16、#17 AC-11 的斷言已在各分支）。
+
+### 5.4 交 Spec 待辦（QA → Spec Creator，2026-12-29）
+
+> 來源：QA Q-31 完成（#37 驗收測試）後的交棒。Spec 只改契約、Issue 與本文件，不改 `tests/`、不改 #21 分支的 `onboarding.spec.ts`。PR #47（契約 v3.7）已於 2026-12-29 合併（merge commit `73bc8ed`），請從最新 main 開分支。QA 證據：Issue #37 留言；分支 `feat/37-onboarding-form-focus`（已 push、已加 `qa-ready`）。
+
+**A. Q-31 完成後的三項（Amber 2026-12-29 已裁決，只剩寫入）**
+
+- [ ] **S-31a** 契約 `docs/specs/test-contract.md` §7.3 補一句：清單標題的「新增餐點」按鈕位於清單面板（`meal-list-panel`）之內，焦點與定位測試以此為準。v3.7 修訂紀錄補一行，版號不升。（來源：QA 疑點 1，測試沿用 #17 的假設，按鈕若放在面板外測試會紅。）
+- [ ] **S-31b** Issue #37 補明文「結果區『轉盤！』可按」於 AC-3（午餐 2 個補到 3 個）或錯誤表「重看後新增成功、補到 3 個」列；測試已有此斷言（#14 行為），Amber 決定保留。本地草稿 `docs/specs/issues/17-onboarding-form-close-focus.md` 與線上內文同步，`validate_issue.py` PASS，並以 `cmp` 或 `git diff --no-index` 確認逐字一致（rtk 會改寫 `diff`，見 L-002）。
+- [ ] **S-31c** 本文件 §5.3 的 Q-31 勾成 `[x]`，句尾註明「`feat/37-onboarding-form-focus` `3c39d938c70abc43fd8ed70dcdd535ff3d4cf956`；`onboarding-form-focus.spec.ts` 共 4 個測試；已 push、已加 `qa-ready`；PR 待 Engineer 實作後才開（QA 時點一不開 PR，L-004）」。
+
+**B. QA 累積、尚未處理的 Spec 待辦（來源：Notion「⑥ QA 階段」頁「待 Spec 彙整」）**
+
+先查證是否已被前幾輪處理，已處理的只勾選不重做；需要 Amber 裁決者列問題回報主 agent。
+
+- [ ] **S-01** #11 與契約 §7.2：補「`period-badge` 元素本身即為徽章 pill，錯誤樣式的底色與文字色套在此元素本身，SVG 為其子孫節點」；Issue 內「QA 驗收測試」行舊 SHA `94d6d68` 改為現行遠端 SHA（以 `git ls-remote` 查證）並移除「契約批次定稿後 QA 同步」過時字樣。
+- [ ] **S-02** #12 Issue 關聯段舊 SHA `e109953` 改為 `56194df`（或現行遠端 SHA）。
+- [ ] **S-03** #21 驗收欄新增 AC-16，寫入 Q-12 的測試名稱「設定檔損毀且餐點庫為空時顯示引導且餐點庫不受影響」。（先查線上 #21 是否已有，2026-12-28 記錄為「已有、一致」則只勾選。）
+- [ ] **S-04**（需 Amber 裁決）#22 AC-13「目前餐點數」是 renderer 畫面清單或 main 真值；QA 現採「分別驗證」，建議查無 id 後 renderer 以唯讀 IPC 重讀。
+- [ ] **S-05**（需 Amber 裁決）#25／#26：參數不合法時 `invalid-input` 與 `locked` 的優先序。
+- [ ] **S-06**（需 Amber 裁決）#17 AC-10：宵夜 1 個刪除後是否仍跳不足彈窗；#28 AC-10：窄版是否 sticky 頁首。
+- [ ] **S-07** #28 Issue 規則第 4 點的舊敘述；`narrow-onboarding.spec.ts` 檔頭舊敘述屬 QA（Q-24 已處理，查證後勾選）。
+- [ ] **S-08**（需 Amber 裁決）契約未定處：IPC 計數鉤子（`installIpcMonitor`／`ipcCalls`）通道名稱與語意、`keepOpeningPopup`、`Launched.output`、`onboarding:'show'` 語意、`meals: undefined` 語意、`forceNextResult` 一次性語意（提前被吃掉）、Q-04 殘餘（App 暫存檔命名須照 §2.6.2）。
+- [ ] **S-09** 契約小修：§7.2 第 238 行「可加嚴為 aria-selected」措辭（Q-13 已落實）；標題欄寫 v3 與 3.4 修訂行不一致；v3.6／v3.7 標頭仍寫「待 Amber 審核」，是否已核准須 Amber 明講（L-001），不可自行改。
+- [ ] **S-10** 本文件勾選回填：Q-13、Q-14 仍 `[ ]`；Q-24～Q-30 核對（證據：Notion「⑥ QA 階段」頁與各分支 commit）。Q-10 仍卡在 #11、#12 實作合併，保持未勾。
+- [ ] **S-11** 契約 §3.3 A1 與 #22 寫明 `getInitialState()` 與 main locked 狀態為同一份（資安觀察 A）。
+- [ ] **S-12** #16／#17 §7.6 引用：已併入契約 v3.7（PR #47），查證後勾選。
+
+**給 Spec Creator 的提醒**：L-003（沙箱內切分支只做一半、Electron 測試要在沙箱外用 `xvfb-run`）與 L-004（QA 時點一不開 PR）在分支 `feat/37-onboarding-form-focus` 的 `ops/lessons.md`，尚未進 main；#37 沒有 `ready`（等 #21、#18 合併），不要加。
