@@ -20,6 +20,11 @@ Context: 資安 subagent 比對 16 份 Issue 修訂前後內文（`diff old new`
 Pitfall: rtk hook 會改寫 `diff`，每一份都顯示「Files are identical」，但兩邊檔案大小明明不同；「有差異」被誤報成「沒有差異」
 Fix: 派人比對檔案時明寫用 `rtk proxy diff ...` 或 `git diff --no-index`，並用檔案大小／`cmp` 交叉確認；不可只信 rtk 包裝後的 diff 輸出。
 
+## L-005 2026-12-29 tags: spec, handoff, review-gate
+Context: QA→Spec 交棒清單（followups §5.4 B）抄自 Notion「⑥ QA 階段」頁「待 Spec 彙整」，S-04／S-05／S-06／S-08 標「需 Amber 裁決」
+Pitfall: 其中多數已在 2026-12-28 以 P-01～P-08 裁決並寫入契約 v3.6／Issue，Notion 清單比 repo 舊一輪；若照單送審，會讓 Amber 重複裁決同一題
+Fix: 交棒清單送 Amber 前，先以 repo 查證（followups 裁決表 §3／§4.2、契約修訂紀錄、`gh issue view` 線上內文、`git ls-remote` 分支 SHA），只把真正未決的項目送審，已決者附 file:line 證據勾選。（編號跳過 L-003、L-004：兩者在 `feat/37-onboarding-form-focus`，尚未進 main）
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)

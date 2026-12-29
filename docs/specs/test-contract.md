@@ -1,13 +1,14 @@
 # Hunger 跨 Issue 測試契約（test-contract）
 
-> 版本：**v3.7**（目前版本；修訂紀錄見下列各行）。初版 v3（2026-12-25，Spec Creator「契約批次」；已套用 Amber 2026-12-25 的 14 項裁決，以及第三輪審查與資安意見、復原類 locked 與 test-overrides 合併順序兩項新裁決）。
+> 版本：**v3.8**（目前版本；修訂紀錄見下列各行）。初版 v3（2026-12-25，Spec Creator「契約批次」；已套用 Amber 2026-12-25 的 14 項裁決，以及第三輪審查與資安意見、復原類 locked 與 test-overrides 合併順序兩項新裁決）。
 > 修訂 v3.1（2026-12-25，第四輪）：§3.3 表 C1、C2 補讀取成功狀態的回傳，C3 補讀取失敗狀態的回傳；§3.3.2 明列復原類方法；§3.1.2、§3.1.4 補 `retryMapLog()` 在讀取失敗狀態回傳 `locked`。狀態：**定稿（Amber 2026-12-25 核准）**。
 > 修訂 v3.2（2026-12-25，後續清單資安建議，Amber 核准）：§5.10 註明 stdout／stderr 也不得含編碼後的名稱與 Google Maps 網址；#23 AC-16 同步加嚴。
 > 修訂 v3.3（2026-12-25，U 項定案同步；依 `docs/design/2026-12-25-contract-batch-answers.md` 與 `docs/design/README.md` §8.12，Amber 2026-12-25 裁決同意推薦）：§7.2 分頁到頭循環（U-02）；§7.4 寫字模式與不足 3 個虛線佔位的 aria-label（U-10）、鍵盤檢視起點與循環（U-01）；§7.6 儲存或刪除造成的不足彈窗關閉後焦點與彈窗新增表單關閉後焦點（U-05）；§7.7 名稱清空不顯示紅字（U-03）；§7.8 刪除成功後焦點（U-04）；§7.10 引導即時重新定位（U-07）；§7.11 id 不存在的文字定案並清掉結果卡（U-06）；§7.13 窄版錯誤頁按鈕尺寸（U-09）；§3.2 多個時段的連接詞（U-11）。仍待確認、測試不得依賴：#18 撞名流程以「稍後再說」／✕／Esc 關閉不足彈窗後的焦點、從彈窗新增後該時段補到 3 個時的焦點。狀態：已隨 PR #35 合併。
 > 修訂 v3.4（2026-12-26，缺口 (a)(b)(c) 同步；依 `docs/design/2026-12-25-contract-batch-gaps-proposal.md` 與 `docs/design/README.md` v0.5.1 §4.10、§8.5，Amber 2026-12-25 裁決採推薦）：§7.4 虛線佔位 aria-label 改標 #14 驗收、補 N＝0 與即時更新，`tabindex` 明定虛線佔位一律 `-1`（(c)，#14 AC-11）；§7.6 #18 撞名流程造成的不足彈窗關閉後焦點到清單標題「新增餐點」（(a)，#18 AC-19）、補到 3 個按鈕消失時焦點到結果區的轉盤按鈕（(b)，#14 AC-12、#20 AC-19）；§10 #18 補引用 §7.6。v3.3 列的兩項「仍待確認」已定案。狀態：已隨 PR #38 合併。
-> 修訂 v3.5（2026-12-28，Spec 第二輪；依 QA 時點一回報與 #11 審查）：標題欄改為目前版本；§7.2 明定 `period-badge` 元素本身就是徽章（底色、文字色套在此元素，SVG 為其子孫節點），選中判斷的措辭改為 `aria-selected` 已是斷言依據（followups Q-13 已落實）；§3.1.4 補寫讀取失敗狀態拒絕寫入的驗收寫法（#25 AC-4、#26 AC-5）；§5.2 比照 §5.1 要求 `clipboard.writeText` 在呼叫當下取用（記錄器才攔得到）；§3.1.2、§5.11、§9.2 標出待 Amber 決定的事項（錯誤代碼優先序、IPC 觀察方式、`LaunchPlan` 語意），決定前維持 QA 現行寫法、不新增依賴（清單與推薦見 `docs/specs/2026-12-25-contract-batch-followups.md` 第 4 節）。狀態：與 v3.6 同一個 PR（#43）。
-> 修訂 v3.6（2026-12-28，Amber 2026-12-28 裁決 P-01～P-06 全部照 Spec 推薦）：§3.1.2 錯誤代碼優先序定案為 `locked` 最優先、入口先檢查狀態，並寫明副作用限制不論回傳哪個代碼都成立（P-01，資安觀察 A）；§5.11 定案 IPC 只用 `ipcRenderer.invoke`／`ipcMain.handle`、`installIpcMonitor` 放共用 helper、無產品端計數鉤子（P-02；§3.1.1 加指引，讓引用 §3 的 Issue 都涵蓋）；§9.2、§9.2.1、§9.5 定案 `mainScreen: false` 擴充定義（不新增 `keepOpeningPopup`，P-03）、`Launched.output`（P-04）、`onboarding: 'show'`（P-05）與 `meals` 未給／空陣列（P-06）的語意；§3.1.4 驗收寫法 (2) 加掛記錄器（資安觀察 B，QA 待辦 Q-30）；v3.5 的「待 Amber 決定」標記全部移除。狀態：**待 Amber 審核**。
-> 修訂 v3.7（2026-12-28，Amber 2026-12-28 核准 #37 建議答案 D1～D3，以及 #16／#17 補引用 §7.6）：§7.10 補一條：由引導第 3 步「開始新增餐點」開啟的新增表單關閉後，焦點到清單標題「新增餐點」，第一次自動顯示與從「操作引導」重看都適用（#37 D1、D2）；§7.6 末句註明由引導開啟的表單不受結果區規則（含缺口 (b)）影響；§10 新增 #37 列，#16、#17 列補 §7.6（#16 AC-16、#17 AC-11 斷言的 U-05 焦點規則在 §7.6）。狀態：**待 Amber 審核**。
+> 修訂 v3.5（2026-12-28，Spec 第二輪；依 QA 時點一回報與 #11 審查）：標題欄改為目前版本；§7.2 明定 `period-badge` 元素本身就是徽章（底色、文字色套在此元素，SVG 為其子孫節點），選中判斷的措辭改為 `aria-selected` 已是斷言依據（followups Q-13 已落實）；§3.1.4 補寫讀取失敗狀態拒絕寫入的驗收寫法（#25 AC-4、#26 AC-5）；§5.2 比照 §5.1 要求 `clipboard.writeText` 在呼叫當下取用（記錄器才攔得到）；§3.1.2、§5.11、§9.2 標出待 Amber 決定的事項（錯誤代碼優先序、IPC 觀察方式、`LaunchPlan` 語意），決定前維持 QA 現行寫法、不新增依賴（清單與推薦見 `docs/specs/2026-12-25-contract-batch-followups.md` 第 4 節）。狀態：已隨 PR #43 合併（v3.6 另隨 PR #44 合併；v3.8 更正原誤寫的「與 v3.6 同一個 PR（#43）」）。
+> 修訂 v3.6（2026-12-28，Amber 2026-12-28 裁決 P-01～P-06 全部照 Spec 推薦）：§3.1.2 錯誤代碼優先序定案為 `locked` 最優先、入口先檢查狀態，並寫明副作用限制不論回傳哪個代碼都成立（P-01，資安觀察 A）；§5.11 定案 IPC 只用 `ipcRenderer.invoke`／`ipcMain.handle`、`installIpcMonitor` 放共用 helper、無產品端計數鉤子（P-02；§3.1.1 加指引，讓引用 §3 的 Issue 都涵蓋）；§9.2、§9.2.1、§9.5 定案 `mainScreen: false` 擴充定義（不新增 `keepOpeningPopup`，P-03）、`Launched.output`（P-04）、`onboarding: 'show'`（P-05）與 `meals` 未給／空陣列（P-06）的語意；§3.1.4 驗收寫法 (2) 加掛記錄器（資安觀察 B，QA 待辦 Q-30）；v3.5 的「待 Amber 決定」標記全部移除。狀態：**定稿（Amber 2026-12-29 核准）**；已隨 PR #44 合併。
+> 修訂 v3.7（2026-12-28，Amber 2026-12-28 核准 #37 建議答案 D1～D3，以及 #16／#17 補引用 §7.6）：§7.10 補一條：由引導第 3 步「開始新增餐點」開啟的新增表單關閉後，焦點到清單標題「新增餐點」，第一次自動顯示與從「操作引導」重看都適用（#37 D1、D2）；§7.6 末句註明由引導開啟的表單不受結果區規則（含缺口 (b)）影響；§10 新增 #37 列，#16、#17 列補 §7.6（#16 AC-16、#17 AC-11 斷言的 U-05 焦點規則在 §7.6）。狀態：**定稿（Amber 2026-12-29 核准）**；已隨 PR #47 合併。
+> 修訂 v3.8（2026-12-29，Spec 第四輪；Amber 2026-12-29 裁決 S-08a＝A、S-08b＝A、S-11 照 Spec 寫法，以及 S-31a；清單見 `docs/specs/2026-12-25-contract-batch-followups.md` §6）：§4.4.2 補每次按下轉盤 renderer 恰好呼叫一次 `Math.random`、其他 renderer 程式不得呼叫（S-08a）；§2.7.3 補 `hunger-` 開頭但不屬 2.7.1～2.7.3 的項目一律視為非預期檔案、測試應失敗（S-08b，QA 待辦 Q-32）；§3.3.4 新增：A1 回傳狀態與 main 判斷 `locked` 的狀態為同一份（S-11，資安觀察 A）；§7.3 補清單標題「新增餐點」按鈕位於 `meal-list-panel` 之內（S-31a；Amber 原裁決為記入 v3.7 不升版，因本輪另有新規則需升版，一併記於 v3.8，v3.7 核准內容不動）；v3.5 狀態的 PR 編號更正。狀態：**待 Amber 審核**。
 > 用途：#11–#28 共用的資料格式、preload API、測試用環境變數、測試鉤子、視窗尺寸、DOM／無障礙定位與測試啟動方式。各 Issue 只寫「依本文件 §N」加上該 Issue 特有的內容。
 > 依據：GitHub Issue #10–#28（規格唯一來源）、`docs/pm/prd.md` v0.8.1、`docs/pm/user-stories.md` v0.8.1、`docs/design/README.md`（含 §8）、`docs/specs/2026-12-21-spec-decisions.md`、`docs/security/`、main 已合併的 #10 程式（`src/main/index.ts`、`src/preload/index.ts`、`src/shared/test-overrides.ts`）、QA 在 `feat/11-*`～`feat/28-*` 各分支已 commit 的驗收測試（以下簡稱「QA 現行寫法」）。
 > 裁決紀錄見契約批次的 decisions（A-01、A-02、DC-01～DC-09、S-02）。標「待 UI/UX 確認」的項目不在契約內，測試不得依賴。
@@ -107,6 +108,7 @@
 - **2.7.1 正式檔**：2.1.1 的三個檔名。
 - **2.7.2 舊檔**：2.5.1 的兩種格式（錨定完整比對）。
 - **2.7.3 暫存檔殘留**：userData 根目錄中符合 2.6.2 正規表示式的項目。
+  - **非預期檔案**（v3.8，Amber 2026-12-29 裁決 S-08b）：userData 根目錄中以 `hunger-` 開頭、但不屬 2.7.1～2.7.3 任一種的項目，一律視為非預期檔案；測試檢查 App 檔案（暫存檔殘留、檔案清單）時，出現非預期檔案即應失敗。用意：App 的暫存檔若未照 2.6.2 命名又沒清掉，測試要失敗，不能因正規表示式比對不到而默默通過。
 - **2.7.4** userData 中其他項目（Chromium 的 `Cache`、`Local Storage`、`Preferences` 等）不屬於 App 資料，測試不得把它們當成 App 的殘留或變更。檢查「App 沒有新增或修改檔案」時，只比對 2.7.1～2.7.3 涵蓋的名稱，以及任何以 `hunger-` 開頭的項目。
 
 ## §3 preload API：`window.hunger`
@@ -152,6 +154,7 @@
 - **3.3.1** QA 現行寫法對方法名稱的假設（`addMeal`、`editMeal`、`deleteMeal`、`updateMealPeriods`、`openMaps` 及其位置參數）全部保留。
 - **3.3.2** 名稱規則（相容 QA 現行寫法）：寫入類方法名稱以 `add|edit|update|delete|complete|open|copy` 開頭；復原類（R）為 `retryLoad`、`resetMeals`；`retryMapLog` 不是復原類，狀態規則見表 C3 與 §3.1.4；讀取類以 `get` 開頭。方法名稱不得含 `clipboard|external|readText|writeText|ipc|invoke|shell|openUrl|openLink|navigate`（`open-maps.spec.ts:1219` 的禁用字樣）。
 - **3.3.3** `getResetPreview()` 在確認對話框開啟時呼叫；main 記住這次預覽的時間戳記。`resetMeals()` 確認時以同一個時間戳記重新跑 `backupFileName`（`exists` 檢查當下檔案），名稱仍可用就用預覽的名稱，被占用就得到加序號的名稱（#25）。
+- **3.3.4 A1 與 `locked` 同一份狀態**（v3.8，Amber 2026-12-29 同意 S-11；資安觀察 A，`docs/security/2026-12-28-pr-spec-decisions-p01-p10.md`）：`getInitialState()` 回傳的 `meals.status`，就是 main 判斷 `locked`（§3.1.4）所用的同一份狀態。實作若在呼叫時重讀磁碟、而結果不是 `ok`，main 同步轉入讀取失敗狀態，之後的寫入類與 `retryMapLog()` 一律回傳 `locked`。契約不規定 main 要快取狀態或在呼叫時重讀，只要求 renderer 看到的狀態與 main 判斷 `locked` 的狀態一致。
 
 ## §4 測試用環境變數與故障注入
 
@@ -182,7 +185,7 @@
 ### 4.4 轉盤亂數（Amber 2026-12-25 裁決 A-01＝B）
 
 - **4.4.1** 不新增環境變數，打包版本沒有任何額外程式路徑。
-- **4.4.2** renderer 在**按下轉盤的當下**以全域 `Math.random` 取亂數並傳給 `pickIndex(n, random)`；不可在載入時把 `Math.random` 存成區域變數，也不可改用 `crypto.getRandomValues` 或其他亂數來源（比照 §5.1 的「呼叫當下取用」）。
+- **4.4.2** renderer 在**按下轉盤的當下**以全域 `Math.random` 取亂數並傳給 `pickIndex(n, random)`；不可在載入時把 `Math.random` 存成區域變數，也不可改用 `crypto.getRandomValues` 或其他亂數來源（比照 §5.1 的「呼叫當下取用」）。**每次按下轉盤，renderer 恰好呼叫一次 `Math.random`，作為 `pickIndex` 的參數；轉盤動畫與其他 renderer 程式不得呼叫 `Math.random`**（v3.8，Amber 2026-12-29 裁決 S-08a；4.4.3 的測試替換只生效一次，別處的呼叫會用掉指定值）。
 - **4.4.3** 測試要指定結果時，以 `page.evaluate` 在按下轉盤前暫時替換 `Math.random`（例：要第 k 個（0 起算、依 §2.2.3 順序）就回傳 `(k + 0.5) / n`），轉完後還原。不需要特定結果的測試照常使用真實亂數。
 
 ## §5 測試鉤子與 main／renderer 行為約束
@@ -258,7 +261,7 @@
 - 列內：名稱文字、時段標籤（只含時段名的文字元素，依 §3.2 順序）、「編輯 X」「刪除 X」圖示按鈕（`aria-label`）。
 - 「本次結果」列：該 `<li>` 設 `aria-current="true"`，列內有只含「本次結果」的標籤；其他列沒有。「你剛才輸入的」同理（#18 帶我去看的高亮，標籤只含「你剛才輸入的」）。
 - 寬版清單的內捲容器 `data-testid="meal-list-scroll"`；「還有 N 個，向下捲動」：N＝底緣超出內捲容器可視範圍底緣的列數（含只露出一部分的列）；捲到底（`scrollTop + clientHeight ≥ scrollHeight − 1`）時隱藏；放得下時不顯示（#15）。窄版不內捲、不顯示這行（#27）。
-- 「新增餐點」按鈕名稱「新增餐點」。
+- 「新增餐點」按鈕名稱「新增餐點」。清單標題的「新增餐點」按鈕位於清單面板（`data-testid="meal-list-panel"`）之內，焦點與定位測試以此為準（v3.8，Amber 2026-12-29 裁決 S-31a；#17、#37 的測試以 `meal-list-panel` 內的「新增餐點」button 定位）。
 
 ### 7.4 轉盤（#13、#15）
 
