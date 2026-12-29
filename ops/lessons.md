@@ -25,6 +25,11 @@ Context: QA 為 #37 開 feature branch 並實跑 Electron 驗收測試
 Pitfall: (1) 沙箱內 `git checkout -b <新分支> origin/main` 只做了一半：工作樹與 index 已換成 origin/main，HEAD 仍停在原分支，`git status` 顯示一堆假的 staged 刪除／修改，容易被誤 commit。(2) 沙箱內跑 `playwright test`（含 `xvfb-run`）會因 `Missing X server or $DISPLAY`、dbus socket `Operation not permitted` 讓 `electron.launch` 失敗，看起來像測試壞了。
 Fix: (1) 切分支依既有授權在沙箱外執行 `git switch <分支>` 補完，再用 `git status` 確認乾淨才動工；切完前不要 stage／commit。(2) Electron 整合測試用沙箱外的 `xvfb-run -a npx playwright test <檔>` 執行；失敗訊息出現 X server／dbus 就先判斷是沙箱而不是測試。沙箱外跑 Electron 測試已獲 Amber 核准（2026-12-29），但**每次仍需經權限關卡**，不是全面授權。
 
+## L-004 2026-12-29 tags: qa, pr, ci, workflow
+Context: 主 agent 在 #37 QA 時點一完成、資安通過後，立刻為 `feat/37-onboarding-form-focus` 開 PR #48，CI 紅（新測試對骨架 App 必紅），被 Amber 回報「CI失敗」，PR 關閉。
+Pitfall: 把「agent 交付後資安通過就開 PR」套用到 QA 時點一。QA 時點一交付的是只會紅的測試，不是可合併的成品；紅燈 PR 合併會讓 main CI 持續紅。
+Fix: QA 時點一（`docs/specs/issues/README.md` §4）只 push 分支、Issue 留言、加 `qa-ready`，**不開 PR**；PR 由 Engineer 在同一分支實作完成、測試轉綠、資安通過後才開。開 PR 前先看該分支的 CI 是否預期為綠。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
