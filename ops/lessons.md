@@ -30,6 +30,11 @@ Context: Q-32 helper 自測要貼 vitest 輸出，並盤點六個分支的暫存
 Pitfall: (1) rtk 會包裝 vitest，輸出只剩摘要或 `[RTK:PASSTHROUGH] ... parsing tiers failed`，看不到逐項 ✓／×；(2) followups §6.3 寫「各分支自建判定也要涵蓋非預期檔案」，實際讀程式碼才發現六處都已含 `startsWith('hunger-')` 條件，描述與現況不符
 Fix: (1) 要貼逐項結果時用 `rtk proxy npx vitest run <檔> --reporter=verbose`；自測是否真能抓錯，把 helper 暫時換回舊版跑一次，確認全紅再還原；(2) 派工或寫待辦前，先用 `git show <branch>:<path>` 讀實際判定邏輯，不要只憑 grep 到的 `TEMP_FILE_RE` 位置推論行為。
 
+## L-007 2026-12-29 tags: qa, git, rtk
+Context: Q-32 第二步，七個分支各 `git merge main` 後本機 commit（commit 結尾要有 Co-Authored-By）
+Pitfall: (1) `git merge main` 不帶 `-m` 會產生沒有 trailer 的預設 merge commit，事後想用 `git commit --amend` 補，被 PreToolUse hook 擋下（禁止 amend）；(2) rtk 改寫 `grep` 後輸出被壓成「N matches in M files」摘要，行號與內容殘缺，不能直接拿來定位要改的行
+Fix: (1) 一開始就寫 `git merge main -m "Merge branch 'main' into <branch>\n\nCo-Authored-By: ..."`；(2) 要看逐行結果用 `rtk proxy grep -n ...` 或 Read 工具讀檔案；改完用 `git diff --stat` 與逐分支 `playwright test --list` 前後比對確認沒有誤動。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
