@@ -371,7 +371,7 @@
 
 ### 6.3 交 QA 待辦（Spec 不改 `tests/`）
 
-- [ ] **Q-32**（共用 helper，以及有自建暫存檔判定的分支；S-08b）非預期 `hunger-` 檔案要讓測試失敗
+- [x] **Q-32**（共用 helper，以及有自建暫存檔判定的分支；S-08b）非預期 `hunger-` 檔案要讓測試失敗
   - 改動：`appFiles()` 新增 `unexpected` 欄位＝以 `hunger-` 開頭、但不屬正式檔（§2.7.1）、舊檔（§2.7.2）、暫存檔（§2.7.3 正規表示式）的項目；檢查暫存檔殘留或檔案清單的測試一併斷言 `unexpected` 為空。各分支自建的 `TEMP_FILE_RE` 殘留判定也要涵蓋非預期檔案（建議改用 helper 的 `appFiles()`）。
   - 位置（證據，2026-12-29 以 `git grep` 查得）：
     - `main:tests/acceptance/e2e/support/hunger-app.ts:322`（`TEMP_FILE_RE`）、`:340-348`（`appFiles()`，目前只有 `all`／`formal`／`backups`／`tempResidue`）
@@ -381,7 +381,16 @@
   - 建議做法：比照 Q-25～Q-27，由 QA 開一個 helper PR 加 `unexpected`，各分支 merge main 後改用；實際做法由主 agent／Amber 決定。這是收緊斷言，不放寬既有測試。
   - 進度（QA，2026-12-29）：
     - [x] 第一步：共用 helper 完成（本機分支 `qa/support-hunger-app-v38`，尚未 push、尚未開 PR，待資安檢查與 Amber push）：`appFiles()` 新增 `unexpected`（`all`、`formal`、`backups`、`tempResidue` 語意不變）；自測 `tests/acceptance/unit/support-app-files.test.ts`（6 個測試，改回舊 helper 時 6 個全紅）。main 上沒有其他測試用 `appFiles()` 檢查暫存檔殘留，無須收緊。
-    - [ ] 第二步：各分支 merge main 後改用 helper（`feat/12-add-meal`、`feat/16-edit-meal`、`feat/17-delete-meal`、`feat/18-duplicate-name`、`feat/19-write-failure`、`feat/21-onboarding`；`feat/25-meals-corrupt` 視情況補 `unexpected` 斷言）。**未做**，須等 helper 合併進 main。
+    - [x] 第二步（QA，2026-12-29；helper 已隨 PR #52 合併進 main，`326b81e`）：七個分支各自 `git merge main`（無衝突）後本機 commit，**尚未 push、未開 PR**（時點一規則；push 前須先過資安檢查，由 Amber push）。六個有自建判定的分支刪除 `OFFICIAL_FILES`／`OLD_FILE_RE`／`TEMP_FILE_RE`，`strayTempEntries`／`strayEntries` 改為 `[...appFiles(dir).tempResidue, ...appFiles(dir).unexpected].sort()`（與舊判定在根目錄上等價）；`feat/12`、`feat/25` 另補 `expect(appFiles(userDataDir).unexpected, '沒有非預期的 hunger- 檔案').toEqual([])`。各分支 QA 改動 commit（merge commit 另計）：
+      - `feat/12-add-meal` `aead286`（`persistence.spec.ts`；`strayTempEntriesDeep` 遞迴語意不動，`isAppStray` 與三個常數只留給它用，見下方待 Spec 裁決）
+      - `feat/16-edit-meal` `83a5eda`（`edit-meal.spec.ts`）
+      - `feat/17-delete-meal` `e9d7462`（`delete-meal.spec.ts`）
+      - `feat/18-duplicate-name` `be585e7`（`add-duplicate.spec.ts`）
+      - `feat/19-write-failure` `b97e65f`（`write-failure.spec.ts`）
+      - `feat/21-onboarding` `d1dd1a2`（`onboarding.spec.ts`）
+      - `feat/25-meals-corrupt` `8aa3072`（`load-error.spec.ts`，只補斷言）
+      - 驗證：各檔 `tsc --noEmit --ignoreConfig --strict ...` 型別檢查、`npm run lint`、`npm run build` 通過；`npx playwright test --list` 測試數量與改前相同（#12 17＋5、#16 16＋5、#17 11＋5、#18 19＋5、#19 12＋5、#21 16＋5、#25 19＋5；＋5 為 skeleton）；各分支尚無 Engineer 實作（`git diff main <branch> -- src` 為空），acceptance 紅燈屬預期。
+      - **待 Spec 裁決**：`feat/12` 的 `strayTempEntriesDeep` 會遞迴檢查 userData 子目錄中的暫存檔／非預期 `hunger-` 檔案，但契約 §2.7 只談 userData 根目錄。是否把「子目錄也不得殘留暫存檔」寫入契約？不寫則維持現狀（QA 自建的額外嚴格檢查，不影響契約）。
     - 盤點發現：上述六分支自建的殘留判定其實已含非預期檔案（`TEMP_FILE_RE.test(name) || (name.startsWith('hunger-') && !OFFICIAL_FILES.includes(name) && !OLD_FILE_RE.test(name))`），所以現況不是「漏判」，第二步的目的是去除重複、讓判定只在 helper 一處維護。
 - S-08a（§4.4.2）是 Engineer 的實作限制，不需要改測試：`forceNextResult`（`main:tests/acceptance/e2e/support/hunger-app.ts:360`）的一次性寫法維持不變；目前 `src/renderer` 沒有任何 `Math.random` 呼叫（`git grep` 查無）。
 - S-11（§3.3.4）不需要改測試：#22 AC-13 (f) 已斷言 main 真值（Q-28）。
