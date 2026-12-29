@@ -25,6 +25,11 @@ Context: QA→Spec 交棒清單（followups §5.4 B）抄自 Notion「⑥ QA 階
 Pitfall: 其中多數已在 2026-12-28 以 P-01～P-08 裁決並寫入契約 v3.6／Issue，Notion 清單比 repo 舊一輪；若照單送審，會讓 Amber 重複裁決同一題
 Fix: 交棒清單送 Amber 前，先以 repo 查證（followups 裁決表 §3／§4.2、契約修訂紀錄、`gh issue view` 線上內文、`git ls-remote` 分支 SHA），只把真正未決的項目送審，已決者附 file:line 證據勾選。（編號跳過 L-003、L-004：兩者在 `feat/37-onboarding-form-focus`，尚未進 main）
 
+## L-006 2026-12-29 tags: qa, env, rtk, verify
+Context: Q-32 helper 自測要貼 vitest 輸出，並盤點六個分支的暫存檔判定
+Pitfall: (1) rtk 會包裝 vitest，輸出只剩摘要或 `[RTK:PASSTHROUGH] ... parsing tiers failed`，看不到逐項 ✓／×；(2) followups §6.3 寫「各分支自建判定也要涵蓋非預期檔案」，實際讀程式碼才發現六處都已含 `startsWith('hunger-')` 條件，描述與現況不符
+Fix: (1) 要貼逐項結果時用 `rtk proxy npx vitest run <檔> --reporter=verbose`；自測是否真能抓錯，把 helper 暫時換回舊版跑一次，確認全紅再還原；(2) 派工或寫待辦前，先用 `git show <branch>:<path>` 讀實際判定邏輯，不要只憑 grep 到的 `TEMP_FILE_RE` 位置推論行為。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)

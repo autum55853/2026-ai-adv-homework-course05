@@ -379,5 +379,9 @@
     - 已用 `appFiles()`：`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:390`（斷言 `all` 等於完整清單，已能抓到非預期檔案）、`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:684`、`:1020`
   - 依據：契約 §2.7.3（v3.8，Amber 2026-12-29 裁決 S-08b）
   - 建議做法：比照 Q-25～Q-27，由 QA 開一個 helper PR 加 `unexpected`，各分支 merge main 後改用；實際做法由主 agent／Amber 決定。這是收緊斷言，不放寬既有測試。
+  - 進度（QA，2026-12-29）：
+    - [x] 第一步：共用 helper 完成（本機分支 `qa/support-hunger-app-v38`，尚未 push、尚未開 PR，待資安檢查與 Amber push）：`appFiles()` 新增 `unexpected`（`all`、`formal`、`backups`、`tempResidue` 語意不變）；自測 `tests/acceptance/unit/support-app-files.test.ts`（6 個測試，改回舊 helper 時 6 個全紅）。main 上沒有其他測試用 `appFiles()` 檢查暫存檔殘留，無須收緊。
+    - [ ] 第二步：各分支 merge main 後改用 helper（`feat/12-add-meal`、`feat/16-edit-meal`、`feat/17-delete-meal`、`feat/18-duplicate-name`、`feat/19-write-failure`、`feat/21-onboarding`；`feat/25-meals-corrupt` 視情況補 `unexpected` 斷言）。**未做**，須等 helper 合併進 main。
+    - 盤點發現：上述六分支自建的殘留判定其實已含非預期檔案（`TEMP_FILE_RE.test(name) || (name.startsWith('hunger-') && !OFFICIAL_FILES.includes(name) && !OLD_FILE_RE.test(name))`），所以現況不是「漏判」，第二步的目的是去除重複、讓判定只在 helper 一處維護。
 - S-08a（§4.4.2）是 Engineer 的實作限制，不需要改測試：`forceNextResult`（`main:tests/acceptance/e2e/support/hunger-app.ts:360`）的一次性寫法維持不變；目前 `src/renderer` 沒有任何 `Math.random` 呼叫（`git grep` 查無）。
 - S-11（§3.3.4）不需要改測試：#22 AC-13 (f) 已斷言 main 真值（Q-28）。
