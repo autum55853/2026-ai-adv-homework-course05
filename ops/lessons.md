@@ -15,6 +15,31 @@ Context: 7 份角色 agent 定義檔送審後，Amber 回覆另一題「不補�
 Pitfall: 主 agent 把「繼續」解讀為也核准了 agent 內容，未經同意就搬入 `.claude/agents/` 生效；Amber 退回：「我還沒有同意 agent 的內容」
 Fix: 審核關卡只認針對該交付物的明確核准（例如「agent 內容同意」）。回覆只針對另一題時，該交付物仍視為待審，必須再問一次，不可推論。
 
+## L-002 2026-12-28 tags: env, rtk, subagent
+Context: 資安 subagent 比對 16 份 Issue 修訂前後內文（`diff old new`）
+Pitfall: rtk hook 會改寫 `diff`，每一份都顯示「Files are identical」，但兩邊檔案大小明明不同；「有差異」被誤報成「沒有差異」
+Fix: 派人比對檔案時明寫用 `rtk proxy diff ...` 或 `git diff --no-index`，並用檔案大小／`cmp` 交叉確認；不可只信 rtk 包裝後的 diff 輸出。
+
+## L-005 2026-12-29 tags: spec, handoff, review-gate
+Context: QA→Spec 交棒清單（followups §5.4 B）抄自 Notion「⑥ QA 階段」頁「待 Spec 彙整」，S-04／S-05／S-06／S-08 標「需 Amber 裁決」
+Pitfall: 其中多數已在 2026-12-28 以 P-01～P-08 裁決並寫入契約 v3.6／Issue，Notion 清單比 repo 舊一輪；若照單送審，會讓 Amber 重複裁決同一題
+Fix: 交棒清單送 Amber 前，先以 repo 查證（followups 裁決表 §3／§4.2、契約修訂紀錄、`gh issue view` 線上內文、`git ls-remote` 分支 SHA），只把真正未決的項目送審，已決者附 file:line 證據勾選。（編號跳過 L-003、L-004：兩者在 `feat/37-onboarding-form-focus`，尚未進 main）
+
+## L-006 2026-12-29 tags: qa, env, rtk, verify
+Context: Q-32 helper 自測要貼 vitest 輸出，並盤點六個分支的暫存檔判定
+Pitfall: (1) rtk 會包裝 vitest，輸出只剩摘要或 `[RTK:PASSTHROUGH] ... parsing tiers failed`，看不到逐項 ✓／×；(2) followups §6.3 寫「各分支自建判定也要涵蓋非預期檔案」，實際讀程式碼才發現六處都已含 `startsWith('hunger-')` 條件，描述與現況不符
+Fix: (1) 要貼逐項結果時用 `rtk proxy npx vitest run <檔> --reporter=verbose`；自測是否真能抓錯，把 helper 暫時換回舊版跑一次，確認全紅再還原；(2) 派工或寫待辦前，先用 `git show <branch>:<path>` 讀實際判定邏輯，不要只憑 grep 到的 `TEMP_FILE_RE` 位置推論行為。
+
+## L-007 2026-12-29 tags: qa, git, rtk
+Context: Q-32 第二步，七個分支各 `git merge main` 後本機 commit（commit 結尾要有 Co-Authored-By）
+Pitfall: (1) `git merge main` 不帶 `-m` 會產生沒有 trailer 的預設 merge commit，事後想用 `git commit --amend` 補，被 PreToolUse hook 擋下（禁止 amend）；(2) rtk 改寫 `grep` 後輸出被壓成「N matches in M files」摘要，行號與內容殘缺，不能直接拿來定位要改的行
+Fix: (1) 一開始就寫 `git merge main -m "Merge branch 'main' into <branch>\n\nCo-Authored-By: ..."`；(2) 要看逐行結果用 `rtk proxy grep -n ...` 或 Read 工具讀檔案；改完用 `git diff --stat` 與逐分支 `playwright test --list` 前後比對確認沒有誤動。
+
+## L-008 2026-12-29 tags: spec, numbering
+Context: 在 followups 新增 Spec 提案，要求「接續現有最大 S-xx 編號、不可重號」
+Pitfall: followups 裡的 `S-` 有好幾套編號：Spec 待辦 S-01～S-12（含 S-08a／S-08b）、跟著 QA 編號的 S-31a～S-31c、§3 裁決表沿用 decisions 的 S-69／S-71，契約裡也有 decisions 的 S-02、#10 的 S-1～S-3。直接 grep 取最大值會拿到 S-71，接著編 S-72 就跳號而且混到別的編號
+Fix: 先看每個 `S-` 編號出現的位置（`rtk proxy grep -noE 'S-[0-9]+[a-z]?'` 再對照章節），只接續「Spec 待辦」那一套（本次是 S-12 → S-13），也確認 repo 其他文件沒用過新編號（`git grep -E '\bS-1[3-9]\b' -- docs ops tests`）。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
