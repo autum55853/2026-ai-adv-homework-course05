@@ -40,6 +40,11 @@ Context: 在 followups 新增 Spec 提案，要求「接續現有最大 S-xx 編
 Pitfall: followups 裡的 `S-` 有好幾套編號：Spec 待辦 S-01～S-12（含 S-08a／S-08b）、跟著 QA 編號的 S-31a～S-31c、§3 裁決表沿用 decisions 的 S-69／S-71，契約裡也有 decisions 的 S-02、#10 的 S-1～S-3。直接 grep 取最大值會拿到 S-71，接著編 S-72 就跳號而且混到別的編號
 Fix: 先看每個 `S-` 編號出現的位置（`rtk proxy grep -noE 'S-[0-9]+[a-z]?'` 再對照章節），只接續「Spec 待辦」那一套（本次是 S-12 → S-13），也確認 repo 其他文件沒用過新編號（`git grep -E '\bS-1[3-9]\b' -- docs ops tests`）。
 
+## L-009 2026-12-29 tags: env, e2e, sandbox, wsl
+Context: Engineer 在 WSL sandbox 內跑 `npm run test:integration`（Playwright `_electron`）
+Pitfall: `DISPLAY=:0` 雖有值，Electron 仍報 `The platform failed to initialize`（連不到 WSLg 的 X socket）；改用 `xvfb-run` 也失敗，Xvfb 在 sandbox 內無法建立 `/tmp/.tX99-lock`（`-nolock` 只有 root 可用）。三次都紅在「啟動」而不是斷言，容易誤判成實作問題
+Fix: 先確認紅燈原因是斷言還是啟動；整合測試在 sandbox 外用 `env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:integration`（只對這個指令關 sandbox，其他指令照常在 sandbox 內）。單元測試、lint、build 不需要顯示。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
