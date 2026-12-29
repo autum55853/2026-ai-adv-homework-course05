@@ -36,7 +36,9 @@ const OFFICIAL_FILES: readonly string[] = [MEALS_FILE, SETTINGS_FILE, 'hunger-ma
 const OLD_FILE_RE = /^hunger-(meals|map-log)\.corrupt-\d{8}-\d{6}(-\d+)?\.json$/;
 const TEMP_FILE_RE = /^hunger-(meals|settings|map-log)\.json\.\d+-[0-9a-f]{8}\.tmp$/;
 
-// 契約 §2.7.3、§2.7.4：符合暫存檔正規表示式的項目，以及任何以 hunger- 開頭、但不是正式檔或舊檔的項目
+// 契約 §2.7.3、§2.7.4：符合暫存檔正規表示式的項目，以及任何以 hunger- 開頭、但不是正式檔或舊檔的項目。
+// 只剩 strayTempEntriesDeep（遞迴子目錄，契約只談根目錄）使用；根目錄判定已改用 support helper 的 appFiles()，
+// 此判定與 appFiles() 的 tempResidue ∪ unexpected 在根目錄上等價。遞迴語意是否納入契約，待 Spec 裁決。
 function isAppStray(name: string): boolean {
   return TEMP_FILE_RE.test(name) || (name.startsWith('hunger-') && !OFFICIAL_FILES.includes(name) && !OLD_FILE_RE.test(name));
 }
@@ -167,9 +169,10 @@ function collectStrings(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
-// 資料目錄根目錄中 App 的殘留（契約 §2.7.3、§2.7.4，判定見 isAppStray）。
+// 資料目錄根目錄中 App 的殘留（契約 §2.7.3、§2.7.4）：暫存檔殘留 ∪ 非預期的 hunger- 檔案，判定共用 support helper 的 appFiles()。
 function strayTempEntries(userDataDir: string): string[] {
-  return fs.readdirSync(userDataDir).filter((name) => isAppStray(name));
+  const f = appFiles(userDataDir);
+  return [...f.tempResidue, ...f.unexpected].sort();
 }
 
 // 回傳 userData 目錄下所有項目（相對路徑，遞迴）中名稱符合 isAppStray 者，用來檢查寫入失敗後沒有殘留
@@ -388,6 +391,7 @@ test('寫入後資料檔完整且無暫存檔殘留', async () => {
     // 目錄中屬於 App 的只有兩個正式檔：hunger-meals.json（一般檔案）與種子寫入的 hunger-settings.json（契約 §2.7.1、§2.7.4），沒有任何其他項目
     expect(fs.statSync(mealsPath(userDataDir)).isFile()).toBe(true);
     expect(appFiles(userDataDir).all).toEqual([MEALS_FILE, SETTINGS_FILE]);
+    expect(appFiles(userDataDir).unexpected, '沒有非預期的 hunger- 檔案').toEqual([]);
 
     // 所有新增的名稱都在檔案內，沒有多出不認得的字串（排除結構性字串：時段 id、版本字樣等）
     const strings = collectStrings(JSON.parse(fs.readFileSync(mealsPath(userDataDir), 'utf8')));
