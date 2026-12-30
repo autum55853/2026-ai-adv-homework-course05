@@ -4,7 +4,7 @@
 > 回填：2026-12-28（Spec Creator 第二輪）：Q-01～Q-09、Q-11～Q-23 依各 feature branch 的 commit 實測勾選（每項附 SHA）；Q-10 未完成；UX-01～UX-09 對照 PR #33 勾選。第二輪新增的待決事項與交 QA 待辦見第 4 節。
 > 回填：2026-12-28（Spec Creator 第三輪）：4.3 的 Q-24～Q-30 依 `git log origin/main..origin/feat/<N>`、PR #46（已合併）實測勾選（每項附 SHA）；資安檢查通過（`docs/security/2026-12-28-qa-q24-q30.md`）。Q-10 以 `gh issue view` 重查仍未完成。
 > 回填：2026-12-29（Spec Creator 第四輪）：5.3 的 Q-31 與 5.4 的 S-31a～S-31c、S-01～S-12 全部勾選（已處理者附查證依據）；契約升 v3.8（Amber 2026-12-29 核准，已隨 PR #50 合併）；新增交 QA 待辦 Q-32，見第 6 節。
-> 回填：2026-12-30（Spec Creator，#12 合併後）：第 9 節回填 §8.3、§8.4 與 #12 資安殘餘風險：AC-19 水平捲軸歸屬（Amber 已裁決，契約升 v3.11 §6.2.7，待 Amber 審核）、Engineer 自行決定的 5 點（S-19）、同類捲軸措辭要不要比照（S-20）、名稱的零寬／bidi 字元（S-21），三項皆已裁決（Amber 2026-12-30：S-19 全部照現況、S-20 只做 #12／#13 不擴大、S-21 不收緊記為已知限制）、Windows 上 userData 路徑是檔案的行為紀錄。
+> 回填：2026-12-30（Spec Creator，#12 合併後）：第 9 節回填 §8.3、§8.4 與 #12 資安殘餘風險：AC-19 水平捲軸歸屬（Amber 已裁決，契約升 v3.11 §6.2.7，已核准（Amber 2026-12-30））、Engineer 自行決定的 5 點（S-19）、同類捲軸措辭要不要比照（S-20）、名稱的零寬／bidi 字元（S-21），三項皆已裁決（Amber 2026-12-30：S-19 全部照現況、S-20 只做 #12／#13 不擴大、S-21 不收緊記為已知限制）、Windows 上 userData 路徑是檔案的行為紀錄。
 
 ## 使用方式
 
@@ -603,7 +603,7 @@
 
 ## 9. #12 合併後回填（Spec Creator，2026-12-30）
 
-> 來源：PR #58（#12，已合併 `ccc0ae9`）、本檔 §8.3、§8.4、`docs/security/2026-12-30-pr-12-add-meal.md`「殘餘風險（不阻擋）」第 2 點。依停損線（`ops/lessons.md` L-014）分類：只有 9.2 的歸屬會讓測試無法判定對錯，所以只有它寫進契約（v3.11 §6.2.7，待 Amber 審核）；9.1、9.3、9.4 只列在本節，不改契約正文（Amber 2026-12-30 已裁決 S-19～S-21，皆不需改契約正文）。
+> 來源：PR #58（#12，已合併 `ccc0ae9`）、本檔 §8.3、§8.4、`docs/security/2026-12-30-pr-12-add-meal.md`「殘餘風險（不阻擋）」第 2 點。依停損線（`ops/lessons.md` L-014）分類：只有 9.2 的歸屬會讓測試無法判定對錯，所以只有它寫進契約（v3.11 §6.2.7，已核准（Amber 2026-12-30））；9.1、9.3、9.4 只列在本節，不改契約正文（Amber 2026-12-30 已裁決 S-19～S-21，皆不需改契約正文）。
 > Amber 2026-12-30 已裁決、本節不處理：「helper 防呆是否放行 `userDataDir` 已有餐點庫檔的重開」不處理。#12 已選擇不改 helper（§8.1 D-2，本檔區域函式 `reopenApp`），#13 用同樣的測試端改法處理（QA 進行中），`support/hunger-app.ts` 的防呆（契約 §9.2.1、P-06）不變。
 
 ### 9.1 Engineer 自行決定的 5 點：對照契約（接續 §8.4）
@@ -623,13 +623,13 @@
 ### 9.2 AC-19 水平捲軸歸屬（Amber 2026-12-30 已裁決，回填 §8.3）
 
 - [x] 裁決：主畫面窄版的水平捲軸屬 #27；#12 與 #13 的測試只量各自的區塊（#12：新增表單；#13：轉盤與結果區），不量文件層級。
-- [x] 寫進契約：`docs/specs/test-contract.md` v3.11 §6.2.7（含量測判定，**待 Amber 審核**）、修訂紀錄 v3.11。#12、#13、#27 在 §10 都已引用 §6，§10 不變。
+- [x] 寫進契約：`docs/specs/test-contract.md` v3.11 §6.2.7（含量測判定，**已核准（Amber 2026-12-30）**，契約標頭改為定稿）、修訂紀錄 v3.11。#12、#13、#27 在 §10 都已引用 §6，§10 不變。
 - 現況查證：
   - #12（main `22ab1fc`）`tests/acceptance/e2e/add-meal.spec.ts:797-812` `horizontalOverflow(dialog)` 只量對話框，`:919-920` 斷言對話框左緣 ≥ 0、右緣 ≤ `innerWidth`，已符合 §6.2.7，**不用改測試**；只差 Issue 文字。
   - #13（`origin/feat/13-spin` `dba8903`）`tests/acceptance/e2e/spin.spec.ts:328` 的 `pageOverflowsX` 量的是 `document.documentElement` 與 `body`（文件層級），`:944` 斷言它為 false。依 §6.2.7 要改成只量轉盤與結果區，見下方交 QA 待辦。
   - #27（`origin/feat/27-narrow-layout` `8eb7aa0`）AC-3、AC-10 本來就量文件層級，不用改。
-- [ ] **交 QA 待辦**（Spec 不改 `tests/`；不編 Q 號，避免與同時進行的 QA session 撞號，由主 agent 指派）：`feat/13-spin` 的 `spin.spec.ts` › `結果區寬度小於 700 時改用精簡版`（AC-13），把 `:328` 的文件層級 `pageOverflowsX` 換成 §6.2.7 的區塊量法（轉盤根元素 `[aria-roledescription="轉盤"]` 與 `[data-testid="result-area"]`，各含子孫：沒有 `scrollWidth > clientWidth + 1`，左緣 ≥ 0、右緣不大於 `innerWidth` 或 `documentElement.clientWidth`）。測試標題、數量不變，其他斷言不放寬。可以和 QA 正在做的 #13 測試修正（AC-7 重開 App）放在同一輪。
-- [ ] **Issue 需同步的文字**（Amber 核准 v3.11 後，由 Spec 以 `gh issue edit` 更新；改前先備份線上內文）：
+- [ ] **交 QA 待辦（可開工：契約 v3.11 已核准，Amber 2026-12-30）**（Spec 不改 `tests/`；不編 Q 號，避免與同時進行的 QA session 撞號，由主 agent 指派）：`feat/13-spin` 的 `spin.spec.ts` › `結果區寬度小於 700 時改用精簡版`（AC-13），把 `:328` 的文件層級 `pageOverflowsX` 換成 §6.2.7 的區塊量法（轉盤根元素 `[aria-roledescription="轉盤"]` 與 `[data-testid="result-area"]`，各含子孫：沒有 `scrollWidth > clientWidth + 1`，左緣 ≥ 0、右緣不大於 `innerWidth` 或 `documentElement.clientWidth`）。測試標題、數量不變，其他斷言不放寬。可以和 QA 正在做的 #13 測試修正（AC-7 重開 App）放在同一輪。
+- [ ] **Issue 需同步的文字**（契約 v3.11 已核准（Amber 2026-12-30）；**待本分支合併後由 Spec 執行**，以 `gh issue edit` 更新，改前先備份線上內文）：
 
 | Issue | 位置（以 2026-12-30 線上內文的行號為準） | 現在 | 改成 |
 |---|---|---|---|
