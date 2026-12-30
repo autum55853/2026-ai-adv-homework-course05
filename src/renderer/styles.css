@@ -12,6 +12,9 @@
   --color-error: #b91c1c;
   --color-error-bg: #fef2f2;
   --color-focus: #1d4ed8;
+  --color-disabled-bg: #e7e5e4;
+  --color-disabled-fg: #78716c;
+  --color-scrim-dialog: #1c191773;
   --font-sans: 'Noto Sans TC Variable', 'Microsoft JhengHei UI', 'Microsoft JhengHei', sans-serif;
 }
 
@@ -37,6 +40,14 @@ body {
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.5;
+}
+
+/* 表單開啟時整個背景加 inert（契約 §7.1.3）；包一層容器承接原本 #root 的直向版面 */
+.app-shell {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .app-header {
@@ -109,6 +120,26 @@ body {
   outline-offset: 3px;
 }
 
+/* 主要按鈕（設計稿 §3.1 color-primary） */
+.control-primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.control-primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
+/* 停用（設計稿 §3.3）：底 #E7E5E4、字 #78716C、2px 虛線框、無陰影、游標 not-allowed */
+.control:disabled {
+  border-style: dashed;
+  border-color: var(--color-disabled-fg);
+  background: var(--color-disabled-bg);
+  box-shadow: none;
+  color: var(--color-disabled-fg);
+  cursor: not-allowed;
+}
+
 .period-tabs {
   display: flex;
   gap: 12px;
@@ -167,7 +198,11 @@ body {
 }
 
 .meal-panel-header {
+  display: flex;
   flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   padding: 16px 20px;
   border-bottom: 1px solid var(--color-border-subtle);
 }
@@ -210,4 +245,320 @@ body {
 
 .meal-panel-empty-hint {
   font-size: 14px;
+}
+
+/* 清單列（設計稿 02）：名稱與所屬全部時段的標籤。清單過長時在面板內捲動（捲動提示屬 #15） */
+.meal-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.meal-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 8px 20px;
+}
+
+.meal-name {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.meal-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.period-tag {
+  padding: 0 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 讀取失敗的暫時畫面（完整的錯誤畫面屬 #25） */
+.load-error {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+.load-error-title,
+.load-error-text {
+  margin: 0;
+}
+
+/* 對話框共用規則（設計稿 §8.3「對話框」；#12 建立，之後的對話框沿用）。
+   寬 min(桌面寬, W − 32)，最大高 = 內容區高 − 32，置中；W < 640 時內距 20、標題 20px。
+   遮罩用 100vw／100vh，置中計算不受捲軸影響。 */
+.dialog-scrim {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100vw;
+  height: 100vh;
+  padding: 16px;
+  background: var(--color-scrim-dialog);
+}
+
+.dialog {
+  --dialog-pad: 28px;
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 100%);
+  max-height: 100%;
+  border: 2px solid var(--color-text);
+  border-radius: 20px;
+  background: var(--color-surface);
+  box-shadow: 8px 8px 0 var(--color-text);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.dialog-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: var(--dialog-pad) var(--dialog-pad) 16px;
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 32px;
+}
+
+.icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.icon-button:focus-visible,
+.text-input:focus-visible,
+.period-option:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+.dialog-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 中間內容在對話框內垂直捲動，標題列與底部按鈕列固定；container-type 讓時段選項依對話框內寬切換 2×2 */
+.dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  padding: 4px var(--dialog-pad) 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  container-type: inline-size;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field-label {
+  font-weight: 700;
+}
+
+.required-mark {
+  color: var(--color-error);
+}
+
+.text-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--color-text);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.text-input[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.field-meta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 20px;
+}
+
+.field-description {
+  min-width: 0;
+}
+
+.field-help,
+.field-description .field-error {
+  margin: 0;
+}
+
+.field-help {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.field-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-error);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.field-error svg {
+  flex: none;
+}
+
+.char-count {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.char-count-error {
+  color: var(--color-error);
+  font-weight: 700;
+}
+
+.period-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.period-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border: 2px solid var(--color-text);
+  border-radius: 12px;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.period-option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.period-option-checked {
+  background: var(--color-surface-muted);
+  font-weight: 700;
+}
+
+.period-option-error {
+  border-color: var(--color-error);
+}
+
+/* 對話框內寬 < 520 時，時段選項改成 2×2 格（每格 44 高、等寬） */
+@container (max-width: 519.98px) {
+  .period-options {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.dialog-footer {
+  flex: none;
+  padding: 12px var(--dialog-pad) var(--dialog-pad);
+}
+
+/* 內容可捲動時，按鈕列上方加 1px 分隔線 */
+.dialog-footer-divided {
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+/* 停用原因在按鈕列上方、靠右；預留一行高度，原因出現或消失時對話框不跳動 */
+.dialog-reason-slot {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 20px;
+  margin-bottom: 8px;
+}
+
+.dialog-reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* 按鈕維持同一列靠右；放不下時改成堆疊，主要按鈕在上 */
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+@media (max-width: 639.98px) {
+  .dialog {
+    --dialog-pad: 20px;
+  }
+
+  .dialog-title {
+    font-size: 20px;
+  }
 }

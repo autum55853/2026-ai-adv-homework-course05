@@ -45,6 +45,21 @@ Context: Engineer 在 WSL sandbox 內跑 `npm run test:integration`（Playwright
 Pitfall: `DISPLAY=:0` 雖有值，Electron 仍報 `The platform failed to initialize`（連不到 WSLg 的 X socket）；改用 `xvfb-run` 也失敗，Xvfb 在 sandbox 內無法建立 `/tmp/.tX99-lock`（`-nolock` 只有 root 可用）。三次都紅在「啟動」而不是斷言，容易誤判成實作問題
 Fix: 先確認紅燈原因是斷言還是啟動；整合測試在 sandbox 外用 `env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:integration`（只對這個指令關 sandbox，其他指令照常在 sandbox 內）。單元測試、lint、build 不需要顯示。
 
+## L-010 2026-12-29 tags: engineer, e2e, qa-handoff, env
+Context: Engineer 做 #12，QA 驗收測試 17 個 e2e 跑完 13 過、4 紅；實作端逐一查證後，4 個紅燈都不是實作錯
+Pitfall: 紅燈要分辨四種來源，只看「紅在斷言」不夠：(1) helper 防呆與測試寫法互相衝突（`launchApp({ userDataDir })` 重開 App 被 meals 未給的防呆擋下）；(2) 測試資料自己違反規格（名稱 12 字卻斷言按鈕可按）；(3) 測試手法做不到（`page.evaluate` 不能傳函式當參數；停用按鈕做 `click({ trial: true })` 仍會等到逾時）；(4) 環境差異（Xvfb 沒有視窗管理員時外框＝內容區，`setSize(480, 600)` 後 `innerWidth` 是 480 而不是更小）。Engineer 不能改 `tests/acceptance/`，硬改實作去配合只會做出錯的產品
+Fix: 紅燈先看錯誤訊息屬於上述哪一種；把驗收測試複製到 scratchpad（含 `node_modules` symlink 與自己的 playwright config，從專案目錄用 `--config` 執行），只在複製品上修正測試本身的問題，證明「修正後實作會過」，再把原測試的行號、原因與建議改法回報主 agent 轉 QA；複製品不進 repo。
+
+## L-011 2026-12-30 tags: qa, return, e2e, verify
+Context: #12 驗收測試 4 項紅燈，Amber 在 Windows 11 副本（`~\hunger-win`）逐項重現後核准退回 QA（Engineer 實作無誤）
+Pitfall: 退回原因皆為 QA 測試缺陷，已有實跑證據：(1) `persistence.spec.ts:466` 名稱參數 `{ toString: () => '牛肉麵' }` 含函式，`page.evaluate` 報 `Attempting to serialize unexpected value at position "n.toString"`（AC-13，測試在 callAddMeal 即中斷，沒測到 App）；(2) `persistence.spec.ts:~252、~501` 的 `launchApp({ userDataDir })` 被 `hunger-app.ts:134` 防呆擋下（AC-10、AC-13；466 行改成 `{ foo: 'bar' }` 後 AC-13 走到此處）；(3) `persistence.spec.ts:~320` 填 12 字名稱卻斷言新增按鈕可按，違反名稱上限 8 字（AC-11；App 畫面「目前 25／8」按鈕停用為正確行為）；(4) `add-meal.spec.ts:891-893` 名稱空白時對 `[input, cancel, submit]` 做 `click({ trial: true })`，新增按鈕停用而逾時 30000ms（AC-19，Windows 實跑重現；與視窗大小無關）。另：手動重開後先看到「早餐」是 #11 時段預選行為，不是餐點順序錯，不可當成 Engineer 缺陷的證據
+Fix: QA 修測試時一次處理四項並在 Windows 重跑；AC-19 修好後須確認 Windows 上無水平捲軸（Amber 截圖窄版視窗底部出現捲軸，測試尚未跑到該斷言，是否 App 問題待證）；補 Issue 留言新 SHA（須涵蓋 `aead286`）與測試數量。寫測試時：重開 App 要帶 `meals`（或讓 helper 容許 `userDataDir` 重開）、傳進 `page.evaluate` 的參數只用可序列化資料、斷言可按的按鈕前先填合法名稱。
+
+## L-012 2026-12-30 tags: qa, e2e, windows, window, verify
+Context: #12 AC-19（窄版新增表單）在 Amber 的 Windows 11 實跑時，視窗處於最大化或貼齊（Snap）狀態，`setSize(480, 600)` 不生效，須手動調整視窗測試才會繼續；WSL Xvfb 完全不會遇到
+Pitfall: 測試縮窗前只處理 `isMaximized()` 不夠：Windows 貼齊視窗的 `isMaximized()` 常為 false，`setSize` 可能被忽略或還原，所以狀態輪詢證明不了已脫離貼齊。WSL Xvfb 沒有視窗管理員，視窗行為與 Windows 差異大（外框＝內容區），WSL 綠燈或紅燈都不能代表 Windows。另外重開 App 的測試要用 `launchApp({ userDataDir, mainScreen: false })` 自己補等待步驟，否則被 hunger-app.ts 防呆擋下
+Fix: 縮窗前無條件 `setFullScreen(false)`、`unmaximize()`、`restore()`，再 `setBounds` 並輪詢 `getBounds` 到目標尺寸（有逾時與重送上限），最後保留 `getSize` 硬斷言；失敗訊息附「設定前外框」方便判斷是否被貼齊擋住。不可放寬斷言成容差；若 Windows 因 DPI 取整差 1px，回報主 agent 再決定。涉及視窗尺寸的驗收測試，交付時要註明須在 Windows 重跑
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)

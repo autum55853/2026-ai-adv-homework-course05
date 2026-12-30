@@ -533,3 +533,69 @@
 - 版號升 v3.10、不留在 v3.9：v3.9 已經以「待審」內容隨 PR #54 合併，Amber 核准的也是那份內容；契約慣例是「已核准的版本內容不動、新增條文就升版」（v3.8 修訂紀錄：S-31a 原裁決記入 v3.7 不升版，因另有新規則才記到 v3.8，v3.7 核准內容不動）。S-18 改的是規則文字，不是勘誤，所以升版。
 - GitHub Issue：不改。#24 的規則步驟 1、AC-15 本來就是「錨定格式、序號接受任意位數」，v3.10 只是把它寫進契約；#24 的「測試契約」標頭（`gh issue view 24` 查，§2.4、§2.5、§3、§4、§7.12、§9）沒有引用 §2.7，`feat/24-map-log-corrupt` 的 e2e 也沒有用 `appFiles()`，所以不需要連動。
 - 測試：不改（S-18＝A 與 helper `BACKUP_FILE_RE`、`feat/12` `OLD_FILE_RE`、`feat/25`／`feat/26` `MAP_LOG_BACKUP_RE` 的現行寫法一致）。
+
+## 8. #12 驗收測試四項測試缺陷（QA，2026-12-30）
+
+> 來源：Engineer 實作 `59a80e6` 後 e2e 17 項 13 過、4 紅；Amber 在 Windows 11 副本（`~\hunger-win`）逐項重現，確認四項都是 QA 測試缺陷、非 App 實作錯，核准退回 QA。證據全文見 `ops/lessons.md` L-010、L-011。本節記錄 QA 修正結果。Spec 不需動契約；第 8.3 點有一項建議供 Spec 裁決。
+
+### 8.1 四項缺陷與修正
+
+- [x] **Q-34**（`feat/12-add-meal`；QA 修測試，commit `3dae037`）四項紅燈皆為測試本身的問題
+  - **D-1 AC-13「main 端拒絕不合規的新增請求」**（`persistence.spec.ts`，修前 `:466`）
+    - 缺陷：invalid 表的「名稱為物件」寫成 `{ toString: () => '牛肉麵' }`，內含函式；`page.evaluate` 報 `Attempting to serialize unexpected value at position "n.toString"`，測試在 `callAddMeal` 即中斷，沒測到 App（L-011 (1)；L-010 分類 (3)「測試手法做不到」）。
+    - 修正：改為可序列化的非字串物件 `{ foo: 'bar' }`。沒有改成合法字串（那會真的新增餐點，破壞「資料檔逐位元組不變」斷言）。
+  - **D-2 AC-10「重開 App 後餐點庫與時段與順序完全相同」、AC-13 結尾重開**（`persistence.spec.ts`，修前 `:252`、`:501`；AC-11 `:330` 同一原因）
+    - 缺陷：`launchApp({ userDataDir })` 未給 `meals`、`onboarding` 預設 `'completed'`，被 `support/hunger-app.ts:133-138` 的誤用防呆（契約 §9.2.1、P-06）擋下（L-011 (2)；L-010 分類 (1)）。重開時若傳 `meals` 會重寫種子、蓋掉 App 剛存的資料，違背測試目的。
+    - 修正：**不改 helper**。依契約 §9.2.1「`meals` 未給＋`completed` 必須搭配 `mainScreen: false`」，在 `persistence.spec.ts` 新增本檔區域函式 `reopenApp(userDataDir)`＝`launchApp({ userDataDir, mainScreen: false })` ＋ 自己補上 §9.4 的等價步驟（等四個分頁、`applySize` 內容區 1280×800、`skipOnboardingIfShown`、`dismissAnyPopup`，皆為 helper 已匯出的函式）。AC-10、AC-11、AC-13 三處重開都改用它（原本只列兩處；AC-11 的 `:330` 同樣會被防呆擋下，是同一原因，一併修）。
+  - **D-3 AC-11「未按新增就離開不保存」**（`persistence.spec.ts`，修前 `:320`）
+    - 缺陷：`fill('開著就關 App 的餐點')` 共 12 字，超過名稱上限 8 字（AC-6、§8.9），新增按鈕停用，後面 `toBeEnabled()` 必紅；App 畫面「目前 12／8」停用為正確行為（L-011 (3)；L-010 分類 (2)「測試資料自己違反規格」）。
+    - 修正：改成 7 字的「開著就關App」（同檔兩處引用一併改），斷言維持原意：表單開著、名稱已輸入、按鈕可按，直接關 App，重開後不保存。
+  - **D-4 AC-19「窄版新增表單完整顯示且無水平捲軸」**（`add-meal.spec.ts`，修前 `:891-893`）
+    - 缺陷：名稱欄為空（0／8、提示「名稱不可空白」），「＋ 新增」停用，對 `[input, cancel, submit]` 做 `click({ trial: true })` 逾時 30000ms（L-011 (4)；L-010 分類 (3)；與視窗大小無關）。
+    - 修正：trial click 迴圈前先 `input.fill('牛肉麵')` 並 `expect(submit).toBeEnabled()`；後面「長名稱 9 字」「實際輸入並新增」的步驟不受影響，斷言一個都沒放寬。
+  - 不變項：測試標題與數量不變（`add-meal.spec.ts` 11、`persistence.spec.ts` 6、`meal-name.test.ts` 5，與 Issue #12 留言一致）；`src/`、`support/hunger-app.ts`、Issue 測試標題未動。
+
+### 8.2 實跑結果（WSL Ubuntu／Xvfb，sandbox 外）
+
+- `npm run test:unit`：16 檔 202 項全過，覆蓋率 100%。`npm run lint` 無問題；`npm run build` 成功。
+- `npm run test:integration`（`env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24"`）：28 項，27 過、1 紅。
+  - D-1、D-2、D-3 對應的 `persistence.spec.ts` 6 項全過（修前 AC-10、AC-11、AC-13 三項紅）。
+  - D-4 對應的 AC-19 在 WSL 仍紅，但紅在 `add-meal.spec.ts:843`（`innerWidth` 讀到 480、斷言 `< 480`），這是 L-010 分類 (4)「環境差異」：Xvfb 沒有視窗管理員，外框＝內容區。依交辦不改斷言；Windows 有標題列與框線，內容區 < 480，應過。
+  - 為確認 `:843` 之後的斷言（含 D-4 修正處）是否有紅燈，在 scratchpad 複製品（不進 repo）只把 `:843` 的 `toBeLessThan(480)` 改成 `toBeLessThanOrEqual(480)` 重跑：AC-19 整條通過（trial click、水平溢位檢查、實際新增 `牛肉麵` 都過）。**需 Amber 在 Windows 對 repo 原檔重跑一次定案**。
+
+### 8.3 Windows 截圖的水平捲軸：判斷為 #27 範圍，不是 #12 缺陷（待 Spec／Amber 確認）
+
+- 現象：Amber 的 Windows 截圖在窄版視窗底部看到水平捲軸，而 AC-19 修好前測試尚未跑到捲軸斷言。
+- 查證（scratchpad 複製品，480 內容寬，開著新增表單時量 `document.documentElement`）：`scrollWidth 674 > clientWidth 480`；超出的元素是主畫面的 `.period-tabs`（右緣 594）與 `.guide-button`（右緣 674），**不是新增表單**；AC-19 的 `horizontalOverflow(dialog)` 只檢查表單範圍，結果為空（表單本身沒有水平溢位）。
+- 歸屬：Issue #12 第 31 行「AC-19 …主畫面窄版屬 #27」；#27 AC-3 才要求主畫面「沒有水平捲軸」，且 #27 尚未實作。所以這個捲軸是 #27 範圍，不退給 Engineer。
+- 待 Spec 確認（不自行補需求）：AC-19 文字寫「只出現垂直捲軸」，現行測試只檢查表單內部；若 Spec 認為 #12 的 AC-19 也應涵蓋「文件層級沒有水平捲軸」，需改 Issue 與測試，並且 #12 要等 #27 才能過。目前依 Issue 第 31 行解讀，QA 不加斷言。
+
+### 8.4 順便記錄（Engineer 自行決定的 5 點，待 Spec 確認；QA 不處理，與現有斷言的關係已查）
+
+| # | Engineer 的決定 | 與驗收測試斷言的關係 |
+|---|---|---|
+| 1 | 重複時段回 `invalid-input` | `persistence.spec.ts` AC-13 只斷言「資料檔不變」，不斷言錯誤代碼，不衝突 |
+| 2 | 讀取失敗畫面最小版（完整屬 #25） | AC-14 只斷言資料檔／資料夾沒被改動，不斷言畫面，不衝突 |
+| 3 | addMeal 失敗時表單保持開啟、無錯誤提示（屬 #19） | 現有測試未斷言寫入失敗畫面，不衝突 |
+| 4 | `getInitialState()` 目前只回 `meals` | 驗收測試不呼叫 `getInitialState`，不衝突 |
+| 5 | 資料檔多餘鍵視為損毀、依固定順序重排 | 測試只對 JSON 做「可解析」與「遞迴蒐集字串值」，不依賴鍵集合，不衝突 |
+
+### 8.5 AC-19 在 Windows 縮窗不生效（Q-35，QA，2026-12-30）
+
+- [x] **Q-35**（`feat/12-add-meal`；QA 修測試，commit `a131ac8`）AC-19 縮窗前未處理視窗當下狀態
+  - 現象（Amber 在 Windows 11 實測）：AC-19「窄版新增表單完整顯示且無水平捲軸」執行時視窗處於「最大化或貼齊（Snap）」，必須手動調整視窗，測試才能繼續（`add-meal.spec.ts` 的 `innerWidth` poll 等不到縮小）。
+  - 查證：`src/main/index.ts:20` 為 `new BrowserWindow({ width: 1280, height: 800 })`，無 `minWidth`、無預設最大化，App 沒有擋縮窗；測試原本只處理 `isMaximized()` → `unmaximize()`，沒處理貼齊、全螢幕、最小化；Windows 對這類狀態視窗的 `setSize` 可能被忽略或被還原。分類：L-010 (3)「測試手法做不到」（測試沒讓視窗進入可縮小的狀態），不是 App 缺陷。
+  - 修正（`add-meal.spec.ts` 約 `:836-863`）：`setSize` 前無條件呼叫 `setFullScreen(false)`、`unmaximize()`、`restore()`；用 `expect.poll` 等到 `isMaximized()`／`isMinimized()`／`isFullScreen()` 都為 false（Windows 上狀態切換可能非同步）；再用 `setBounds({ x, y, width: 480, height: 600 })`（x／y 取主要螢幕 `workArea` 左上角偏移 40）明確指定外框，保留 `setSize(480, 600)` 與 `getSize()` 等於 `[480, 600]` 的斷言。
+  - 沒動的斷言：`toBeLessThan(480)`、`innerWidth > 400`、`innerHeight < 600`、`horizontalOverflow`、`getSize`、版面與按鈕檢查等全部原樣；測試標題與數量不變（add-meal 11、persistence 6、meal-name 5）。`support/hunger-app.ts`、`src/` 未動。
+  - WSL 實跑（Xvfb，sandbox 外）：`npm run lint` 無問題、`npm run build` 成功；`npm run test:integration` 28 項 27 過、1 紅。紅的仍是 AC-19，位置由原 `:843` 移到 `:864`（同一條 `toBeLessThan(480)`，僅因新增前置程式碼而行號後移），錯誤同為 `innerWidth` 讀到 480（Xvfb 無視窗管理員，外框＝內容區，L-010 分類 (4)）；新增的前置動作與 `expect(size).toEqual([480, 600])` 都通過，紅燈沒有提前。其餘 27 項不退步。
+  - **待 Amber 在 Windows 重跑**：WSL 無法驗證「最大化／貼齊狀態下縮窗」的實際效果。若 Windows 重跑仍需手動調整視窗，根因可能是 Windows 對貼齊視窗的 `setBounds`／`setSize` 另有限制（例如需先拖離貼齊位置），請回報現象與視窗狀態，再決定是否在 helper 的 `launchApp` 加入視窗狀態重設（屬共用檔，需主 agent 核准）。
+
+- [x] **Q-35 補強**（`feat/12-add-meal`；QA 修測試；code-reviewer 審查 `a131ac8` 通過但提出四點低嚴重度弱點，皆只增加穩定性、不放寬斷言）
+  - 弱點與改法（`add-meal.spec.ts` `:835-901`）：
+    1. `setBounds` 的 x／y 原本硬加 40，workArea 較小時視窗可能落在可用範圍外 → 改為 `targetBounds`，x／y 用 `Math.max(area.x, Math.min(area.x + 40, area.x + area.width - 480))`（y 同理）夾在 workArea 內；workArea 比 480×600 小時夾到 workArea 原點（`:861-871`）。
+    2. `expect(size).toEqual([480, 600])` 之前沒有等待 → 新增 `expect.poll` 輪詢 `getBounds()` 的寬高到等於目標，輪詢中不符就重送 `setBounds`（最多 5 次、逾時 15 秒，message 含設定前外框與目標）；狀態輪詢（最大化／最小化／全螢幕）逾時也拉長到 15 秒（`:845-898`）。最後的 `expect(size).toEqual([480, 600])` 原樣保留（`:900`）。
+    3. 貼齊（Snap）視窗的 `isMaximized()` 常為 false，狀態輪詢不能證明已脫離貼齊 → 離開狀態前先記下 `before = getBounds()`（`:842`），設定後輪詢外框寬高吻合目標，作為「已脫離貼齊且縮窗生效」的證據；`before` 與目標一併寫進失敗 message，Windows 若仍不生效可直接看到現象。
+    4. 檔頭註解 `:20-21` 改成與現行寫法一致（`setBounds`／`setSize`、先離開狀態並輪詢）；舊 poll 的 message「小於 640」改為「小於 480」，與斷言 `toBeLessThan(480)` 一致（只改字串，斷言數值未動，`:901`）。
+  - 沒動：所有斷言（`getSize` 等於 `[480, 600]`、`innerWidth < 480`、`> 400`、`innerHeight < 600`、`horizontalOverflow`、trial click、boxes）；測試標題與數量不變（add-meal 11、persistence 6、meal-name 5）；`src/`、`support/hunger-app.ts` 未動。
+  - WSL 實跑（Xvfb，sandbox 外）：`npm run lint` 無問題、`npm run build` 成功、`npm run test:unit` 16 檔 202 項全過；`npm run test:integration` 28 項 27 過、1 紅。紅的仍是 AC-19，位置 `:901`（`innerWidth` 在 Xvfb 讀到 480，L-010 (4) 環境差異），新增的狀態輪詢、外框輪詢與 `expect(size).toEqual([480, 600])` 都通過，紅燈沒有提前到新前置動作。
+  - **仍待 Amber 在 Windows 重跑**：WSL 無法驗證「最大化／貼齊狀態下縮窗」的實際效果，也無法驗證新輪詢在真實視窗管理員下的時序。若 Windows 外框輪詢逾時，失敗 message 會列出設定前外框與目標，請貼回該段，據此判斷是否需在 helper 的 `launchApp` 加視窗狀態重設（共用檔，需主 agent 核准）。

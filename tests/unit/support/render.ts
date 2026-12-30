@@ -36,10 +36,19 @@ export async function click(element: Element): Promise<void> {
 }
 
 // 在元素上送出 keydown（會冒泡），回傳事件是否沒被 preventDefault
-export async function keydown(element: Element, key: string): Promise<boolean> {
-  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+export async function keydown(element: Element, key: string, init: KeyboardEventInit = {}): Promise<boolean> {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
   await act(async () => {
     element.dispatchEvent(event);
   });
   return !event.defaultPrevented;
+}
+
+// 模擬使用者在文字欄位輸入：透過原生 setter 改值再送出 input 事件，React 的 onChange 才會被觸發
+export async function type(input: HTMLInputElement, value: string): Promise<void> {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  await act(async () => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 }
