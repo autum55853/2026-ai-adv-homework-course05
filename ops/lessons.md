@@ -80,6 +80,17 @@ Context: #13 減少動畫重轉時，結果朗讀用的 `aria-live` 元素要「
 Pitfall: (1) 在 `act()` 內呼叫的 `flushSync` 不會立即提交（act 把工作延到結束），所以包在 `act` 裡的 `click` 觀察不到中間狀態，MutationObserver 一筆紀錄都沒有，測試紅在「沒變化」；(2) MutationObserver 的 callback 若是空函式，`await` 一讓出，紀錄就被 callback 消耗掉，之後 `takeRecords()` 拿到空陣列，會誤判成沒有變動
 Fix: 驗證 `flushSync` 的中間提交時，暫時把 `IS_REACT_ACT_ENVIRONMENT` 設成 false、直接 `element.click()`、`await setTimeout(0)` 讓第二次提交完成再還原旗標；observer 的 callback 自己把紀錄收進陣列，最後再合併 `takeRecords()`。除錯方式：寫一個最小元件重現，不要在整個 App 上猜。
 
+## L-017 2026-12-30 tags: engineer, env, e2e, worktree, deny-rule
+Context: Engineer 做 #14，新開 worktree `../hunger-14` 在既有分支 `feat/14-spin-guard` 上實作；要在 worktree 內跑 build 與 e2e，並處理 AC-9 在 Xvfb 的紅燈（L-010 第 4 類）
+Pitfall: (1) `git worktree add ../x -b <分支> origin/<分支>` 在本機已有同名分支時失敗（`a branch named ... already exists`），要改成 `git worktree add ../x <分支>`；(2) 新 worktree 沒有 `node_modules`，`ln -s <主 repo>/node_modules node_modules` 可用，但 `.gitignore` 的 `node_modules/` 不涵蓋符號連結，`git status` 會顯示 `?? node_modules`，只能逐檔 `git add <路徑>`，絕不用 `git add -A`；(3) L-015 說要開複本才能跑 e2e，其實把 `npm run build`、`playwright test` 各自當「單一指令」關 sandbox，直接在 worktree 內跑就行，不用複本；(4) L-010 教的「把 `tests/acceptance/e2e` 複製到 scratchpad 改斷言」會被 deny 規則擋下（`cp to ... tests/acceptance/e2e was blocked by a deny rule`，連唯讀的來源也算），不可改用 tar、Read＋Write 等其他方式複製，那是繞過；(5) 每個含 `rtk` 改寫的指令，auto mode 有時回「hook 改了輸入、請原樣再送一次」，照訊息引用的改寫後指令重送一次即可，不要換寫法
+Fix: (1)(2)(3) 如上；(4) 驗證「紅燈是測試環境差異、實作沒問題」時，改寫自己的量測腳本（放 scratchpad，`@playwright/test` 靠 scratchpad 內指向主 repo `node_modules` 的符號連結解析，用絕對路徑 import `support/hunger-app` 的 `launchApp`／`closeApp`），斷言對照 Issue 的 AC 文字與契約條文、把 Xvfb 無窗框的差異（`innerWidth` 等於外框寬）改成 `<=`，從 worktree 目錄用 `--config <scratchpad 設定>` 執行；回報時註明這是自寫量測、不是驗收測試複本，並請 Amber 在 Windows 實跑原測試。
+Related: #14 AC-9 `not-enough.spec.ts:852` 斷言「視窗縮小後 renderer 的寬度應小於 480」在 Xvfb 只拿到 480（外框＝內容區），與 #12 AC-19 同一類；Windows 外框 480 時內容區較小，預期通過。
+
+## L-018 2026-12-30 tags: engineer, react, focus, unit-test
+Context: #14 不足彈窗關閉時把焦點還給觸發元素；沒有觸發元素（開啟 App 時自動跳出）時回到選中的分頁，靠父元件傳進來的 ref 取得
+Pitfall: 在 effect 的清理函式裡讀 `fallbackFocusRef.current`：(1) 整個 App 一起卸載（測試的 `unmount()`、HMR）時，兄弟元件的 ref 已先被設成 null，`null.focus()` 拋 TypeError，而且是在不相干測試的 afterEach 才爆；(2) `react-hooks/exhaustive-deps` 對這種讀法給 warning（ref 值在清理時可能已變）
+Fix: 在 effect 一開始就把 `ref.current` 記到區域變數、清理時用區域變數（彈窗開著時背景 inert，選中的分頁不會變，所以開啟當下記下來就是正確目標）；整個畫面卸載時目標已脫離文件，`focus()` 是空操作，不會出錯。單元測試要涵蓋「目標已脫離文件」這條路徑。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
