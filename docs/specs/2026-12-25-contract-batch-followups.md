@@ -86,11 +86,11 @@
   - 位置：`main:tests/acceptance/unit/test-overrides.test.ts:7`；`main:tests/acceptance/unit/test-overrides.test.ts:10`
   - 依據：契約 §1.1.1、§4.3.1
   - 完成（2026-12-28 Spec 以 `git log origin/main..origin/feat/<N>` 實測）：#19 a3fd6a6 → #23 5ca7951 → #25 76936a8（合併順序 #19 → #23 → #25 仍適用）
-- [ ] **Q-10**（#18）改寫 #12 AC-17 測試
+- [x] **Q-10**（#18）改寫 #12 AC-17 測試
   - 改動：#12 合併後、#18 開工前，QA 在 #18 分支把 add-meal.spec.ts 的 AC-17 測試改為「進入修改既有餐點」；persistence.spec.ts 經查不需改。
   - 位置：`feat/12-add-meal:tests/acceptance/e2e/add-meal.spec.ts:731`；`feat/12-add-meal:tests/acceptance/e2e/add-meal.spec.ts:751`；`feat/12-add-meal:tests/acceptance/e2e/add-meal.spec.ts:782`
   - 依據：契約 §1.1
-  - 未完成（2026-12-28；第三輪以 `gh issue view` 重查：#11 OPEN、有 `ready`，#12 OPEN、只有 `qa-ready`）：#12 尚未合併。順序：#11 合併 → #12 加 `ready` → Engineer 實作並合併 → #18 的 QA 在 #18 分支做本項
+  - 完成（2026-12-30，QA 在 `feat/18-duplicate-name` 先 merge main 後修改）：8aacaa0 `tests/acceptance/e2e/add-meal.spec.ts:713` AC-17 改為進入「修改既有餐點」（標題換名、主按鈕「儲存時段」且停用、勾選時段正確、Enter 不關閉、①回到新增）；未動 support/hunger-app.ts。tsc／lint 通過；e2e 因沙盒下載不到 Electron 45 執行檔尚未實跑。
 - [x] **Q-11**（#25、#26）#25／#26 的有效檔改用種子並可直接改種子物件
   - 改動：mutateMeals 改為直接修改 §2.2 種子物件（不再遞迴找字串），錯誤訊息「JSON 結構沒有契約」移除。
   - 位置：`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:880`
