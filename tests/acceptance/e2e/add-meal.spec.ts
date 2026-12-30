@@ -17,7 +17,8 @@
 //  - 按鈕旁原因＝「新增」按鈕的 aria-describedby 所指元素的文字（Issue §4.10）；欄位錯誤＝對話框內的可見文字。
 //  - 清單列＝role 為 listitem 的元素；列上的時段標籤＝列內只含「早餐／午餐／晚餐／宵夜」的文字元素。
 //  - 清單面板標題「〇〇的餐點」、副標「N 個・依新增時間排序」沿用 #11 的文案。
-//  - 視窗外框尺寸以 BrowserWindow.setSize 設定（官方文件：setSize 指含框架的視窗外框，setContentSize 才是內容區）。
+//  - 視窗外框尺寸（AC-19）以 BrowserWindow.setBounds（並補 setSize）設定，先離開最大化／最小化／全螢幕並輪詢到外框確實變成 480×600
+//    （官方文件：setBounds／setSize 指含框架的視窗外框，setContentSize 才是內容區）。
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -832,10 +833,13 @@ test('窄版新增表單完整顯示且無水平捲軸', async () => {
     }
     expect(await horizontalOverflow(dialog)).toEqual([]);
 
-    // --- AC-19：把視窗外框設為 480×600（BrowserWindow.setSize 指含標題列與框線的外框） ---
+    // --- AC-19：把視窗外框設為 480×600（BrowserWindow.setBounds／setSize 指含標題列與框線的外框） ---
     // 先無條件離開「最大化／最小化／全螢幕」狀態：Windows 對最大化或貼齊（Snap）的視窗，setSize 可能被忽略或被還原，
     // 只處理 isMaximized() 不夠（Amber 2026-12-30 在 Windows 實測 AC-19 需手動調整視窗才能繼續）。
-    // 狀態切換在 Windows 上可能非同步完成，所以先送出、輪詢到三種狀態都解除，才設定外框。
+    // Windows 的狀態切換是非同步的，所以先送出、輪詢（逾時 15 秒）到三種狀態都解除，才設定外框。
+    // 貼齊（Snap）的視窗 isMaximized() 常為 false，狀態輪詢不能證明已脫離貼齊，所以設定前先記下外框（before），
+    // 設定後再輪詢 getBounds 的寬高真的變成目標，才當作「已脫離貼齊且縮窗生效」的證據。
+    const before = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
     await app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];
       win.setFullScreen(false);
@@ -849,19 +853,52 @@ test('窄版新增表單完整顯示且無水平捲軸', async () => {
             const win = BrowserWindow.getAllWindows()[0];
             return win.isMaximized() || win.isMinimized() || win.isFullScreen();
           }),
-        { message: '設定外框前，視窗應已離開最大化、最小化與全螢幕狀態' },
+        { message: '設定外框前，視窗應已離開最大化、最小化與全螢幕狀態', timeout: 15_000 },
       )
       .toBe(false);
-    // setBounds 明確指定 x／y／width／height（外框 480×600），不依賴當下視窗位置；x／y 取主要螢幕可用範圍內左上角偏移 40
-    const size = await app.evaluate(({ BrowserWindow, screen }) => {
-      const win = BrowserWindow.getAllWindows()[0];
+    // 目標外框 480×600：x／y 取主要螢幕可用範圍（workArea）左上角偏移 40，但夾在 workArea 內，
+    // 讓視窗盡量完整落在 workArea 內；workArea 比 480×600 小時，x／y 夾到 workArea 原點
+    const targetBounds = await app.evaluate(({ screen }) => {
       const area = screen.getPrimaryDisplay().workArea;
-      win.setBounds({ x: area.x + 40, y: area.y + 40, width: 480, height: 600 });
-      win.setSize(480, 600);
-      return win.getSize();
+      const width = 480;
+      const height = 600;
+      return {
+        x: Math.max(area.x, Math.min(area.x + 40, area.x + area.width - width)),
+        y: Math.max(area.y, Math.min(area.y + 40, area.y + area.height - height)),
+        width,
+        height,
+      };
     });
+    // setBounds 明確指定 x／y／width／height，不依賴當下視窗位置；保留 setSize(480, 600) 對應 Issue 的做法
+    const applyBounds = () =>
+      app.evaluate(({ BrowserWindow }, t) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        win.setBounds(t);
+        win.setSize(t.width, t.height);
+      }, targetBounds);
+    await applyBounds();
+    // 輪詢到外框寬高等於目標；輪詢中若仍不符，重送 setBounds（最多 5 次），超過 15 秒仍不符就由 message 說明改前外框與目標
+    let resends = 0;
+    await expect
+      .poll(
+        async () => {
+          const bounds = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+          if ((bounds.width !== targetBounds.width || bounds.height !== targetBounds.height) && resends < 5) {
+            resends += 1;
+            await applyBounds();
+          }
+          return [bounds.width, bounds.height];
+        },
+        {
+          message: `視窗外框應在 15 秒內變成 ${targetBounds.width}×${targetBounds.height}（已脫離貼齊／最大化）；設定前外框 ${JSON.stringify(before)}，目標 ${JSON.stringify(targetBounds)}，最多重送 5 次 setBounds`,
+          timeout: 15_000,
+          intervals: [250, 500, 1000, 1000, 2000],
+        },
+      )
+      .toEqual([targetBounds.width, targetBounds.height]);
+    const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize());
     expect(size).toEqual([480, 600]);
-    await expect.poll(() => page.evaluate(() => window.innerWidth), { message: '視窗縮小後 renderer 的寬度應小於 640' }).toBeLessThan(480);
+    await expect.poll(() => page.evaluate(() => window.innerWidth), { message: '視窗縮小後 renderer 的寬度應小於 480' }).toBeLessThan(480);
     const innerWidth = await page.evaluate(() => window.innerWidth);
     const innerHeight = await page.evaluate(() => window.innerHeight);
     // 「視窗內容寬度」：有垂直捲軸時 documentElement.clientWidth 比 innerWidth 小，兩種算法都接受

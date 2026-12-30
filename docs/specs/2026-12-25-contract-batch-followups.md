@@ -589,3 +589,13 @@
   - 沒動的斷言：`toBeLessThan(480)`、`innerWidth > 400`、`innerHeight < 600`、`horizontalOverflow`、`getSize`、版面與按鈕檢查等全部原樣；測試標題與數量不變（add-meal 11、persistence 6、meal-name 5）。`support/hunger-app.ts`、`src/` 未動。
   - WSL 實跑（Xvfb，sandbox 外）：`npm run lint` 無問題、`npm run build` 成功；`npm run test:integration` 28 項 27 過、1 紅。紅的仍是 AC-19，位置由原 `:843` 移到 `:864`（同一條 `toBeLessThan(480)`，僅因新增前置程式碼而行號後移），錯誤同為 `innerWidth` 讀到 480（Xvfb 無視窗管理員，外框＝內容區，L-010 分類 (4)）；新增的前置動作與 `expect(size).toEqual([480, 600])` 都通過，紅燈沒有提前。其餘 27 項不退步。
   - **待 Amber 在 Windows 重跑**：WSL 無法驗證「最大化／貼齊狀態下縮窗」的實際效果。若 Windows 重跑仍需手動調整視窗，根因可能是 Windows 對貼齊視窗的 `setBounds`／`setSize` 另有限制（例如需先拖離貼齊位置），請回報現象與視窗狀態，再決定是否在 helper 的 `launchApp` 加入視窗狀態重設（屬共用檔，需主 agent 核准）。
+
+- [x] **Q-35 補強**（`feat/12-add-meal`；QA 修測試；code-reviewer 審查 `a131ac8` 通過但提出四點低嚴重度弱點，皆只增加穩定性、不放寬斷言）
+  - 弱點與改法（`add-meal.spec.ts` `:835-901`）：
+    1. `setBounds` 的 x／y 原本硬加 40，workArea 較小時視窗可能落在可用範圍外 → 改為 `targetBounds`，x／y 用 `Math.max(area.x, Math.min(area.x + 40, area.x + area.width - 480))`（y 同理）夾在 workArea 內；workArea 比 480×600 小時夾到 workArea 原點（`:861-871`）。
+    2. `expect(size).toEqual([480, 600])` 之前沒有等待 → 新增 `expect.poll` 輪詢 `getBounds()` 的寬高到等於目標，輪詢中不符就重送 `setBounds`（最多 5 次、逾時 15 秒，message 含設定前外框與目標）；狀態輪詢（最大化／最小化／全螢幕）逾時也拉長到 15 秒（`:845-898`）。最後的 `expect(size).toEqual([480, 600])` 原樣保留（`:900`）。
+    3. 貼齊（Snap）視窗的 `isMaximized()` 常為 false，狀態輪詢不能證明已脫離貼齊 → 離開狀態前先記下 `before = getBounds()`（`:842`），設定後輪詢外框寬高吻合目標，作為「已脫離貼齊且縮窗生效」的證據；`before` 與目標一併寫進失敗 message，Windows 若仍不生效可直接看到現象。
+    4. 檔頭註解 `:20-21` 改成與現行寫法一致（`setBounds`／`setSize`、先離開狀態並輪詢）；舊 poll 的 message「小於 640」改為「小於 480」，與斷言 `toBeLessThan(480)` 一致（只改字串，斷言數值未動，`:901`）。
+  - 沒動：所有斷言（`getSize` 等於 `[480, 600]`、`innerWidth < 480`、`> 400`、`innerHeight < 600`、`horizontalOverflow`、trial click、boxes）；測試標題與數量不變（add-meal 11、persistence 6、meal-name 5）；`src/`、`support/hunger-app.ts` 未動。
+  - WSL 實跑（Xvfb，sandbox 外）：`npm run lint` 無問題、`npm run build` 成功、`npm run test:unit` 16 檔 202 項全過；`npm run test:integration` 28 項 27 過、1 紅。紅的仍是 AC-19，位置 `:901`（`innerWidth` 在 Xvfb 讀到 480，L-010 (4) 環境差異），新增的狀態輪詢、外框輪詢與 `expect(size).toEqual([480, 600])` 都通過，紅燈沒有提前到新前置動作。
+  - **仍待 Amber 在 Windows 重跑**：WSL 無法驗證「最大化／貼齊狀態下縮窗」的實際效果，也無法驗證新輪詢在真實視窗管理員下的時序。若 Windows 外框輪詢逾時，失敗 message 會列出設定前外框與目標，請貼回該段，據此判斷是否需在 helper 的 `launchApp` 加視窗狀態重設（共用檔，需主 agent 核准）。
