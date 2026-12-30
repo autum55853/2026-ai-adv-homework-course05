@@ -32,7 +32,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, forceNextResult, launchApp } from './support/hunger-app';
+import { LABELS, applySize, closeApp, dismissAnyPopup, forceNextResult, launchApp, skipOnboardingIfShown } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -46,6 +46,24 @@ const LUNCH = ['牛肉麵', '滷肉飯', '排骨飯'] as const;
 
 function makeUserDataDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'hunger-e2e-'));
+}
+
+// 重開 App：沿用既有 userData 目錄、不重寫餐點庫（契約 §9.2.1：meals 未給 ＝ 不寫 hunger-meals.json，
+// 此時 launchApp 要求搭配 mainScreen: false，所以 launchApp 不會替我們等主畫面、關彈窗、切分頁）。
+// 這裡自己補上等價步驟（契約 §9.4）：等四個分頁 → 調成預設內容區 1280×800 → 略過引導（若有）→ 關掉開啟時的不足彈窗（若有）。
+// 寫法同 persistence.spec.ts 的 reopenApp；不傳 meals 是重點（傳了會重寫種子，就測不到「重開後沒有任何紀錄」）。
+async function reopenApp(userDataDir: string): Promise<Launched> {
+  const launched = await launchApp({ userDataDir, mainScreen: false });
+  try {
+    await expect(launched.page.getByRole('tab')).toHaveCount(4);
+    await applySize(launched.app, launched.page, { kind: 'content', width: 1280, height: 800 });
+    const skipped = await skipOnboardingIfShown(launched.page, 1500);
+    await dismissAnyPopup(launched.page, skipped ? 300 : 600);
+  } catch (error) {
+    await launched.app.close().catch(() => undefined);
+    throw error;
+  }
+  return launched;
 }
 
 // 午餐三個餐點的種子（契約 §9.3）：本檔大部分測試只需要「午餐有三個餐點」這個前提，不是在驗收新增，所以直接寫入種子
@@ -679,7 +697,7 @@ test('轉盤與重轉不寫入任何紀錄', async () => {
     expect(namesAfter.filter((file) => !namesBefore.includes(file))).toEqual([]);
 
     // 重新開啟：所有時段回到尚未轉過，沒有結果、沒有歷史畫面
-    second = await launchApp({ userDataDir });
+    second = await reopenApp(userDataDir);
     const reopened = second.page;
     await selectTab(reopened, '午餐');
     await expect(buttonNamed(reopened, SPIN)).toBeVisible();
