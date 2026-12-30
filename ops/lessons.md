@@ -15,6 +15,61 @@ Context: 7 份角色 agent 定義檔送審後，Amber 回覆另一題「不補�
 Pitfall: 主 agent 把「繼續」解讀為也核准了 agent 內容，未經同意就搬入 `.claude/agents/` 生效；Amber 退回：「我還沒有同意 agent 的內容」
 Fix: 審核關卡只認針對該交付物的明確核准（例如「agent 內容同意」）。回覆只針對另一題時，該交付物仍視為待審，必須再問一次，不可推論。
 
+## L-002 2026-12-28 tags: env, rtk, subagent
+Context: 資安 subagent 比對 16 份 Issue 修訂前後內文（`diff old new`）
+Pitfall: rtk hook 會改寫 `diff`，每一份都顯示「Files are identical」，但兩邊檔案大小明明不同；「有差異」被誤報成「沒有差異」
+Fix: 派人比對檔案時明寫用 `rtk proxy diff ...` 或 `git diff --no-index`，並用檔案大小／`cmp` 交叉確認；不可只信 rtk 包裝後的 diff 輸出。
+
+## L-005 2026-12-29 tags: spec, handoff, review-gate
+Context: QA→Spec 交棒清單（followups §5.4 B）抄自 Notion「⑥ QA 階段」頁「待 Spec 彙整」，S-04／S-05／S-06／S-08 標「需 Amber 裁決」
+Pitfall: 其中多數已在 2026-12-28 以 P-01～P-08 裁決並寫入契約 v3.6／Issue，Notion 清單比 repo 舊一輪；若照單送審，會讓 Amber 重複裁決同一題
+Fix: 交棒清單送 Amber 前，先以 repo 查證（followups 裁決表 §3／§4.2、契約修訂紀錄、`gh issue view` 線上內文、`git ls-remote` 分支 SHA），只把真正未決的項目送審，已決者附 file:line 證據勾選。（編號跳過 L-003、L-004：兩者在 `feat/37-onboarding-form-focus`，尚未進 main）
+
+## L-006 2026-12-29 tags: qa, env, rtk, verify
+Context: Q-32 helper 自測要貼 vitest 輸出，並盤點六個分支的暫存檔判定
+Pitfall: (1) rtk 會包裝 vitest，輸出只剩摘要或 `[RTK:PASSTHROUGH] ... parsing tiers failed`，看不到逐項 ✓／×；(2) followups §6.3 寫「各分支自建判定也要涵蓋非預期檔案」，實際讀程式碼才發現六處都已含 `startsWith('hunger-')` 條件，描述與現況不符
+Fix: (1) 要貼逐項結果時用 `rtk proxy npx vitest run <檔> --reporter=verbose`；自測是否真能抓錯，把 helper 暫時換回舊版跑一次，確認全紅再還原；(2) 派工或寫待辦前，先用 `git show <branch>:<path>` 讀實際判定邏輯，不要只憑 grep 到的 `TEMP_FILE_RE` 位置推論行為。
+
+## L-007 2026-12-29 tags: qa, git, rtk
+Context: Q-32 第二步，七個分支各 `git merge main` 後本機 commit（commit 結尾要有 Co-Authored-By）
+Pitfall: (1) `git merge main` 不帶 `-m` 會產生沒有 trailer 的預設 merge commit，事後想用 `git commit --amend` 補，被 PreToolUse hook 擋下（禁止 amend）；(2) rtk 改寫 `grep` 後輸出被壓成「N matches in M files」摘要，行號與內容殘缺，不能直接拿來定位要改的行
+Fix: (1) 一開始就寫 `git merge main -m "Merge branch 'main' into <branch>\n\nCo-Authored-By: ..."`；(2) 要看逐行結果用 `rtk proxy grep -n ...` 或 Read 工具讀檔案；改完用 `git diff --stat` 與逐分支 `playwright test --list` 前後比對確認沒有誤動。
+
+## L-008 2026-12-29 tags: spec, numbering
+Context: 在 followups 新增 Spec 提案，要求「接續現有最大 S-xx 編號、不可重號」
+Pitfall: followups 裡的 `S-` 有好幾套編號：Spec 待辦 S-01～S-12（含 S-08a／S-08b）、跟著 QA 編號的 S-31a～S-31c、§3 裁決表沿用 decisions 的 S-69／S-71，契約裡也有 decisions 的 S-02、#10 的 S-1～S-3。直接 grep 取最大值會拿到 S-71，接著編 S-72 就跳號而且混到別的編號
+Fix: 先看每個 `S-` 編號出現的位置（`rtk proxy grep -noE 'S-[0-9]+[a-z]?'` 再對照章節），只接續「Spec 待辦」那一套（本次是 S-12 → S-13），也確認 repo 其他文件沒用過新編號（`git grep -E '\bS-1[3-9]\b' -- docs ops tests`）。
+
+## L-009 2026-12-29 tags: env, e2e, sandbox, wsl
+Context: Engineer 在 WSL sandbox 內跑 `npm run test:integration`（Playwright `_electron`）
+Pitfall: `DISPLAY=:0` 雖有值，Electron 仍報 `The platform failed to initialize`（連不到 WSLg 的 X socket）；改用 `xvfb-run` 也失敗，Xvfb 在 sandbox 內無法建立 `/tmp/.tX99-lock`（`-nolock` 只有 root 可用）。三次都紅在「啟動」而不是斷言，容易誤判成實作問題
+Fix: 先確認紅燈原因是斷言還是啟動；整合測試在 sandbox 外用 `env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:integration`（只對這個指令關 sandbox，其他指令照常在 sandbox 內）。單元測試、lint、build 不需要顯示。
+
+## L-010 2026-12-29 tags: engineer, e2e, qa-handoff, env
+Context: Engineer 做 #12，QA 驗收測試 17 個 e2e 跑完 13 過、4 紅；實作端逐一查證後，4 個紅燈都不是實作錯
+Pitfall: 紅燈要分辨四種來源，只看「紅在斷言」不夠：(1) helper 防呆與測試寫法互相衝突（`launchApp({ userDataDir })` 重開 App 被 meals 未給的防呆擋下）；(2) 測試資料自己違反規格（名稱 12 字卻斷言按鈕可按）；(3) 測試手法做不到（`page.evaluate` 不能傳函式當參數；停用按鈕做 `click({ trial: true })` 仍會等到逾時）；(4) 環境差異（Xvfb 沒有視窗管理員時外框＝內容區，`setSize(480, 600)` 後 `innerWidth` 是 480 而不是更小）。Engineer 不能改 `tests/acceptance/`，硬改實作去配合只會做出錯的產品
+Fix: 紅燈先看錯誤訊息屬於上述哪一種；把驗收測試複製到 scratchpad（含 `node_modules` symlink 與自己的 playwright config，從專案目錄用 `--config` 執行），只在複製品上修正測試本身的問題，證明「修正後實作會過」，再把原測試的行號、原因與建議改法回報主 agent 轉 QA；複製品不進 repo。
+
+## L-011 2026-12-30 tags: qa, return, e2e, verify
+Context: #12 驗收測試 4 項紅燈，Amber 在 Windows 11 副本（`~\hunger-win`）逐項重現後核准退回 QA（Engineer 實作無誤）
+Pitfall: 退回原因皆為 QA 測試缺陷，已有實跑證據：(1) `persistence.spec.ts:466` 名稱參數 `{ toString: () => '牛肉麵' }` 含函式，`page.evaluate` 報 `Attempting to serialize unexpected value at position "n.toString"`（AC-13，測試在 callAddMeal 即中斷，沒測到 App）；(2) `persistence.spec.ts:~252、~501` 的 `launchApp({ userDataDir })` 被 `hunger-app.ts:134` 防呆擋下（AC-10、AC-13；466 行改成 `{ foo: 'bar' }` 後 AC-13 走到此處）；(3) `persistence.spec.ts:~320` 填 12 字名稱卻斷言新增按鈕可按，違反名稱上限 8 字（AC-11；App 畫面「目前 25／8」按鈕停用為正確行為）；(4) `add-meal.spec.ts:891-893` 名稱空白時對 `[input, cancel, submit]` 做 `click({ trial: true })`，新增按鈕停用而逾時 30000ms（AC-19，Windows 實跑重現；與視窗大小無關）。另：手動重開後先看到「早餐」是 #11 時段預選行為，不是餐點順序錯，不可當成 Engineer 缺陷的證據
+Fix: QA 修測試時一次處理四項並在 Windows 重跑；AC-19 修好後須確認 Windows 上無水平捲軸（Amber 截圖窄版視窗底部出現捲軸，測試尚未跑到該斷言，是否 App 問題待證）；補 Issue 留言新 SHA（須涵蓋 `aead286`）與測試數量。寫測試時：重開 App 要帶 `meals`（或讓 helper 容許 `userDataDir` 重開）、傳進 `page.evaluate` 的參數只用可序列化資料、斷言可按的按鈕前先填合法名稱。
+
+## L-012 2026-12-30 tags: qa, e2e, windows, window, verify
+Context: #12 AC-19（窄版新增表單）在 Amber 的 Windows 11 實跑時，視窗處於最大化或貼齊（Snap）狀態，`setSize(480, 600)` 不生效，須手動調整視窗測試才會繼續；WSL Xvfb 完全不會遇到
+Pitfall: 測試縮窗前只處理 `isMaximized()` 不夠：Windows 貼齊視窗的 `isMaximized()` 常為 false，`setSize` 可能被忽略或還原，所以狀態輪詢證明不了已脫離貼齊。WSL Xvfb 沒有視窗管理員，視窗行為與 Windows 差異大（外框＝內容區），WSL 綠燈或紅燈都不能代表 Windows。另外重開 App 的測試要用 `launchApp({ userDataDir, mainScreen: false })` 自己補等待步驟，否則被 hunger-app.ts 防呆擋下
+Fix: 縮窗前無條件 `setFullScreen(false)`、`unmaximize()`、`restore()`，再 `setBounds` 並輪詢 `getBounds` 到目標尺寸（有逾時與重送上限），最後保留 `getSize` 硬斷言；失敗訊息附「設定前外框」方便判斷是否被貼齊擋住。不可放寬斷言成容差；若 Windows 因 DPI 取整差 1px，回報主 agent 再決定。涉及視窗尺寸的驗收測試，交付時要註明須在 Windows 重跑
+
+## L-013 2026-12-30 tags: engineer, unit-test, windows, verify
+Context: #12 PR #58 的 CI（windows-latest）與 Amber 的 Windows 單元測試都紅燈：`tests/unit/main-meals-file.test.ts:69`「目錄本身不存在以外的錯誤（ENOTDIR）：error」得到 `{ kind: 'missing' }`；WSL（Linux）全綠
+Pitfall: 測試把「檔案」當資料夾傳給 `createMealsFile`，靠真實檔案系統回 ENOTDIR；Linux 回 ENOTDIR、Windows 回 ENOENT。`src/main/meals-file.ts:37-38` 依契約只把 ENOENT 當 missing，實作無誤，錯在測試依賴作業系統的錯誤碼。WSL 全綠不代表 Windows 綠，目標平台是 Windows，CI windows-latest 才是準
+Fix: 要測某個錯誤碼分支，就注入假的 `FileOps`（`readFile` 丟 `{ code: 'ENOTDIR' }`），不要靠真實 fs 製造錯誤；只改測試、不改 src、不放寬斷言（`181c2f1`）。寫或審單元測試時，凡是依賴真實 fs 的錯誤碼、路徑分隔符、大小寫、權限、換行符的，都標為跨平台風險；修完後全域 grep 同類測試只回報、不擅自改（本次殘餘：`main-meals-file.test.ts:61` 的 EISDIR 測試仍用真實 fs，Windows 同樣回 EISDIR，風險低）。
+
+## L-014 2026-12-30 tags: process, stop-loss, qa, spec, retry
+Context: 2026-12-26～30 契約批次後的 QA↔Spec 補丁迴圈，以及 #12 AC-19 縮窗測試跨多輪（Q-34、Q-35；`a131ac8`→`453f9b8`）。Amber 2026-12-29 核准停損線（只有改變 App 行為或讓測試無法判定對錯的缺口才擋 Engineer）
+Pitfall: 不停往下找邊界情形：每發現一個小缺口就走一整輪（契約升版→資安→驗收→核准→PR→Notion），缺口越補越小，Engineer 遲遲無法開工；AC-19 同一個「Windows 縮不了窗」問題在 WSL 修了又在 Windows 紅，超過硬規則 4（同一問題最多兩輪）仍用同一種方法。WSL 沒有視窗管理員，視窗類測試在 WSL 上怎麼修都無法證明 Windows 會過，反覆在 WSL 調整是浪費
+Fix: (1) 發現缺口先分類：會改變 App 行為、或讓測試無法判定對錯 → 擋 Engineer 立刻處理；其餘（測試工具邊界、措辭、標頭待審）→ 只記 followups，不開新一輪契約升版；(2) 同一問題兩輪沒解就換方法、升級模型或問 Amber，第三輪不可沿用原方法；(3) 環境無法驗證的測試（視窗尺寸類），第一輪就請 Amber 在 Windows 實跑取得失敗訊息，不要先在 WSL 猜；(4) 開發中發現新缺口，走退回流程並記本檔，不回頭補整個契約。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)

@@ -1,0 +1,33 @@
+// renderer 與 main 之間的資料形狀（契約 §3）。preload 只暴露這裡列出的方法，
+// 每個方法背後都是 ipcRenderer.invoke 對 ipcMain.handle（契約 §5.11）。
+import type { Period } from './period';
+
+// 餐點物件形狀（契約 §2.2.2、§3.1.3）。
+export interface Meal {
+  id: string;
+  name: string;
+  periods: Period[];
+  createdAt: string;
+}
+
+// 錯誤代碼（契約 §3.1.2）；本 Issue 只會用到前四個，其餘由各自的 Issue 加入。
+export type ApiError = 'invalid-input' | 'duplicate-name' | 'write-failed' | 'locked';
+
+// 不以 reject 表示業務失敗：成功 resolve { ok: true, ... }，失敗 resolve { ok: false, error }。
+export type ApiResult<T extends object = object> = ({ ok: true } & T) | { ok: false; error: ApiError };
+
+// 餐點庫的讀取結果（契約 §3.3 A1）。「找不到餐點資料」（missing）由 #26 加入。
+export type MealsState = { status: 'ok'; meals: Meal[] } | { status: 'unreadable' };
+
+export interface HungerApi {
+  // A1：本 Issue 只有 meals；onboardingCompleted（#21）、mapLogPaused（#24）之後補欄位。
+  getInitialState(): Promise<ApiResult<{ meals: MealsState }>>;
+  // B1：名稱字串與時段 id 陣列。
+  addMeal(name: string, periods: Period[]): Promise<ApiResult<{ meal: Meal }>>;
+}
+
+// IPC 通道名稱（不在契約內，測試不得依賴）。
+export const IPC_CHANNELS = {
+  getInitialState: 'hunger:get-initial-state',
+  addMeal: 'hunger:add-meal',
+} as const;
