@@ -1,14 +1,40 @@
 import { CircleHelp, UtensilsCrossed } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AddMealDialog } from './AddMealDialog';
 import { MealListPanel } from './MealListPanel';
 import { PeriodTabs } from './PeriodTabs';
+import { ResultArea } from './ResultArea';
+import type { SpinPhase } from './ResultArea';
+import { Wheel } from './Wheel';
 import type { Meal } from '../shared/hunger-api';
-import { PERIODS, periodAt } from '../shared/period';
+import { MIN_MEALS_PER_PERIOD, PERIODS, PERIOD_LABELS, periodAt } from '../shared/period';
 import type { Period } from '../shared/period';
+import { pickIndex, spinDelta } from '../shared/wheel';
 
 // 餐點庫的載入狀態：載入完成前不顯示主畫面，避免徽章先閃出 0 個再跳成真實數量。
 type Library = { status: 'loading' } | { status: 'ready'; meals: Meal[] } | { status: 'unreadable' };
+
+// 轉盤 Frame 邊長 D：1280×800 版面用 480；隨視窗變化的公式屬 #27（設計稿 §8.3）
+const WHEEL_SIZE = 480;
+
+// 一個轉盤（目前時段＋勾選它的餐點）的轉動狀態，只存在記憶體裡，不寫入磁碟（PRD Q2）。
+// key 變了（換時段、這個時段的餐點變動）就視為另一個轉盤，從未轉過重新開始；
+// 結果依時段保留、編輯或刪除後清除屬 #20。
+interface WheelState {
+  key: string;
+  // 圓盤累計旋轉角度（轉動中是目標角度）；每次從目前角度繼續轉
+  deg: number;
+  // 這次起轉前的角度：轉動中名稱的正反以它為準，停下後才依停下的位置重新判斷
+  from: number;
+  phase: SpinPhase;
+  // 結果扇區（phase 為 'done' 時有值）
+  index: number | null;
+}
+
+function freshWheel(key: string): WheelState {
+  return { key, deg: 0, from: 0, phase: 'idle', index: null };
+}
 
 function countByPeriod(meals: readonly Meal[]): Record<Period, number> {
   return Object.fromEntries(PERIODS.map((period) => [period, meals.filter((meal) => meal.periods.includes(period)).length])) as Record<
@@ -24,6 +50,16 @@ export function App() {
   const [adding, setAdding] = useState(false);
   // 表單開啟當下「目前正在看的時段」（PRD Q17）；表單開著時背景是 inert，不會被切換
   const closeDialog = useCallback(() => setAdding(false), []);
+  const [wheel, setWheel] = useState<WheelState>(() => freshWheel(''));
+  const spinButtonRef = useRef<HTMLButtonElement>(null);
+
+  // 轉完後（轉動結束或減少動畫直接顯示結果）把焦點留在轉盤按鈕：轉動中按鈕停用會讓焦點掉回 body，
+  // 鍵盤使用者才不用重頭 Tab。焦點在別的控制項上時不搶。結果點擊區的焦點屬 #22。
+  useEffect(() => {
+    if (wheel.phase !== 'done') return;
+    const button = spinButtonRef.current as HTMLButtonElement;
+    if (document.activeElement === document.body || document.activeElement === button) button.focus();
+  }, [wheel.phase]);
 
   useEffect(() => {
     let active = true;
@@ -52,6 +88,31 @@ export function App() {
   const { meals } = library;
   const inPeriod = meals.filter((meal) => meal.periods.includes(selected));
 
+  // 換時段或這個時段的餐點變動：轉盤回到未轉過（在 render 中調整狀態，不會先畫出舊結果）
+  const wheelKey = `${selected}:${inPeriod.map((meal) => meal.id).join(',')}`;
+  const current = wheel.key === wheelKey ? wheel : freshWheel(wheelKey);
+  if (current !== wheel) setWheel(current);
+  const spinning = current.phase === 'spinning';
+
+  // 結果在按下的當下就決定（PRD Q3）：在這裡才以全域 Math.random 取一次亂數（契約 §4.4.2，
+  // 不可在載入時存成區域變數）；動畫只負責轉到那個位置。按鈕轉動中與不足 3 個時都是原生 disabled，不會進到這裡。
+  function spin() {
+    const index = pickIndex(inPeriod.length, () => Math.random());
+    const deg = current.deg + spinDelta(inPeriod.length, index, current.deg);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // 減少動畫（G6）：不轉動，圓盤直接顯示在結果位置。先清空朗讀區再寫入，連續兩次相同結果也會有一次文字變化（契約 §7.5）
+      flushSync(() => setWheel({ ...current, phase: 'idle', index: null }));
+      setWheel({ ...current, deg, from: deg, phase: 'done', index });
+    } else {
+      setWheel({ ...current, deg, from: current.deg, phase: 'spinning', index });
+    }
+  }
+
+  // 補間結束才算停下；只有轉動中才處理，其他時候的 transitionend 一律忽略
+  function finishSpin() {
+    setWheel((state) => (state.phase === 'spinning' ? { ...state, phase: 'done' } : state));
+  }
+
   async function addMeal(name: string, periods: Period[]): Promise<boolean> {
     const result = await window.hunger.addMeal(name, periods);
     // 記憶體中的餐點庫只在 main 回報寫入成功後才更新（SEC-C #3）；失敗的畫面處理屬 #19
@@ -74,15 +135,37 @@ export function App() {
               <p className="brand-subtitle">現在吃什麼</p>
             </div>
           </div>
-          <PeriodTabs selected={selected} counts={countByPeriod(meals)} onSelect={setSelected} />
-          {/* 點擊行為屬 #21，本 Issue 只放出按鈕（可聚焦、暫時沒有動作） */}
-          <button type="button" className="control guide-button">
+          <PeriodTabs selected={selected} counts={countByPeriod(meals)} onSelect={setSelected} disabled={spinning} />
+          {/* 點擊行為屬 #21，本 Issue 只放出按鈕（可聚焦、暫時沒有動作；轉動中停用） */}
+          <button type="button" className="control guide-button" disabled={spinning}>
             <CircleHelp aria-hidden="true" size={20} strokeWidth={2} />
             操作引導
           </button>
         </header>
         <main className="app-main">
-          <MealListPanel period={selected} meals={inPeriod} onAdd={() => setAdding(true)} />
+          <div className="stage">
+            <div className="stage-wheel">
+              <Wheel
+                size={WHEEL_SIZE}
+                periodLabel={PERIOD_LABELS[selected]}
+                names={inPeriod.map((meal) => meal.name)}
+                deg={current.deg}
+                orientationDeg={spinning ? current.from : current.deg}
+                spinning={spinning}
+                highlight={current.phase === 'done' ? current.index : null}
+                onSpinEnd={finishSpin}
+              />
+            </div>
+            <ResultArea
+              periodLabel={PERIOD_LABELS[selected]}
+              phase={current.phase}
+              resultName={current.phase === 'done' ? inPeriod[current.index as number].name : null}
+              canSpin={inPeriod.length >= MIN_MEALS_PER_PERIOD}
+              onSpin={spin}
+              spinButtonRef={spinButtonRef}
+            />
+          </div>
+          <MealListPanel period={selected} meals={inPeriod} onAdd={() => setAdding(true)} addDisabled={spinning} />
         </main>
       </div>
       {adding && <AddMealDialog initialPeriod={selected} meals={meals} onSubmit={addMeal} onClose={closeDialog} />}
