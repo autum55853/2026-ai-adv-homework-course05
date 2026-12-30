@@ -579,3 +579,13 @@
 | 3 | addMeal 失敗時表單保持開啟、無錯誤提示（屬 #19） | 現有測試未斷言寫入失敗畫面，不衝突 |
 | 4 | `getInitialState()` 目前只回 `meals` | 驗收測試不呼叫 `getInitialState`，不衝突 |
 | 5 | 資料檔多餘鍵視為損毀、依固定順序重排 | 測試只對 JSON 做「可解析」與「遞迴蒐集字串值」，不依賴鍵集合，不衝突 |
+
+### 8.5 AC-19 在 Windows 縮窗不生效（Q-35，QA，2026-12-30）
+
+- [x] **Q-35**（`feat/12-add-meal`；QA 修測試，commit `a131ac8`）AC-19 縮窗前未處理視窗當下狀態
+  - 現象（Amber 在 Windows 11 實測）：AC-19「窄版新增表單完整顯示且無水平捲軸」執行時視窗處於「最大化或貼齊（Snap）」，必須手動調整視窗，測試才能繼續（`add-meal.spec.ts` 的 `innerWidth` poll 等不到縮小）。
+  - 查證：`src/main/index.ts:20` 為 `new BrowserWindow({ width: 1280, height: 800 })`，無 `minWidth`、無預設最大化，App 沒有擋縮窗；測試原本只處理 `isMaximized()` → `unmaximize()`，沒處理貼齊、全螢幕、最小化；Windows 對這類狀態視窗的 `setSize` 可能被忽略或被還原。分類：L-010 (3)「測試手法做不到」（測試沒讓視窗進入可縮小的狀態），不是 App 缺陷。
+  - 修正（`add-meal.spec.ts` 約 `:836-863`）：`setSize` 前無條件呼叫 `setFullScreen(false)`、`unmaximize()`、`restore()`；用 `expect.poll` 等到 `isMaximized()`／`isMinimized()`／`isFullScreen()` 都為 false（Windows 上狀態切換可能非同步）；再用 `setBounds({ x, y, width: 480, height: 600 })`（x／y 取主要螢幕 `workArea` 左上角偏移 40）明確指定外框，保留 `setSize(480, 600)` 與 `getSize()` 等於 `[480, 600]` 的斷言。
+  - 沒動的斷言：`toBeLessThan(480)`、`innerWidth > 400`、`innerHeight < 600`、`horizontalOverflow`、`getSize`、版面與按鈕檢查等全部原樣；測試標題與數量不變（add-meal 11、persistence 6、meal-name 5）。`support/hunger-app.ts`、`src/` 未動。
+  - WSL 實跑（Xvfb，sandbox 外）：`npm run lint` 無問題、`npm run build` 成功；`npm run test:integration` 28 項 27 過、1 紅。紅的仍是 AC-19，位置由原 `:843` 移到 `:864`（同一條 `toBeLessThan(480)`，僅因新增前置程式碼而行號後移），錯誤同為 `innerWidth` 讀到 480（Xvfb 無視窗管理員，外框＝內容區，L-010 分類 (4)）；新增的前置動作與 `expect(size).toEqual([480, 600])` 都通過，紅燈沒有提前。其餘 27 項不退步。
+  - **待 Amber 在 Windows 重跑**：WSL 無法驗證「最大化／貼齊狀態下縮窗」的實際效果。若 Windows 重跑仍需手動調整視窗，根因可能是 Windows 對貼齊視窗的 `setBounds`／`setSize` 另有限制（例如需先拖離貼齊位置），請回報現象與視窗狀態，再決定是否在 helper 的 `launchApp` 加入視窗狀態重設（屬共用檔，需主 agent 核准）。
