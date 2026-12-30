@@ -533,3 +533,49 @@
 - 版號升 v3.10、不留在 v3.9：v3.9 已經以「待審」內容隨 PR #54 合併，Amber 核准的也是那份內容；契約慣例是「已核准的版本內容不動、新增條文就升版」（v3.8 修訂紀錄：S-31a 原裁決記入 v3.7 不升版，因另有新規則才記到 v3.8，v3.7 核准內容不動）。S-18 改的是規則文字，不是勘誤，所以升版。
 - GitHub Issue：不改。#24 的規則步驟 1、AC-15 本來就是「錨定格式、序號接受任意位數」，v3.10 只是把它寫進契約；#24 的「測試契約」標頭（`gh issue view 24` 查，§2.4、§2.5、§3、§4、§7.12、§9）沒有引用 §2.7，`feat/24-map-log-corrupt` 的 e2e 也沒有用 `appFiles()`，所以不需要連動。
 - 測試：不改（S-18＝A 與 helper `BACKUP_FILE_RE`、`feat/12` `OLD_FILE_RE`、`feat/25`／`feat/26` `MAP_LOG_BACKUP_RE` 的現行寫法一致）。
+
+## 8. #12 驗收測試四項測試缺陷（QA，2026-12-30）
+
+> 來源：Engineer 實作 `59a80e6` 後 e2e 17 項 13 過、4 紅；Amber 在 Windows 11 副本（`~\hunger-win`）逐項重現，確認四項都是 QA 測試缺陷、非 App 實作錯，核准退回 QA。證據全文見 `ops/lessons.md` L-010、L-011。本節記錄 QA 修正結果。Spec 不需動契約；第 8.3 點有一項建議供 Spec 裁決。
+
+### 8.1 四項缺陷與修正
+
+- [x] **Q-34**（`feat/12-add-meal`；QA 修測試，commit `3dae037`）四項紅燈皆為測試本身的問題
+  - **D-1 AC-13「main 端拒絕不合規的新增請求」**（`persistence.spec.ts`，修前 `:466`）
+    - 缺陷：invalid 表的「名稱為物件」寫成 `{ toString: () => '牛肉麵' }`，內含函式；`page.evaluate` 報 `Attempting to serialize unexpected value at position "n.toString"`，測試在 `callAddMeal` 即中斷，沒測到 App（L-011 (1)；L-010 分類 (3)「測試手法做不到」）。
+    - 修正：改為可序列化的非字串物件 `{ foo: 'bar' }`。沒有改成合法字串（那會真的新增餐點，破壞「資料檔逐位元組不變」斷言）。
+  - **D-2 AC-10「重開 App 後餐點庫與時段與順序完全相同」、AC-13 結尾重開**（`persistence.spec.ts`，修前 `:252`、`:501`；AC-11 `:330` 同一原因）
+    - 缺陷：`launchApp({ userDataDir })` 未給 `meals`、`onboarding` 預設 `'completed'`，被 `support/hunger-app.ts:133-138` 的誤用防呆（契約 §9.2.1、P-06）擋下（L-011 (2)；L-010 分類 (1)）。重開時若傳 `meals` 會重寫種子、蓋掉 App 剛存的資料，違背測試目的。
+    - 修正：**不改 helper**。依契約 §9.2.1「`meals` 未給＋`completed` 必須搭配 `mainScreen: false`」，在 `persistence.spec.ts` 新增本檔區域函式 `reopenApp(userDataDir)`＝`launchApp({ userDataDir, mainScreen: false })` ＋ 自己補上 §9.4 的等價步驟（等四個分頁、`applySize` 內容區 1280×800、`skipOnboardingIfShown`、`dismissAnyPopup`，皆為 helper 已匯出的函式）。AC-10、AC-11、AC-13 三處重開都改用它（原本只列兩處；AC-11 的 `:330` 同樣會被防呆擋下，是同一原因，一併修）。
+  - **D-3 AC-11「未按新增就離開不保存」**（`persistence.spec.ts`，修前 `:320`）
+    - 缺陷：`fill('開著就關 App 的餐點')` 共 12 字，超過名稱上限 8 字（AC-6、§8.9），新增按鈕停用，後面 `toBeEnabled()` 必紅；App 畫面「目前 12／8」停用為正確行為（L-011 (3)；L-010 分類 (2)「測試資料自己違反規格」）。
+    - 修正：改成 7 字的「開著就關App」（同檔兩處引用一併改），斷言維持原意：表單開著、名稱已輸入、按鈕可按，直接關 App，重開後不保存。
+  - **D-4 AC-19「窄版新增表單完整顯示且無水平捲軸」**（`add-meal.spec.ts`，修前 `:891-893`）
+    - 缺陷：名稱欄為空（0／8、提示「名稱不可空白」），「＋ 新增」停用，對 `[input, cancel, submit]` 做 `click({ trial: true })` 逾時 30000ms（L-011 (4)；L-010 分類 (3)；與視窗大小無關）。
+    - 修正：trial click 迴圈前先 `input.fill('牛肉麵')` 並 `expect(submit).toBeEnabled()`；後面「長名稱 9 字」「實際輸入並新增」的步驟不受影響，斷言一個都沒放寬。
+  - 不變項：測試標題與數量不變（`add-meal.spec.ts` 11、`persistence.spec.ts` 6、`meal-name.test.ts` 5，與 Issue #12 留言一致）；`src/`、`support/hunger-app.ts`、Issue 測試標題未動。
+
+### 8.2 實跑結果（WSL Ubuntu／Xvfb，sandbox 外）
+
+- `npm run test:unit`：16 檔 202 項全過，覆蓋率 100%。`npm run lint` 無問題；`npm run build` 成功。
+- `npm run test:integration`（`env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24"`）：28 項，27 過、1 紅。
+  - D-1、D-2、D-3 對應的 `persistence.spec.ts` 6 項全過（修前 AC-10、AC-11、AC-13 三項紅）。
+  - D-4 對應的 AC-19 在 WSL 仍紅，但紅在 `add-meal.spec.ts:843`（`innerWidth` 讀到 480、斷言 `< 480`），這是 L-010 分類 (4)「環境差異」：Xvfb 沒有視窗管理員，外框＝內容區。依交辦不改斷言；Windows 有標題列與框線，內容區 < 480，應過。
+  - 為確認 `:843` 之後的斷言（含 D-4 修正處）是否有紅燈，在 scratchpad 複製品（不進 repo）只把 `:843` 的 `toBeLessThan(480)` 改成 `toBeLessThanOrEqual(480)` 重跑：AC-19 整條通過（trial click、水平溢位檢查、實際新增 `牛肉麵` 都過）。**需 Amber 在 Windows 對 repo 原檔重跑一次定案**。
+
+### 8.3 Windows 截圖的水平捲軸：判斷為 #27 範圍，不是 #12 缺陷（待 Spec／Amber 確認）
+
+- 現象：Amber 的 Windows 截圖在窄版視窗底部看到水平捲軸，而 AC-19 修好前測試尚未跑到捲軸斷言。
+- 查證（scratchpad 複製品，480 內容寬，開著新增表單時量 `document.documentElement`）：`scrollWidth 674 > clientWidth 480`；超出的元素是主畫面的 `.period-tabs`（右緣 594）與 `.guide-button`（右緣 674），**不是新增表單**；AC-19 的 `horizontalOverflow(dialog)` 只檢查表單範圍，結果為空（表單本身沒有水平溢位）。
+- 歸屬：Issue #12 第 31 行「AC-19 …主畫面窄版屬 #27」；#27 AC-3 才要求主畫面「沒有水平捲軸」，且 #27 尚未實作。所以這個捲軸是 #27 範圍，不退給 Engineer。
+- 待 Spec 確認（不自行補需求）：AC-19 文字寫「只出現垂直捲軸」，現行測試只檢查表單內部；若 Spec 認為 #12 的 AC-19 也應涵蓋「文件層級沒有水平捲軸」，需改 Issue 與測試，並且 #12 要等 #27 才能過。目前依 Issue 第 31 行解讀，QA 不加斷言。
+
+### 8.4 順便記錄（Engineer 自行決定的 5 點，待 Spec 確認；QA 不處理，與現有斷言的關係已查）
+
+| # | Engineer 的決定 | 與驗收測試斷言的關係 |
+|---|---|---|
+| 1 | 重複時段回 `invalid-input` | `persistence.spec.ts` AC-13 只斷言「資料檔不變」，不斷言錯誤代碼，不衝突 |
+| 2 | 讀取失敗畫面最小版（完整屬 #25） | AC-14 只斷言資料檔／資料夾沒被改動，不斷言畫面，不衝突 |
+| 3 | addMeal 失敗時表單保持開啟、無錯誤提示（屬 #19） | 現有測試未斷言寫入失敗畫面，不衝突 |
+| 4 | `getInitialState()` 目前只回 `meals` | 驗收測試不呼叫 `getInitialState`，不衝突 |
+| 5 | 資料檔多餘鍵視為損毀、依固定順序重排 | 測試只對 JSON 做「可解析」與「遞迴蒐集字串值」，不依賴鍵集合，不衝突 |
