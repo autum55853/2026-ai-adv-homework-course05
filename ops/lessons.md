@@ -60,6 +60,16 @@ Context: #12 AC-19（窄版新增表單）在 Amber 的 Windows 11 實跑時，�
 Pitfall: 測試縮窗前只處理 `isMaximized()` 不夠：Windows 貼齊視窗的 `isMaximized()` 常為 false，`setSize` 可能被忽略或還原，所以狀態輪詢證明不了已脫離貼齊。WSL Xvfb 沒有視窗管理員，視窗行為與 Windows 差異大（外框＝內容區），WSL 綠燈或紅燈都不能代表 Windows。另外重開 App 的測試要用 `launchApp({ userDataDir, mainScreen: false })` 自己補等待步驟，否則被 hunger-app.ts 防呆擋下
 Fix: 縮窗前無條件 `setFullScreen(false)`、`unmaximize()`、`restore()`，再 `setBounds` 並輪詢 `getBounds` 到目標尺寸（有逾時與重送上限），最後保留 `getSize` 硬斷言；失敗訊息附「設定前外框」方便判斷是否被貼齊擋住。不可放寬斷言成容差；若 Windows 因 DPI 取整差 1px，回報主 agent 再決定。涉及視窗尺寸的驗收測試，交付時要註明須在 Windows 重跑
 
+## L-013 2026-12-30 tags: engineer, unit-test, windows, verify
+Context: #12 PR #58 的 CI（windows-latest）與 Amber 的 Windows 單元測試都紅燈：`tests/unit/main-meals-file.test.ts:69`「目錄本身不存在以外的錯誤（ENOTDIR）：error」得到 `{ kind: 'missing' }`；WSL（Linux）全綠
+Pitfall: 測試把「檔案」當資料夾傳給 `createMealsFile`，靠真實檔案系統回 ENOTDIR；Linux 回 ENOTDIR、Windows 回 ENOENT。`src/main/meals-file.ts:37-38` 依契約只把 ENOENT 當 missing，實作無誤，錯在測試依賴作業系統的錯誤碼。WSL 全綠不代表 Windows 綠，目標平台是 Windows，CI windows-latest 才是準
+Fix: 要測某個錯誤碼分支，就注入假的 `FileOps`（`readFile` 丟 `{ code: 'ENOTDIR' }`），不要靠真實 fs 製造錯誤；只改測試、不改 src、不放寬斷言（`181c2f1`）。寫或審單元測試時，凡是依賴真實 fs 的錯誤碼、路徑分隔符、大小寫、權限、換行符的，都標為跨平台風險；修完後全域 grep 同類測試只回報、不擅自改（本次殘餘：`main-meals-file.test.ts:61` 的 EISDIR 測試仍用真實 fs，Windows 同樣回 EISDIR，風險低）。
+
+## L-014 2026-12-30 tags: process, stop-loss, qa, spec, retry
+Context: 2026-12-26～30 契約批次後的 QA↔Spec 補丁迴圈，以及 #12 AC-19 縮窗測試跨多輪（Q-34、Q-35；`a131ac8`→`453f9b8`）。Amber 2026-12-29 核准停損線（只有改變 App 行為或讓測試無法判定對錯的缺口才擋 Engineer）
+Pitfall: 不停往下找邊界情形：每發現一個小缺口就走一整輪（契約升版→資安→驗收→核准→PR→Notion），缺口越補越小，Engineer 遲遲無法開工；AC-19 同一個「Windows 縮不了窗」問題在 WSL 修了又在 Windows 紅，超過硬規則 4（同一問題最多兩輪）仍用同一種方法。WSL 沒有視窗管理員，視窗類測試在 WSL 上怎麼修都無法證明 Windows 會過，反覆在 WSL 調整是浪費
+Fix: (1) 發現缺口先分類：會改變 App 行為、或讓測試無法判定對錯 → 擋 Engineer 立刻處理；其餘（測試工具邊界、措辭、標頭待審）→ 只記 followups，不開新一輪契約升版；(2) 同一問題兩輪沒解就換方法、升級模型或問 Amber，第三輪不可沿用原方法；(3) 環境無法驗證的測試（視窗尺寸類），第一輪就請 Amber 在 Windows 實跑取得失敗訊息，不要先在 WSL 猜；(4) 開發中發現新缺口，走退回流程並記本檔，不回頭補整個契約。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
