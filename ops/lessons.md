@@ -70,6 +70,16 @@ Context: 2026-12-26～30 契約批次後的 QA↔Spec 補丁迴圈，以及 #12 
 Pitfall: 不停往下找邊界情形：每發現一個小缺口就走一整輪（契約升版→資安→驗收→核准→PR→Notion），缺口越補越小，Engineer 遲遲無法開工；AC-19 同一個「Windows 縮不了窗」問題在 WSL 修了又在 Windows 紅，超過硬規則 4（同一問題最多兩輪）仍用同一種方法。WSL 沒有視窗管理員，視窗類測試在 WSL 上怎麼修都無法證明 Windows 會過，反覆在 WSL 調整是浪費
 Fix: (1) 發現缺口先分類：會改變 App 行為、或讓測試無法判定對錯 → 擋 Engineer 立刻處理；其餘（測試工具邊界、措辭、標頭待審）→ 只記 followups，不開新一輪契約升版；(2) 同一問題兩輪沒解就換方法、升級模型或問 Amber，第三輪不可沿用原方法；(3) 環境無法驗證的測試（視窗尺寸類），第一輪就請 Amber 在 Windows 實跑取得失敗訊息，不要先在 WSL 猜；(4) 開發中發現新缺口，走退回流程並記本檔，不回頭補整個契約。
 
+## L-015 2026-12-30 tags: engineer, env, e2e, worktree, sandbox
+Context: Engineer 在 `hunger-qa` worktree（主 repo 之外的目錄）做 #13；sandbox 只允許寫主 repo 目錄與 `$TMPDIR`，worktree 的 `src/`、`node_modules/`、`.git/worktrees/` 都是唯讀；worktree 的 `node_modules/electron` 沒有 `path.txt` 與 `dist/`（沙盒下載不到），e2e 起不來
+Pitfall: (1) `npm run test:unit` 在 worktree 內 `EROFS: mkdir node_modules/.vite-temp`（Vite 載入 config 要寫暫存檔），誤以為專案壞了；(2) 檔案只能用 Write／Edit 工具改，Bash 的 `cp`／`sed -i`／heredoc 都寫不進去；`git commit`、刪檔要把「單一指令」關 sandbox；(3) 以為 e2e 一定跑不了，結果主 repo `node_modules/electron/dist` 其實有 Electron 45.8.2 執行檔
+Fix: (1) 單元測試用 `rtk proxy npx vitest run --configLoader runner --coverage --coverage.reportsDirectory=$TMPDIR/cov`（不寫 node_modules、覆蓋率輸出到可寫處；門檻 100% 照常檢查）；(2) 要跑 e2e：在 `$TMPDIR` 開一份工作樹複本（`tar --exclude=./node_modules --exclude=./.git -cf - . | tar -xf - -C <複本>`），複本的 `node_modules` 用符號連結指回 worktree 的各套件，只有 `electron` 連到主 repo 的 `node_modules/electron`（版本須相同），在複本內 `npx electron-vite build`，再用 L-009 的 `env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" npx playwright test`（只對這個指令關 sandbox）；複本不進 repo，改了 `src/` 要重新複製再 build；(3) 回報時說明「e2e 在複本實跑」與環境差異，不要寫成「未實跑」。注意：WSL 綠燈不代表 Windows（L-012），視窗類測試仍須 Amber 在 Windows 驗證。
+
+## L-016 2026-12-30 tags: engineer, unit-test, react, a11y
+Context: #13 減少動畫重轉時，結果朗讀用的 `aria-live` 元素要「先清空再寫入」（契約 §7.5），實作用 `flushSync` 先提交清空；單元測試用 MutationObserver 驗證「DOM 真的先變空」
+Pitfall: (1) 在 `act()` 內呼叫的 `flushSync` 不會立即提交（act 把工作延到結束），所以包在 `act` 裡的 `click` 觀察不到中間狀態，MutationObserver 一筆紀錄都沒有，測試紅在「沒變化」；(2) MutationObserver 的 callback 若是空函式，`await` 一讓出，紀錄就被 callback 消耗掉，之後 `takeRecords()` 拿到空陣列，會誤判成沒有變動
+Fix: 驗證 `flushSync` 的中間提交時，暫時把 `IS_REACT_ACT_ENVIRONMENT` 設成 false、直接 `element.click()`、`await setTimeout(0)` 讓第二次提交完成再還原旗標；observer 的 callback 自己把紀錄收進陣列，最後再合併 `takeRecords()`。除錯方式：寫一個最小元件重現，不要在整個 App 上猜。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)

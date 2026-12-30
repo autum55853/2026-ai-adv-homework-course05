@@ -44,6 +44,14 @@ export async function keydown(element: Element, key: string, init: KeyboardEvent
   return !event.defaultPrevented;
 }
 
+// 觸發 CSS transition 結束（會冒泡）。jsdom 沒有 TransitionEvent，所以在一般事件上補 propertyName
+export async function endTransition(target: Element, propertyName = 'transform'): Promise<void> {
+  const event = Object.assign(new Event('transitionend', { bubbles: true }), { propertyName });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
+}
+
 // 模擬使用者在文字欄位輸入：透過原生 setter 改值再送出 input 事件，React 的 onChange 才會被觸發
 export async function type(input: HTMLInputElement, value: string): Promise<void> {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;

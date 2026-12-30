@@ -180,9 +180,286 @@ body {
 .app-main {
   display: grid;
   grid-template-columns: 1fr 388px;
+  column-gap: 24px;
   flex: 1;
   min-height: 0;
   padding: 24px;
+}
+
+/* 轉盤舞台（設計稿 01、04）：上面轉盤置中，下面結果區撐滿舞台寬度 */
+.stage {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage-wheel {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 480px;
+}
+
+/* 轉盤（設計稿 §3.3、§4.2）：Frame 邊長 D 由 inline style 給；圓盤內縮 10，外圈 5px，陰影是位移 6px 的實心圓 */
+.wheel {
+  position: relative;
+  flex: none;
+}
+
+.wheel-shadow,
+.wheel-disc,
+.wheel-empty {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.wheel-shadow {
+  top: 16px;
+  left: 16px;
+  background: var(--color-text);
+}
+
+.wheel-disc {
+  top: 10px;
+  left: 10px;
+  border: 5px solid var(--color-text);
+  background: var(--color-surface);
+  overflow: hidden;
+  will-change: transform;
+}
+
+/* 只有轉動中才有補間（總長 3.0 秒、單一段、easeOutCubic）；其餘時候角度變動立即生效（含減少動畫） */
+.wheel-disc-spinning {
+  transition: transform 3000ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.wheel-sectors {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.wheel-sector {
+  stroke: var(--color-text);
+  stroke-linejoin: round;
+  transition: fill 200ms ease-out;
+}
+
+/* 結果扇區加粗框 2→5px（疊在原本的扇區上面，才不會被相鄰扇區的框線蓋住） */
+.wheel-sector-highlight {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  animation: wheel-highlight-in 200ms ease-out;
+}
+
+@keyframes wheel-highlight-in {
+  from {
+    stroke-width: 2px;
+  }
+
+  to {
+    stroke-width: 5px;
+  }
+}
+
+/* 扇區名稱（DOM 文字節點）：方塊寬度固定，所以方塊中心永遠在中心線的半徑中點；左右對齊讓文字靠近中心軸端 */
+.wheel-label {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 50%;
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  text-align: left;
+  transform-origin: 0 50%;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.wheel-label-flipped {
+  text-align: right;
+}
+
+/* 不足 3 個時的空圓盤（虛線佔位的文字與提示屬 #14） */
+.wheel-empty {
+  top: 10px;
+  left: 10px;
+  border: 2px dashed var(--color-disabled-fg);
+}
+
+.wheel-pointer {
+  position: absolute;
+  overflow: visible;
+  fill: var(--color-primary);
+  stroke: var(--color-text);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.wheel-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--color-text);
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  transform: translate(-50%, -50%);
+}
+
+/* 結果區（設計稿 §3.3「結果區（v2）」、§8.3）：寬版高 112、精簡版高 104。
+   版型依「結果區本身的寬度」切換：外層 .result-slot 是 container，寬度 < 700 用精簡版。 */
+.result-slot {
+  position: relative;
+  flex: none;
+  container-type: inline-size;
+}
+
+.result-area {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 112px;
+  padding: 0 20px 0 24px;
+  border: 2px dashed var(--color-text-muted);
+  border-radius: 16px;
+}
+
+.result-area-card {
+  border-style: solid;
+  border-color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow: 4px 4px 0 var(--color-text);
+}
+
+.result-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.result-main p {
+  margin: 0;
+}
+
+.result-placeholder-title {
+  color: var(--color-text-muted);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.result-placeholder-title-strong {
+  color: var(--color-text);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 32px;
+}
+
+.result-placeholder-hint {
+  font-size: 18px;
+  line-height: 28px;
+}
+
+.result-placeholder-hint-small {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.result-caption {
+  color: var(--color-text-muted);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.result-name {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 42px;
+  white-space: nowrap;
+}
+
+.result-divider {
+  flex: none;
+  width: 2px;
+  height: 72px;
+  background: var(--color-border-subtle);
+}
+
+/* 結果卡淡入 200ms（G6，減少動畫時也一樣） */
+.result-fade-in {
+  animation: result-fade-in 200ms ease-out;
+}
+
+@keyframes result-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* 轉盤按鈕（64 高，20px）：「轉盤！」「轉動中…」「再轉一次」寬度相同，原地變換不跳動 */
+.spin-button {
+  flex: none;
+  justify-content: center;
+  width: 166px;
+  height: 64px;
+  padding: 0 12px;
+  font-size: 20px;
+}
+
+@container (max-width: 699.98px) {
+  .result-area {
+    height: 104px;
+    padding: 0 16px 0 20px;
+  }
+
+  .result-name {
+    font-size: 26px;
+    line-height: 34px;
+  }
+
+  .result-divider {
+    height: 64px;
+  }
+
+  .result-placeholder-title {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .result-placeholder-hint {
+    font-size: 15px;
+    line-height: 22px;
+  }
+}
+
+/* 只給螢幕閱讀器的內容（結果朗讀用的 aria-live 元素） */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .meal-panel {

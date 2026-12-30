@@ -77,3 +77,19 @@ test('其他按鍵不移動焦點、也不攔截', async () => {
   expect(document.activeElement).toBe(tabs[1]);
   expect(onSelect).not.toHaveBeenCalled();
 });
+
+test('預設可以操作；disabled 時四個分頁都是原生 disabled，點擊不會選取', async () => {
+  const enabled = await mountTabs('lunch');
+  expect(enabled.tabs.map((tab) => tab.disabled)).toEqual([false, false, false, false]);
+  await mounted?.unmount();
+
+  const onSelect = vi.fn();
+  mounted = await mount(createElement(PeriodTabs, { selected: 'lunch', counts: COUNTS, onSelect, disabled: true }));
+  const tabs = Array.from(mounted.container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  expect(tabs.map((tab) => tab.hasAttribute('disabled'))).toEqual([true, true, true, true]);
+  await click(tabs[3]);
+  expect(onSelect).not.toHaveBeenCalled();
+  // 停用不改變選中狀態與 roving tabindex
+  expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false']);
+  expect(tabs.map((tab) => tab.getAttribute('tabindex'))).toEqual(['-1', '0', '-1', '-1']);
+});

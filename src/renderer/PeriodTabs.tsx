@@ -7,6 +7,8 @@ interface PeriodTabsProps {
   selected: Period;
   counts: Readonly<Record<Period, number>>;
   onSelect: (period: Period) => void;
+  // 轉盤轉動中四個分頁都用原生 disabled 停用（契約 §7.1.2）
+  disabled?: boolean;
 }
 
 // 計數徽章：帶 data-testid 的元素本身就是徽章（契約 §7.2）。數量不足時套錯誤樣式並放一個 SVG 圖示，
@@ -22,7 +24,7 @@ function CountBadge({ count }: { count: number }) {
 }
 
 // 時段分頁（契約 §7.2）：roving tabindex；←／→ 只移動焦點並在兩端循環（U-02），Enter／Space 由 button 的 click 選取。
-export function PeriodTabs({ selected, counts, onSelect }: PeriodTabsProps) {
+export function PeriodTabs({ selected, counts, onSelect, disabled = false }: PeriodTabsProps) {
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (step === 0) return;
@@ -42,6 +44,7 @@ export function PeriodTabs({ selected, counts, onSelect }: PeriodTabsProps) {
           className="control period-tab"
           aria-selected={period === selected}
           tabIndex={period === selected ? 0 : -1}
+          disabled={disabled}
           onClick={() => onSelect(period)}
         >
           {PERIOD_LABELS[period]}

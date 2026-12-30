@@ -60,6 +60,19 @@ test('每列是 listitem：名稱與它所屬全部時段的標籤（依固定�
   expect(container.querySelector('.meal-panel-empty')).toBeNull();
 });
 
+test('addDisabled 時「新增餐點」是原生 disabled，按下不會呼叫 onAdd；預設可按', async () => {
+  const onAdd = vi.fn();
+  const enabled = await mountPanel({ onAdd });
+  expect((enabled.querySelector('[data-testid="meal-list-panel"] button') as HTMLButtonElement).disabled).toBe(false);
+  await mounted?.unmount();
+
+  mounted = await mount(createElement(MealListPanel, { period: 'dinner', meals: [], onAdd, addDisabled: true }));
+  const button = mounted.container.querySelector('[data-testid="meal-list-panel"] button') as HTMLButtonElement;
+  expect(button.hasAttribute('disabled')).toBe(true);
+  await click(button);
+  expect(onAdd).not.toHaveBeenCalled();
+});
+
 test('名稱以文字節點顯示，不當成 HTML', async () => {
   const container = await mountPanel({ meals: [meal('1', '<img src=x onerror=alert(1)>', ['dinner'])] });
   expect(container.querySelector('img')).toBeNull();
