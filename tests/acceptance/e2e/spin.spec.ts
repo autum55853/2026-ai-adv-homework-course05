@@ -299,7 +299,9 @@ interface RegionMetrics {
   buttonHeight: number;
   regionLeft: number;
   regionRight: number;
-  pageOverflowsX: boolean;
+  regionOverflowsX: boolean; // 結果區內容是否橫向溢出（不量文件層級；主畫面窄版水平捲軸屬 #27）
+  wheelRight: number | null; // 轉盤元素右緣（找不到轉盤為 null）
+  viewportWidth: number;
 }
 
 // 找到「完整名稱元素」（字級 ≥ 20px、不在清單列內）與「再轉一次」按鈕，量測結果區（契約 §7.5：data-testid="result-area"，必須同時包含兩者）
@@ -326,7 +328,7 @@ async function regionMetrics(page: Page, name: string): Promise<RegionMetrics | 
     const nameRect = nameElement.getBoundingClientRect();
     const buttonRect = button.getBoundingClientRect();
     const nameStyle = getComputedStyle(nameElement);
-    const root = document.documentElement;
+    const wheel = document.querySelector('[aria-roledescription="轉盤"]');
     return {
       regionWidth: regionRect.width,
       regionHeight: regionRect.height,
@@ -343,7 +345,9 @@ async function regionMetrics(page: Page, name: string): Promise<RegionMetrics | 
       buttonHeight: buttonRect.height,
       regionLeft: regionRect.left,
       regionRight: regionRect.right,
-      pageOverflowsX: root.scrollWidth > root.clientWidth || document.body.scrollWidth > document.body.clientWidth,
+      regionOverflowsX: region.scrollWidth > region.clientWidth + 1,
+      wheelRight: wheel === null ? null : wheel.getBoundingClientRect().right,
+      viewportWidth: window.innerWidth,
     };
   }, name);
 }
@@ -958,8 +962,11 @@ test('結果區寬度小於 700 時改用精簡版', async () => {
     // 名稱與「再轉一次」不重疊，按鈕也沒有超出結果區
     expect(compact.nameRight).toBeLessThanOrEqual(compact.buttonLeft + 0.5);
     expect(compact.buttonRight).toBeLessThanOrEqual(compact.regionRight + 0.5);
-    // 頁面沒有水平捲軸
-    expect(compact.pageOverflowsX).toBe(false);
+    // 沒有水平溢出：只量結果區與轉盤（主畫面窄版的文件層級水平捲軸屬 #27，Amber 2026-12-30 裁決，不在本檔量）
+    expect(compact.regionOverflowsX, '結果區內容不得橫向溢出').toBe(false);
+    expect(compact.regionRight, '結果區不得超出視窗寬').toBeLessThanOrEqual(compact.viewportWidth + 0.5);
+    expect(compact.wheelRight, '應找得到轉盤').not.toBeNull();
+    expect(compact.wheelRight ?? Infinity, '轉盤不得超出視窗寬').toBeLessThanOrEqual(compact.viewportWidth + 0.5);
   } finally {
     cleanupError = await closeApp(launched);
   }
