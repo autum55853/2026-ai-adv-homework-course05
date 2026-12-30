@@ -55,6 +55,11 @@ Context: #12 驗收測試 4 項紅燈，Amber 在 Windows 11 副本（`~\hunger-
 Pitfall: 退回原因皆為 QA 測試缺陷，已有實跑證據：(1) `persistence.spec.ts:466` 名稱參數 `{ toString: () => '牛肉麵' }` 含函式，`page.evaluate` 報 `Attempting to serialize unexpected value at position "n.toString"`（AC-13，測試在 callAddMeal 即中斷，沒測到 App）；(2) `persistence.spec.ts:~252、~501` 的 `launchApp({ userDataDir })` 被 `hunger-app.ts:134` 防呆擋下（AC-10、AC-13；466 行改成 `{ foo: 'bar' }` 後 AC-13 走到此處）；(3) `persistence.spec.ts:~320` 填 12 字名稱卻斷言新增按鈕可按，違反名稱上限 8 字（AC-11；App 畫面「目前 25／8」按鈕停用為正確行為）；(4) `add-meal.spec.ts:891-893` 名稱空白時對 `[input, cancel, submit]` 做 `click({ trial: true })`，新增按鈕停用而逾時 30000ms（AC-19，Windows 實跑重現；與視窗大小無關）。另：手動重開後先看到「早餐」是 #11 時段預選行為，不是餐點順序錯，不可當成 Engineer 缺陷的證據
 Fix: QA 修測試時一次處理四項並在 Windows 重跑；AC-19 修好後須確認 Windows 上無水平捲軸（Amber 截圖窄版視窗底部出現捲軸，測試尚未跑到該斷言，是否 App 問題待證）；補 Issue 留言新 SHA（須涵蓋 `aead286`）與測試數量。寫測試時：重開 App 要帶 `meals`（或讓 helper 容許 `userDataDir` 重開）、傳進 `page.evaluate` 的參數只用可序列化資料、斷言可按的按鈕前先填合法名稱。
 
+## L-012 2026-12-30 tags: qa, e2e, windows, window, verify
+Context: #12 AC-19（窄版新增表單）在 Amber 的 Windows 11 實跑時，視窗處於最大化或貼齊（Snap）狀態，`setSize(480, 600)` 不生效，須手動調整視窗測試才會繼續；WSL Xvfb 完全不會遇到
+Pitfall: 測試縮窗前只處理 `isMaximized()` 不夠：Windows 貼齊視窗的 `isMaximized()` 常為 false，`setSize` 可能被忽略或還原，所以狀態輪詢證明不了已脫離貼齊。WSL Xvfb 沒有視窗管理員，視窗行為與 Windows 差異大（外框＝內容區），WSL 綠燈或紅燈都不能代表 Windows。另外重開 App 的測試要用 `launchApp({ userDataDir, mainScreen: false })` 自己補等待步驟，否則被 hunger-app.ts 防呆擋下
+Fix: 縮窗前無條件 `setFullScreen(false)`、`unmaximize()`、`restore()`，再 `setBounds` 並輪詢 `getBounds` 到目標尺寸（有逾時與重送上限），最後保留 `getSize` 硬斷言；失敗訊息附「設定前外框」方便判斷是否被貼齊擋住。不可放寬斷言成容差；若 Windows 因 DPI 取整差 1px，回報主 agent 再決定。涉及視窗尺寸的驗收測試，交付時要註明須在 Windows 重跑
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
