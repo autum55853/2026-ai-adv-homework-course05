@@ -64,9 +64,12 @@ describe('read', () => {
   });
 
   test('目錄本身不存在以外的錯誤（ENOTDIR）：error', async () => {
-    const notADir = path.join(dir, 'file.txt');
-    fs.writeFileSync(notADir, 'x');
-    expect(await createMealsFile(notADir).read()).toEqual({ kind: 'error' });
+    // 不依賴作業系統：把檔案當資料夾時 Linux 回 ENOTDIR、Windows 回 ENOENT，所以直接注入錯誤碼
+    const ops: FileOps = {
+      ...failing('rename'),
+      readFile: () => Promise.reject(Object.assign(new Error('not a directory'), { code: 'ENOTDIR' })),
+    };
+    expect(await createMealsFile(dir, ops).read()).toEqual({ kind: 'error' });
   });
 
   test('沒有 code 的錯誤也不當成不存在', async () => {
