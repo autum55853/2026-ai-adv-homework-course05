@@ -888,6 +888,10 @@ test('窄版新增表單完整顯示且無水平捲軸', async () => {
     const input = nameInput(dialog);
     const cancel = cancelButton(dialog);
     const submit = addButton(dialog);
+    // 先填合法名稱：名稱空白時「＋ 新增」停用（AC-6），停用的按鈕做 click({ trial: true }) 會等到逾時；
+    // 這裡要驗的是「新增」在窄版看得到也按得到，所以必須是可按的狀態
+    await input.fill('牛肉麵');
+    await expect(submit).toBeEnabled();
     for (const target of [input, cancel, submit]) {
       await expect(target).toBeVisible();
       await target.click({ trial: true });

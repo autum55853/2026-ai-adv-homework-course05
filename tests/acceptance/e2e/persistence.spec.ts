@@ -4,7 +4,7 @@
 //
 // 假設（Issue 未明確定義，採最保守寫法；見 QA 回報的「契約缺口」）：
 //  - 啟動方式：經 support/hunger-app.ts 的 launchApp(plan)（契約 §9）。全新目錄＝完成引導的設定檔＋空餐點庫種子
-//    （`meals: []`，§9.3）；重開 App ＝ 關閉後以「同一個」userData 目錄再啟動一次（`userDataDir`，不重寫餐點庫）；
+//    （`meals: []`，§9.3）；重開 App ＝ 關閉後以「同一個」userData 目錄再啟動一次（`reopenApp`：`userDataDir` ＋ `mainScreen: false`，不傳 meals、不重寫餐點庫）；
 //    損毀檔、資料夾形式的資料檔在啟動前自己放進目錄，並以 `mainScreen: false` 啟動（不等四個分頁，錯誤畫面屬 #25）。
 //    種子會多寫一個 hunger-settings.json（§2.3），它是 §2.7.1 的正式檔，不算暫存檔或殘留。
 //  - 資料檔固定為 userData 根目錄下的 `hunger-meals.json`（Issue 明定）；其 JSON 結構未定義，
@@ -25,7 +25,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { LABELS, appFiles, launchApp } from './support/hunger-app';
+import { LABELS, appFiles, applySize, dismissAnyPopup, launchApp, skipOnboardingIfShown } from './support/hunger-app';
 import type { Label, Launched } from './support/hunger-app';
 
 const MEALS_FILE = 'hunger-meals.json';
@@ -50,6 +50,24 @@ function makeUserDataDir(): string {
 // 只關閉 App，不刪目錄（需要重開的測試用）
 async function closeOnly({ app }: Launched): Promise<void> {
   await app.close().catch(() => undefined);
+}
+
+// 重開 App：沿用既有 userData 目錄、不重寫餐點庫（契約 §9.2.1：meals 未給 ＝ 不寫 hunger-meals.json，
+// 此時 launchApp 要求搭配 mainScreen: false，所以 launchApp 不會替我們等主畫面、關彈窗、切分頁）。
+// 這裡自己補上等價步驟（對照 launchApp 的 §9.4）：等四個分頁、調成預設內容區 1280×800、略過引導（若有）、關掉開啟時的不足彈窗（若有）。
+// 不傳 meals 是重點：傳了會重寫種子、蓋掉 App 剛存的資料，就測不到「重開後資料還在」。
+async function reopenApp(userDataDir: string): Promise<Launched> {
+  const launched = await launchApp({ userDataDir, mainScreen: false });
+  try {
+    await waitReady(launched.page);
+    await applySize(launched.app, launched.page, { kind: 'content', width: 1280, height: 800 });
+    const skipped = await skipOnboardingIfShown(launched.page, 1500);
+    await dismissAnyPopup(launched.page, skipped ? 300 : 600);
+  } catch (error) {
+    await closeOnly(launched);
+    throw error;
+  }
+  return launched;
 }
 
 // 關閉 App 並刪除暫存目錄；清理失敗時回傳而非拋出（理由同 skeleton.spec.ts）
@@ -249,7 +267,7 @@ test('重開 App 後餐點庫與時段與順序完全相同', async () => {
     // --- 關閉 App（不是 reload），以同一個資料目錄重開 ---
     await closeOnly(first);
     app = null;
-    const second = await launchApp({ userDataDir });
+    const second = await reopenApp(userDataDir);
     app = second.app;
     await waitReady(second.page);
 
@@ -317,7 +335,7 @@ test('未按新增就離開不保存', async () => {
     await expect(nameInput(reopened)).toHaveValue('');
     await expect(periodBox(reopened, '午餐')).toBeChecked();
     await expect(periodBox(reopened, '晚餐')).not.toBeChecked();
-    await nameInput(reopened).fill('開著就關 App 的餐點');
+    await nameInput(reopened).fill('開著就關App');
     // 表單開著、名稱已輸入、按鈕可按，直接關閉 App（等同「離開」）
     await expect(addButton(reopened)).toBeEnabled();
 
@@ -327,7 +345,7 @@ test('未按新增就離開不保存', async () => {
     // --- 關閉並以同一個資料目錄重開：只有「蛋餅」 ---
     await closeOnly(first);
     app = null;
-    const second = await launchApp({ userDataDir });
+    const second = await reopenApp(userDataDir);
     app = second.app;
     await waitReady(second.page);
     expect(await badgeCount(second.page, '早餐')).toBe(1);
@@ -336,7 +354,7 @@ test('未按新增就離開不保存', async () => {
     expect(await badgeCount(second.page, '宵夜')).toBe(0);
     for (const label of LABELS) {
       await selectTab(second.page, label);
-      for (const name of ['取消鈕餐點', 'Esc 餐點', '叉叉餐點', '開著就關 App 的餐點']) {
+      for (const name of ['取消鈕餐點', 'Esc 餐點', '叉叉餐點', '開著就關App']) {
         await expect(second.page.getByText(name, { exact: true }), `${label}清單`).toHaveCount(0);
       }
     }
@@ -463,7 +481,7 @@ test('main 端拒絕不合規的新增請求', async () => {
       { title: '時段為 null', name: '牛肉麵', periods: null },
       { title: '名稱不是字串', name: 12345, periods: ['lunch'] },
       { title: '名稱為 null', name: null, periods: ['lunch'] },
-      { title: '名稱為物件', name: { toString: () => '牛肉麵' }, periods: ['lunch'] },
+      { title: '名稱為物件', name: { foo: 'bar' }, periods: ['lunch'] }, // 只用可序列化的資料；page.evaluate 不能傳函式
     ];
     for (const item of invalid) {
       const call = await callAddMeal(page, item.name, item.periods);
@@ -498,7 +516,7 @@ test('main 端拒絕不合規的新增請求', async () => {
     // 重開後：Subway（午餐）與牛肉麵（午、晚），沒有任何不合規的項目
     await closeOnly(first);
     app = null;
-    const second = await launchApp({ userDataDir });
+    const second = await reopenApp(userDataDir);
     app = second.app;
     await waitReady(second.page);
     expect(await badgeCount(second.page, '午餐')).toBe(2);
