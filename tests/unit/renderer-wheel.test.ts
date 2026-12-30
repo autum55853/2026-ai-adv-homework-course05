@@ -183,22 +183,54 @@ test('轉盤元件以 D 為參數：D = 400 時圓盤 380、中心軸 56、指�
   expect(container.querySelector<HTMLElement>('[data-testid="wheel-sector-label"]')?.style.width).toBe('122px'); // 190 − 22 − 6 − 40
 });
 
-test('不足 3 個：只有空圓盤，沒有扇區、名稱、指針與中心軸；根元素仍在且 aria-label 照格式（含 0 個）', async () => {
+test('不足 3 個：虛線圓形佔位，沒有圓盤、扇區與名稱；根元素仍在且 aria-label 照格式（含 0 個），不可聚焦', async () => {
   const one = await mountWheel({ periodLabel: '宵夜', names: ['鍋貼'] });
+  expect(one.root.getAttribute('role')).toBe('group');
   expect(one.root.getAttribute('aria-label')).toBe('宵夜轉盤，1 個餐點');
+  expect(one.root.getAttribute('aria-label')).not.toContain('用左右方向鍵查看名稱');
   expect(one.root.getAttribute('tabindex')).toBe('-1');
-  expect(one.container.querySelector('.wheel-empty')).not.toBeNull();
-  expect([one.disc, one.container.querySelector('.wheel-pointer'), one.container.querySelector('.wheel-hub'), one.container.querySelector('.wheel-shadow')]).toEqual([
-    null,
-    null,
-    null,
-    null,
-  ]);
+  const placeholder = one.container.querySelector<HTMLElement>('.wheel-empty');
+  expect(placeholder).not.toBeNull();
+  expect(placeholder?.style.width).toBe('460px'); // D − 20，與圓盤同大
+  expect([one.disc, one.container.querySelector('.wheel-sectors')]).toEqual([null, null]);
   expect(one.labels).toHaveLength(0);
+  expect(one.container.querySelector('[data-testid="wheel-sector-label"]')).toBeNull();
   await mounted?.unmount();
   const none = await mountWheel({ periodLabel: '早餐', names: [] });
   expect(none.root.getAttribute('aria-label')).toBe('早餐轉盤，0 個餐點');
   expect(none.container.querySelector('.wheel-empty')).not.toBeNull();
+});
+
+test('不足 3 個：佔位中央是餐具圖示，下方文字「〇〇目前 K 個餐點」（0、1、2 個都照格式），圖示不讀出', async () => {
+  for (const [periodLabel, names] of [
+    ['宵夜', ['鍋貼']],
+    ['早餐', []],
+    ['晚餐', ['鍋貼', '牛排']],
+  ] as const) {
+    const { container } = await mountWheel({ periodLabel, names: [...names] });
+    const text = container.querySelector('.wheel-empty-text');
+    expect(text?.textContent).toBe(`${periodLabel}目前 ${names.length} 個餐點`);
+    expect(container.querySelector('.wheel-empty')?.contains(text)).toBe(true);
+    expect(container.querySelector('.wheel-hub svg')?.getAttribute('aria-hidden')).toBe('true');
+    await mounted?.unmount();
+  }
+});
+
+test('不足 3 個：指針、中心軸與陰影用停用色（不像還能轉），位置與可轉的轉盤相同', async () => {
+  const { container } = await mountWheel({ names: ['鍋貼'] });
+  const pointer = container.querySelector<SVGElement>('.wheel-pointer');
+  const hub = container.querySelector<HTMLElement>('.wheel-hub');
+  expect(pointer?.classList.contains('wheel-pointer-muted')).toBe(true);
+  expect(hub?.classList.contains('wheel-hub-muted')).toBe(true);
+  expect(container.querySelector('.wheel-shadow')?.classList.contains('wheel-shadow-muted')).toBe(true);
+  expect([pointer?.style.left, pointer?.style.top]).toEqual(['222px', '-2px']);
+  expect([hub?.style.width, hub?.style.height]).toEqual(['64px', '64px']);
+  await mounted?.unmount();
+  const full = await mountWheel();
+  expect(full.container.querySelector('.wheel-pointer')?.classList.contains('wheel-pointer-muted')).toBe(false);
+  expect(full.container.querySelector('.wheel-hub')?.classList.contains('wheel-hub-muted')).toBe(false);
+  expect(full.container.querySelector('.wheel-shadow')?.classList.contains('wheel-shadow-muted')).toBe(false);
+  expect(full.container.querySelector('.wheel-empty')).toBeNull();
 });
 
 test('補間結束（圓盤自己的 transform）才通知；其他屬性或子元素冒泡上來的事件不算', async () => {

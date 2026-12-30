@@ -287,11 +287,29 @@ body {
   text-align: right;
 }
 
-/* 不足 3 個時的空圓盤（虛線佔位的文字與提示屬 #14） */
+/* 不足 3 個時的虛線圓形佔位（設計稿 10、12）：停用色的陰影、指針與中心軸，中央餐具圖示，下方「〇〇目前 K 個餐點」 */
 .wheel-empty {
   top: 10px;
   left: 10px;
-  border: 2px dashed var(--color-disabled-fg);
+  border: 3px dashed var(--color-disabled-fg);
+  background: #f5f5f4;
+}
+
+.wheel-shadow-muted {
+  background: var(--color-disabled-bg);
+}
+
+.wheel-empty-text {
+  position: absolute;
+  top: calc(50% + 48px);
+  right: 0;
+  left: 0;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
 }
 
 .wheel-pointer {
@@ -317,6 +335,16 @@ body {
   transform: translate(-50%, -50%);
 }
 
+.wheel-pointer-muted {
+  fill: var(--color-disabled-fg);
+}
+
+.wheel-hub-muted {
+  border-color: var(--color-disabled-fg);
+  background: #f5f5f4;
+  color: var(--color-disabled-fg);
+}
+
 /* 結果區（設計稿 §3.3「結果區（v2）」、§8.3）：寬版高 112、精簡版高 104。
    版型依「結果區本身的寬度」切換：外層 .result-slot 是 container，寬度 < 700 用精簡版。 */
 .result-slot {
@@ -335,7 +363,8 @@ body {
   border-radius: 16px;
 }
 
-.result-area-card {
+.result-area-card,
+.result-area-not-enough {
   border-style: solid;
   border-color: var(--color-text);
   background: var(--color-surface);
@@ -413,6 +442,64 @@ body {
   }
 }
 
+/* 不足 3 個的提示卡（設計稿 12）：左側警示＋「至少需要 3 個餐點才能轉盤」與 26px「還差 N 個」，
+   中間「新增〇〇餐點」，分隔線，右側停用的轉盤按鈕，按鈕正下方 4px 是 14px 原因文字 */
+.not-enough-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.not-enough-icon {
+  flex: none;
+  color: var(--color-primary-hover);
+}
+
+.not-enough-text {
+  min-width: 0;
+}
+
+.not-enough-text p {
+  margin: 0;
+}
+
+.not-enough-title {
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.not-enough-need {
+  color: var(--color-primary-hover);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 34px;
+}
+
+.not-enough-add {
+  flex: none;
+}
+
+.spin-column {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.spin-reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
 /* 轉盤按鈕（64 高，20px）：「轉盤！」「轉動中…」「再轉一次」寬度相同，原地變換不跳動 */
 .spin-button {
   flex: none;
@@ -446,6 +533,51 @@ body {
   .result-placeholder-hint {
     font-size: 15px;
     line-height: 22px;
+  }
+
+  /* 精簡版不足提示（設計稿 44）：高 120；左側兩列（警示＋「還差 N 個」24px、「新增〇〇餐點」），分隔線 2×88，右側轉盤按鈕與原因 */
+  .result-area-not-enough {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    grid-template-rows: auto auto;
+    align-content: center;
+    gap: 8px 16px;
+    height: 120px;
+  }
+
+  .not-enough-main {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 12px;
+  }
+
+  .not-enough-title {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .not-enough-need {
+    font-size: 24px;
+    line-height: 32px;
+  }
+
+  .not-enough-add {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .result-area-not-enough .result-divider {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    height: 88px;
+  }
+
+  .spin-column {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
   }
 }
 
@@ -525,13 +657,33 @@ body {
 }
 
 /* 清單列（設計稿 02）：名稱與所屬全部時段的標籤。清單過長時在面板內捲動（捲動提示屬 #15） */
-.meal-list {
+.meal-list-body {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+}
+
+.meal-list {
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
+}
+
+/* 不足 3 個時，既有餐點之後的虛線列「還需要第 k 個餐點」（設計稿 12） */
+.meal-row-pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin: 8px 8px 0;
+  border: 2px dashed var(--color-disabled-fg);
+  border-radius: 12px;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.meal-row-pending:last-child {
+  margin-bottom: 8px;
 }
 
 .meal-row {
@@ -830,6 +982,68 @@ body {
   gap: 12px;
 }
 
+/* 不足 3 個的彈跳視窗（設計稿 11、46）：桌面寬 500，窄版沿用 min(桌面寬, W − 32) */
+.dialog-popup {
+  width: min(500px, 100%);
+}
+
+.dialog-popup .dialog-header {
+  justify-content: flex-start;
+  gap: 16px;
+}
+
+.popup-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--color-text);
+  border-radius: 50%;
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.popup-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.popup-text {
+  margin: 0;
+  line-height: 26px;
+}
+
+.shortfall-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 12px 16px;
+  border: 2px solid var(--color-text);
+  border-radius: 16px;
+  background: var(--color-surface-muted);
+}
+
+.shortfall-need,
+.shortfall-hint {
+  margin: 0;
+}
+
+.shortfall-need {
+  color: var(--color-primary-hover);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 34px;
+}
+
+.shortfall-hint {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
 @media (max-width: 639.98px) {
   .dialog {
     --dialog-pad: 20px;
@@ -837,5 +1051,12 @@ body {
 
   .dialog-title {
     font-size: 20px;
+  }
+
+  /* 窄版：「還差 N 個」與預先勾選說明上下排（設計稿 46） */
+  .shortfall-box {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
   }
 }

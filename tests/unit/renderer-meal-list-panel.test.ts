@@ -88,3 +88,30 @@ test('沒有餐點時顯示空狀態（圖示不讀出），空狀態不是 list
   expect(container.querySelector('.meal-panel-empty svg')?.getAttribute('aria-hidden')).toBe('true');
   expect(container.querySelector('li')).toBeNull();
 });
+
+test.each([
+  [1, ['還需要第 2 個餐點', '還需要第 3 個餐點']],
+  [2, ['還需要第 3 個餐點']],
+])('%i 個餐點：既有餐點之後以虛線列標出還缺的位置，虛線列不是 listitem（契約 §7.3）', async (count, expected) => {
+  const meals = [meal('1', '滷肉飯', ['dinner']), meal('2', '牛排', ['dinner'])].slice(0, count);
+  const container = await mountPanel({ meals });
+  const pending = Array.from(container.querySelectorAll('.meal-row-pending'));
+  expect(pending.map((row) => row.textContent)).toEqual(expected);
+  expect(container.querySelectorAll('li')).toHaveLength(count);
+  expect(container.querySelectorAll('li .meal-row-pending')).toHaveLength(0);
+  expect(container.querySelectorAll('ul .meal-row-pending')).toHaveLength(0);
+  // 依序排在餐點列之後（DOM 順序＝由上往下）
+  const list = container.querySelector('ul') as HTMLElement;
+  expect(pending.every((row) => list.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  expect(pending.every((row) => row.getAttribute('role') === null)).toBe(true);
+  expect(container.querySelector('.meal-panel-empty')).toBeNull();
+});
+
+test('0 個餐點只顯示空狀態，不顯示虛線列；3 個以上也沒有虛線列', async () => {
+  const empty = await mountPanel();
+  expect(empty.querySelector('.meal-row-pending')).toBeNull();
+  await mounted?.unmount();
+  const three = await mountPanel({ meals: [meal('1', 'a', ['dinner']), meal('2', 'b', ['dinner']), meal('3', 'c', ['dinner'])] });
+  expect(three.querySelector('.meal-row-pending')).toBeNull();
+  expect(three.querySelectorAll('li')).toHaveLength(3);
+});
