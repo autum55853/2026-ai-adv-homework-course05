@@ -833,9 +833,30 @@ test('窄版新增表單完整顯示且無水平捲軸', async () => {
     expect(await horizontalOverflow(dialog)).toEqual([]);
 
     // --- AC-19：把視窗外框設為 480×600（BrowserWindow.setSize 指含標題列與框線的外框） ---
-    const size = await app.evaluate(({ BrowserWindow }) => {
+    // 先無條件離開「最大化／最小化／全螢幕」狀態：Windows 對最大化或貼齊（Snap）的視窗，setSize 可能被忽略或被還原，
+    // 只處理 isMaximized() 不夠（Amber 2026-12-30 在 Windows 實測 AC-19 需手動調整視窗才能繼續）。
+    // 狀態切換在 Windows 上可能非同步完成，所以先送出、輪詢到三種狀態都解除，才設定外框。
+    await app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];
-      if (win.isMaximized()) win.unmaximize();
+      win.setFullScreen(false);
+      win.unmaximize();
+      win.restore();
+    });
+    await expect
+      .poll(
+        () =>
+          app.evaluate(({ BrowserWindow }) => {
+            const win = BrowserWindow.getAllWindows()[0];
+            return win.isMaximized() || win.isMinimized() || win.isFullScreen();
+          }),
+        { message: '設定外框前，視窗應已離開最大化、最小化與全螢幕狀態' },
+      )
+      .toBe(false);
+    // setBounds 明確指定 x／y／width／height（外框 480×600），不依賴當下視窗位置；x／y 取主要螢幕可用範圍內左上角偏移 40
+    const size = await app.evaluate(({ BrowserWindow, screen }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      const area = screen.getPrimaryDisplay().workArea;
+      win.setBounds({ x: area.x + 40, y: area.y + 40, width: 480, height: 600 });
       win.setSize(480, 600);
       return win.getSize();
     });
