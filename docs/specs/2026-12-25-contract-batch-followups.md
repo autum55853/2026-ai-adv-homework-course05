@@ -371,17 +371,231 @@
 
 ### 6.3 交 QA 待辦（Spec 不改 `tests/`）
 
-- [ ] **Q-32**（共用 helper，以及有自建暫存檔判定的分支；S-08b）非預期 `hunger-` 檔案要讓測試失敗
+- [x] **Q-32**（共用 helper，以及有自建暫存檔判定的分支；S-08b）非預期 `hunger-` 檔案要讓測試失敗
   - 改動：`appFiles()` 新增 `unexpected` 欄位＝以 `hunger-` 開頭、但不屬正式檔（§2.7.1）、舊檔（§2.7.2）、暫存檔（§2.7.3 正規表示式）的項目；檢查暫存檔殘留或檔案清單的測試一併斷言 `unexpected` 為空。各分支自建的 `TEMP_FILE_RE` 殘留判定也要涵蓋非預期檔案（建議改用 helper 的 `appFiles()`）。
   - 位置（證據，2026-12-29 以 `git grep` 查得）：
-    - `main:tests/acceptance/e2e/support/hunger-app.ts:322`（`TEMP_FILE_RE`）、`:340-348`（`appFiles()`，目前只有 `all`／`formal`／`backups`／`tempResidue`）
+    - `main:tests/acceptance/e2e/support/hunger-app.ts:323`（`TEMP_FILE_RE`）、`:346-356`（`appFiles()`，PR #52 後已含 `unexpected`）（2026-12-29 Spec 第五輪更新行號，§7.2 第 3 項；原寫 `:322`、`:340-348`，是 PR #52 合併前的行號，當時只有 `all`／`formal`／`backups`／`tempResidue`）
     - 自建 `TEMP_FILE_RE`：`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:37`、`feat/16-edit-meal:tests/acceptance/e2e/edit-meal.spec.ts:384`、`feat/17-delete-meal:tests/acceptance/e2e/delete-meal.spec.ts:383`、`feat/18-duplicate-name:tests/acceptance/e2e/add-duplicate.spec.ts:423`、`feat/19-write-failure:tests/acceptance/e2e/write-failure.spec.ts:264`、`feat/21-onboarding:tests/acceptance/e2e/onboarding.spec.ts:454`
     - 已用 `appFiles()`：`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:390`（斷言 `all` 等於完整清單，已能抓到非預期檔案）、`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:684`、`:1020`
   - 依據：契約 §2.7.3（v3.8，Amber 2026-12-29 裁決 S-08b）
   - 建議做法：比照 Q-25～Q-27，由 QA 開一個 helper PR 加 `unexpected`，各分支 merge main 後改用；實際做法由主 agent／Amber 決定。這是收緊斷言，不放寬既有測試。
   - 進度（QA，2026-12-29）：
     - [x] 第一步：共用 helper 完成（本機分支 `qa/support-hunger-app-v38`，尚未 push、尚未開 PR，待資安檢查與 Amber push）：`appFiles()` 新增 `unexpected`（`all`、`formal`、`backups`、`tempResidue` 語意不變）；自測 `tests/acceptance/unit/support-app-files.test.ts`（6 個測試，改回舊 helper 時 6 個全紅）。main 上沒有其他測試用 `appFiles()` 檢查暫存檔殘留，無須收緊。
-    - [ ] 第二步：各分支 merge main 後改用 helper（`feat/12-add-meal`、`feat/16-edit-meal`、`feat/17-delete-meal`、`feat/18-duplicate-name`、`feat/19-write-failure`、`feat/21-onboarding`；`feat/25-meals-corrupt` 視情況補 `unexpected` 斷言）。**未做**，須等 helper 合併進 main。
+    - [x] 第二步（QA，2026-12-29；helper 已隨 PR #52 合併進 main，`326b81e`）：七個分支各自 `git merge main`（無衝突）後本機 commit，**尚未 push、未開 PR**（時點一規則；push 前須先過資安檢查，由 Amber push）。六個有自建判定的分支刪除 `OFFICIAL_FILES`／`OLD_FILE_RE`／`TEMP_FILE_RE`，`strayTempEntries`／`strayEntries` 改為 `[...appFiles(dir).tempResidue, ...appFiles(dir).unexpected].sort()`（與舊判定在根目錄上等價）；`feat/12`、`feat/25` 另補 `expect(appFiles(userDataDir).unexpected, '沒有非預期的 hunger- 檔案').toEqual([])`。各分支 QA 改動 commit（merge commit 另計）：
+      - `feat/12-add-meal` `aead286`（`persistence.spec.ts`；`strayTempEntriesDeep` 遞迴語意不動，`isAppStray` 與三個常數只留給它用，見下方待 Spec 裁決）
+      - `feat/16-edit-meal` `83a5eda`（`edit-meal.spec.ts`）
+      - `feat/17-delete-meal` `e9d7462`（`delete-meal.spec.ts`）
+      - `feat/18-duplicate-name` `be585e7`（`add-duplicate.spec.ts`）
+      - `feat/19-write-failure` `b97e65f`（`write-failure.spec.ts`）
+      - `feat/21-onboarding` `d1dd1a2`（`onboarding.spec.ts`）
+      - `feat/25-meals-corrupt` `8aa3072`（`load-error.spec.ts`，只補斷言）
+      - 驗證：各檔 `tsc --noEmit --ignoreConfig --strict ...` 型別檢查、`npm run lint`、`npm run build` 通過；`npx playwright test --list` 測試數量與改前相同（#12 17＋5、#16 16＋5、#17 11＋5、#18 19＋5、#19 12＋5、#21 16＋5、#25 19＋5；＋5 為 skeleton）；各分支尚無 Engineer 實作（`git diff main <branch> -- src` 為空），acceptance 紅燈屬預期。
+      - **待 Spec 裁決**：`feat/12` 的 `strayTempEntriesDeep` 會遞迴檢查 userData 子目錄中的暫存檔／非預期 `hunger-` 檔案，但契約 §2.7 只談 userData 根目錄。是否把「子目錄也不得殘留暫存檔」寫入契約？不寫則維持現狀（QA 自建的額外嚴格檢查，不影響契約）。
     - 盤點發現：上述六分支自建的殘留判定其實已含非預期檔案（`TEMP_FILE_RE.test(name) || (name.startsWith('hunger-') && !OFFICIAL_FILES.includes(name) && !OLD_FILE_RE.test(name))`），所以現況不是「漏判」，第二步的目的是去除重複、讓判定只在 helper 一處維護。
 - S-08a（§4.4.2）是 Engineer 的實作限制，不需要改測試：`forceNextResult`（`main:tests/acceptance/e2e/support/hunger-app.ts:360`）的一次性寫法維持不變；目前 `src/renderer` 沒有任何 `Math.random` 呼叫（`git grep` 查無）。
 - S-11（§3.3.4）不需要改測試：#22 AC-13 (f) 已斷言 main 真值（Q-28）。
+
+## 7. 契約 §2.7.3 不明處：待 Amber 裁決提案（Spec，2026-12-29）
+
+> 來源：§6.3 Q-32 第二步完成後的「待 Spec 裁決」，以及 Spec 盤點 helper 與自測時發現的 4 處契約沒寫清楚的地方。本節只是提案：**契約、Issue、`tests/` 都還沒改**；Amber 裁決後，Spec 把五題一次寫進契約 v3.9，交 QA 的部分另列待辦。
+> 查證方式：契約與本文件以 main（`f4946be`）的行號為準；helper 與自測以 `main:` 為準；`feat/12` 以 `git show feat/12-add-meal:<path>`（`aead286`）為準。`support-app-files.test.ts` 在本機以 `rtk proxy npx vitest run tests/acceptance/unit/support-app-files.test.ts --reporter=verbose` 重跑：6 passed。
+
+### 7.1 提案
+
+#### S-13 `feat/12` 的遞迴殘留檢查（`strayTempEntriesDeep`）要不要納入契約
+
+- **問題**：`feat/12` 會遞迴檢查 userData 子目錄裡有沒有暫存檔或非預期的 `hunger-` 項目，但契約只談根目錄。依 §1.3，測試只能依賴契約、Issue 與 #10 寫明的行為，所以這個斷言目前沒有契約依據。
+- **現況（契約）**：
+  - `docs/specs/test-contract.md:110-111`：§2.7.3 暫存檔殘留與非預期檔案都只寫「userData 根目錄」。
+  - `:102`：§2.6.1 暫存檔寫在「同目錄」；`:42` §2.1.1 正式檔在 userData 根目錄。合起來看，暫存檔應該只出現在根目錄，但條文沒有明說子目錄不得出現。
+  - `:35`：§1.3 測試只能依賴契約寫明的行為；`:112` §2.7.4 Chromium 的項目不得當成 App 殘留。
+- **現況（helper／測試）**：
+  - `main:tests/acceptance/e2e/support/hunger-app.ts:347`：`appFiles()` 只 `readdirSync(dir)` 根目錄，不遞迴。
+  - `feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:179-195`：`strayTempEntriesDeep` 遞迴整個 userData，每一層都用 `isAppStray`（`:42-44`；根目錄上與 helper 的 `tempResidue ∪ unexpected` 等價）判斷項目名稱。不走進的目錄：`hunger-meals.json` 本身（`:188` 的 `rel !== MEALS_FILE`，AC-18 資料夾情境），以及 `:188` 正規表示式列出的 12 個 Chromium 目錄（`Cache`、`Code Cache`、`GPUCache`、`Local Storage`…，前綴比對）。清單以外的 Chromium 目錄會被走進去。
+  - 呼叫處：`:388`、`:419`（「寫入後資料檔完整且無暫存檔殘留」，`:353`）、`:562`（「資料檔損毀時不被覆寫」，`:518`）、`:618`（「讀檔錯誤不是 ENOENT 時不當成空餐點庫」，`:575`）。`:40-41` 註解寫「遞迴語意是否納入契約，待 Spec 裁決」。
+  - 其他分支沒有遞迴檢查（各本機分支 `git grep strayTempEntriesDeep` 只在 `feat/12` 找到）。
+- **選項**：
+  - **A 不納入契約，維持現狀**（QA 額外的嚴格檢查）。代價：不改任何檔。殘餘風險：斷言沒有契約依據；Engineer 若在子目錄放了 `hunger-` 開頭的東西（契約沒禁止），#12 會紅，到時要回頭裁決。
+  - **B 契約只寫原則**：§2.6.1 補「暫存檔只建立在 userData 根目錄」；§2.7.3 補一條「App 不在 userData 的子目錄建立以 `hunger-` 開頭的項目或符合 2.6.2 的檔案；測試可以遞迴檢查子目錄，要略過哪些 Chromium 目錄（2.7.4）由測試自己決定」。代價：契約兩句；#12、#19 的「測試契約」標頭已引用 §2.6、§2.7，Issue 不用改；`feat/12` 的 `:40-41` 註解改成引用新條文（QA，只改註解，可選）。殘餘風險：Chromium 排除清單仍在測試檔，Electron 升版若新增 Chromium 目錄，遞迴會多走幾層；這些目錄裡出現 `hunger-` 開頭名稱的機率極低。
+  - **C 契約完整納入遞迴語意與 Chromium 排除清單，並把遞迴檢查搬進共用 helper**，各分支改用。代價：契約要跟著 Electron 版本維護 Chromium 目錄清單；另需 helper PR、資安檢查、七個分支 merge main 一輪。殘餘風險：清單過時時，要嘛誤報（走進新的 Chromium 目錄），要嘛要改契約。
+  - （不列為選項：刪除 `strayTempEntriesDeep`。這是放寬測試，違反 §1.2。）
+- **Spec 推薦：B**。§2.6.1「同目錄」加上 §2.1.1「根目錄」本來就隱含「暫存檔只在根目錄」，B 只是把這條規則寫清楚，讓 `feat/12` 現有的斷言有契約依據；Engineer 不多負擔，也不用改測試。Chromium 目錄清單是測試的實作細節，放進契約就得跟著 Electron 版本維護，不划算。
+- **若採推薦要動的檔**（只列）：`docs/specs/test-contract.md`（§2.6.1、§2.7.3 各補一句、v3.9 修訂紀錄、標題欄）；本文件（裁決表、交 QA 待辦）；`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:40-41` 註解（QA，可選）。
+
+#### S-14 `hunger-` 開頭要不要分大小寫
+
+- **問題**：契約只寫「以 `hunger-` 開頭」，沒有說分不分大小寫。目標平台 Windows（CI 只跑 windows-latest）的 NTFS 預設不分大小寫、但保留大小寫。App 若把暫存檔寫成 `Hunger-meals.json.123-9f3a0c1d.tmp` 又沒清掉，現行 helper 的 `all`、`tempResidue`、`unexpected` 都不會列出它，測試會默默通過，而這正是 S-08b 要擋的情境。
+- **現況（契約）**：`docs/specs/test-contract.md:111` 只寫「以 `hunger-` 開頭」；`:42` §2.1.1 檔名固定（全小寫）；`:103` §2.6.2 正規表示式分大小寫（`[0-9a-f]` 限小寫）。
+- **現況（helper）**：`main:tests/acceptance/e2e/support/hunger-app.ts:350`、`:354` 用 `startsWith('hunger-')`，分大小寫；`:326` 正式檔名用 `includes` 精確比對；`:323`、`:325` 正規表示式沒有 `i` 旗標。自測 `main:tests/acceptance/unit/support-app-files.test.ts:37`：前綴小寫、十六進位大寫的名稱落入 `unexpected`；沒有前綴大寫的案例。
+- **選項**：
+  - **A 維持分大小寫**，契約明寫「`hunger-` 須全小寫，比對分大小寫」。代價：契約一句。殘餘風險：前綴大小寫寫錯的殘留檔會漏判。
+  - **B 前綴不分大小寫、已知名稱的比對仍分大小寫**：名稱以 `hunger-`（任何大小寫組合）開頭，但不完全等於正式檔名、舊檔格式、暫存檔格式的項目，一律算非預期，所以 `Hunger-meals.json` 也算非預期。代價：契約 §2.7.3、§2.7.4 各改幾個字；helper `:350`、`:354` 改成不分大小寫的前綴比對，自測補一個前綴大寫的案例（QA；helper PR、資安檢查；Q-32 第二步已改用 helper 的七個分支再 merge main 一次就生效，不用逐分支改 spec）。殘餘風險：如果有其他程式在 userData 根目錄建立 `HUNGER-` 開頭的項目，會被誤報；實務上不會發生。
+  - **C 全部不分大小寫**（`Hunger-Meals.json` 也算正式檔）。代價：同 B。殘餘風險：App 把正式檔名的大小寫寫錯也被當成合法，跟 §2.1.1「檔名固定」衝突；在 Windows 上讀到的是同一個檔、在 Linux 上是不同的檔，行為依平台而異。
+- **Spec 推薦：B**。這是收緊、不是放寬；契約已經把檔名定成全小寫，所以 B 不會讓任何合法實作變紅，只多擋下「大小寫寫錯又沒清掉」的殘留，在大小寫不敏感的 Windows 上最容易發生的就是這種錯。C 會把命名錯誤當成合法，不建議。
+- **若採推薦要動的檔**（只列）：`docs/specs/test-contract.md`（§2.7.3 非預期檔案、§2.7.4 `:112`、v3.9 修訂紀錄）；`tests/acceptance/e2e/support/hunger-app.ts:350`、`:354` 與 `tests/acceptance/unit/support-app-files.test.ts`（QA，另開 helper 分支）；`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:43` 的 `isAppStray`（S-13 選 A 或 B 時仍在，也要同步改成不分大小寫，QA）；本文件。
+
+#### S-15 資料夾形式的 `hunger-*` 算不算非預期項目
+
+- **問題**：契約用「項目」，沒有說包不包含資料夾。helper 現在不分類型，資料夾也算。
+- **現況（契約）**：`docs/specs/test-contract.md:111` 寫「項目」；`:98` §2.5.2 正式檔位置是資料夾時，整個資料夾改名保留，所以「資料夾形式的舊檔」本來就是合法的 App 項目；`:98` 也引用 QA 在正式檔位置放資料夾的寫法（`map-log-backup.spec.ts:1059`）。
+- **現況（helper／測試）**：`main:tests/acceptance/e2e/support/hunger-app.ts:344` 註解寫「含資料夾形式的項目」，`:347` 的 `readdirSync` 不分類型；名稱符合正式檔名的資料夾歸入 `formal`、符合舊檔格式的歸入 `backups`。自測 `main:tests/acceptance/unit/support-app-files.test.ts:50-53` 斷言資料夾 `hunger-meals.json.12345-9f3a0c1d.tmp.d` 落入 `unexpected`。`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:580-582` 在正式檔位置建資料夾（AC-18）。
+- **選項**：
+  - **A 算（不分類型）**，契約明寫「項目不分一般檔案或資料夾；名稱符合正式檔、舊檔、暫存檔格式的資料夾歸入該類，不算非預期」。代價：契約一句，helper 與自測不改。殘餘風險：名稱是正式檔名的資料夾會歸入 `formal`，「正式檔是一般檔案」仍要各測試自己用 `statSync` 斷言（`feat/12` `persistence.spec.ts:392` 已這樣做）。
+  - **B 只算一般檔案**。代價：helper 要用 `withFileTypes` 過濾；自測 `:50-53` 要反過來斷言（這是放寬，需要 Amber 明確同意）。殘餘風險：App 若建了 `hunger-xxx.tmp` 這種資料夾（例如誤用 `mkdtemp`）又沒清掉，會漏判；也與 §2.5.2 的資料夾舊檔、§2.7.4 的寫法不一致。
+- **Spec 推薦：A**。§2.5.2 已經承認資料夾可以是 App 項目，A 和現行 helper、自測、§2.5.2 都一致，不用改任何測試；B 會放寬既有的自測。
+- **若採推薦要動的檔**（只列）：`docs/specs/test-contract.md`（§2.7.3 非預期檔案一句，與 S-16 改寫合併、v3.9 修訂紀錄）；本文件。
+
+#### S-16 §2.7.3「不屬 2.7.1～2.7.3」自我參照，改寫成明確句子
+
+- **問題**：「非預期檔案」是 2.7.3 底下的子條，卻寫「不屬 2.7.1～2.7.3 任一種」。讀的人無法判斷這裡的「2.7.3」是只指「暫存檔殘留」那一句，還是連這條子條本身也算進去（如果算進去，定義就繞回自己）。
+- **現況（契約）**：`docs/specs/test-contract.md:110` 2.7.3 本身是「暫存檔殘留」；`:111` 子條寫「不屬 2.7.1～2.7.3 任一種」；`:112` §2.7.4「只比對 2.7.1～2.7.3 涵蓋的名稱」也有同樣的範圍歧義，不過後半句「以及任何以 `hunger-` 開頭的項目」已經補足，實際判定不受影響。
+- **現況（helper）**：`main:tests/acceptance/e2e/support/hunger-app.ts:337-338` 註解已解讀為「不屬正式檔（§2.7.1）、舊檔（§2.7.2）、暫存檔（§2.7.3 正規表示式）任一種」，`:348` 的 `isKnown` 照這個解讀實作。改寫後的契約與 helper 行為一致，不用改 helper。
+- **選項**：
+  - **A 原位改寫（編號不動）**，直接列出三種已知名稱，改成引用 2.1.1、2.5.1、2.6.2（定義的出處），不再引用 2.7.x。代價：契約一段。helper（`hunger-app.ts:7-8`、`:337`）、自測（`support-app-files.test.ts:1`、`:24`）、七個分支 spec 註解裡「§2.7.3」的引用都不用改。殘餘風險：「非預期檔案」仍掛在「暫存檔殘留」底下，結構有點怪，但句子本身講得清楚。
+  - **B 拆成獨立的新條**（例如 2.7.5）。代價：上述 helper、自測、各分支註解（例 `feat/16-edit-meal:tests/acceptance/e2e/edit-meal.spec.ts:381`）、本文件 §6、契約 v3.8 修訂紀錄的引用全部要跟著改，QA 要再改 `tests/`、各分支再 merge 一輪。殘餘風險：跨文件引用漏改。
+- **Spec 推薦：A**。改寫後就沒有歧義，也不用動任何引用。
+- **建議改寫全文**（取代 `test-contract.md:111` 整行；已套用 S-14＝B、S-15＝A。若 S-14 選 A，把「（前綴不分大小寫）」改為「（全小寫）」；若 S-15 選 B，把「（不分一般檔案或資料夾）」改為「（只計一般檔案）」並刪掉「名稱符合 (1)～(3) 的資料夾…」那一句）：
+
+  ```markdown
+    - **非預期檔案**（v3.8，Amber 2026-12-29 裁決 S-08b；v3.9 改寫，S-14～S-16）：userData 根目錄中名稱以 `hunger-` 開頭（前綴不分大小寫）的項目（不分一般檔案或資料夾），只要名稱不是下列三種之一，一律視為非預期檔案：(1) 與 2.1.1 的三個正式檔名之一完全相同；(2) 完整符合 2.5.1 的舊檔格式；(3) 完整符合 2.6.2 的暫存檔正規表示式。(1)～(3) 的比對都分大小寫；名稱符合 (1)～(3) 的資料夾（例如 2.5.2 改名保留的資料夾）歸入該類，不算非預期。測試檢查 App 檔案（暫存檔殘留、檔案清單）時，出現非預期檔案即應失敗。用意：App 的暫存檔若未照 2.6.2 命名（含大小寫寫錯）又沒清掉，測試要失敗，不能因正規表示式比對不到而默默通過。
+  ```
+
+  - S-13 若選 B，在上一條之後加一條（同一層級）：
+
+  ```markdown
+    - **子目錄**（v3.9，S-13）：App 不在 userData 的子目錄建立任何以 `hunger-` 開頭（前綴不分大小寫）的項目，也不建立符合 2.6.2 的檔案（2.6.1 的暫存檔只建立在根目錄）。測試可以遞迴檢查子目錄；要略過哪些 Chromium 目錄（2.7.4）由測試自己決定，不在契約內。
+  ```
+
+  - §2.7.4（`:112`）同步：「以及任何以 `hunger-` 開頭的項目」改為「以及任何以 `hunger-` 開頭（前綴不分大小寫）的項目」（S-14 選 B 時才改）。
+- **若採推薦要動的檔**（只列）：`docs/specs/test-contract.md`（`:111` 整行取代、`:112` 視 S-14 而定、v3.9 修訂紀錄、標題欄）；本文件。
+
+#### S-17 helper 自測 `tests/acceptance/unit/support-app-files.test.ts` 的位置，要不要寫進契約
+
+- **問題**：helper 自測放在 `tests/acceptance/unit/`，會進 `npm run test:unit` 與 CI。但 #10 的目錄契約沒有「測試工具自測」這一類，契約也沒提到這支測試。
+- **現況（契約／#10）**：`docs/specs/issues/01-project-skeleton-ci.md:37-41`（#10 本地草稿，線上 #10 為準）：`tests/acceptance/` 是 QA 為各功能 Issue 寫的驗收測試，Engineer 不可修改（已設 deny 規則）；`tests/acceptance/unit/**/*.test.ts` 由 `test:unit` 執行、計入覆蓋率。`docs/specs/test-contract.md:20` §0.1：與 #10 內文不同之處要列在 §0.3（`:22-25`）；`:390` §9.5 列出共用 helper（含 `appFiles(dir)`），但沒有提到自測。
+- **現況（檔案／設定）**：`main:tests/acceptance/unit/support-app-files.test.ts:1-3` 檔頭寫明「這是 helper 的自測，不對應任何 Issue 的驗收測試」（隨 PR #52 合併，`326b81e`）；`:8` import `../e2e/support/hunger-app`，該檔 `:16` 又 import `@playwright/test`。`vitest.config.mts:8` 的 include 收進 `test:unit`（`package.json:16`），CI `.github/workflows/ci.yml:37-38` 在 windows-latest 執行；覆蓋率只量 `src/**`（`vitest.config.mts:11`），所以這支測試不影響 100% 門檻。先例：同目錄的 `lint-rules.test.ts` 也不是測 `src` 的函式，但它是 #10 AC-10 的驗收測試，性質不同。
+- **選項**：
+  - **A 維持原位，寫進契約**：§9.5 補「共用 helper 的自測放 `tests/acceptance/unit/support-*.test.ts`，由 QA 維護，由 `test:unit` 與 CI 執行；不對應任何 Issue 的 AC，不影響覆蓋率」；§0.3 補一條，註明這是對 #10 目錄契約的擴充。代價：契約兩句，不改 `tests/`、不改設定檔。殘餘風險：`tests/acceptance/unit` 的範圍變寬（不只 Issue 驗收）；Vitest 會載入 Playwright 模組，如果未來 Playwright 升版的 import 副作用跟 Vitest 衝突，`test:unit` 會因這支自測變紅（會明確失敗，不會默默通過）。
+  - **B 搬到新目錄**（例如 `tests/support/`），改 `vitest.config.mts:8` 的 include。代價：要改 #10 已核准的 U-2 設定（`vitest.config.mts:3` 註解與 #10 內文）；#10 寫的 Engineer deny 規則只涵蓋 `tests/acceptance/`，搬出去後要另加 deny（`.claude/settings.json`，只有 Amber 能改）；另需 PR、資安檢查。殘餘風險：QA 與 Engineer 的分工界線變模糊。
+  - **C 改寫成 Playwright spec，放 `tests/integration/`**。代價：要 build 之後才會跑，比較慢；`tests/integration/` 是 QA 階段放整合與 edge case 測試的位置，語意也不符。殘餘風險：同 A 的語意問題，只是換了目錄。
+  - **D 不進 CI**（從 include 排除，只手動跑）。這是放寬：helper 退化後不會再被自動擋下。不建議；要採用需 Amber 明確同意。
+- **Spec 推薦：A**。這支自測快（本機 6 個測試，總耗時 7.77s）、不用 build，在 CI 上能擋住 helper 退化；放在 `tests/acceptance/` 底下也繼續受 Engineer deny 規則保護。只要把這類測試寫進契約、補上 §0.3 的差異說明，就不用改任何設定。
+- **若採推薦要動的檔**（只列）：`docs/specs/test-contract.md`（§9.5 `:390` 補一句、§0.3 `:22-25` 補一條、v3.9 修訂紀錄）；本文件。#10 Issue 內文不用改（§0.1 規定差異列在契約 §0.3 即可）；`tests/`、`vitest.config.mts` 不用改。
+
+### 7.2 另發現的不一致（提案時只列；Amber 2026-12-29 裁決：第 1、3 項併入 v3.9，第 2 項另立一題 S-18、不改契約）
+
+- **（已處理，見 7.4）§10 與 Issue 標頭沒有引用 §2.7**：`docs/specs/test-contract.md:404-406`、`:409`、`:413` 的 #16、#17、#18、#21、#25 列沒有 §2.7，線上 Issue 的「測試契約」標頭同樣沒有（`gh issue view` 2026-12-29 查）；但這五個分支的測試已經用 `appFiles()` 斷言殘留與非預期檔案（例 `feat/16-edit-meal:tests/acceptance/e2e/edit-meal.spec.ts:381-384`、`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:684`）。目前只靠 §9.5（`:390`）列出 `appFiles(dir)（§2.7）` 間接引用。
+- **（另立 S-18，見 7.3；Amber 2026-12-29 裁決 A，契約 v3.10）舊檔序號 `N` 的範圍**：契約 §2.5.1（`:97`）寫 `N` 從 2 起算；helper `BACKUP_FILE_RE`（`main:tests/acceptance/e2e/support/hunger-app.ts:325`）與 `feat/12` 的 `OLD_FILE_RE`（`persistence.spec.ts:36`）用 `(-\d+)?`，`-1`、`-0`、`-01` 也會被當成舊檔。所以 `hunger-meals.corrupt-20261229-101500-1.json` 現在歸入 `backups`，不算 `unexpected`。日期時間部分 `\d{8}-\d{6}` 也不檢查是不是合法的日期時間。S-16 的改寫寫「完整符合 2.5.1 的舊檔格式」，如果照字面嚴格解讀，helper 會比契約寬。
+- **（已處理，見 7.4）本文件 §6.3 的行號已過期**：`:377` 寫 `hunger-app.ts:322`（`TEMP_FILE_RE`）、`:340-348`（`appFiles()`），PR #52 合併後實際是 `:323`、`:346-356`。
+
+### 7.3 待 Amber 裁決 → **S-13～S-18 全部已裁決（Amber 2026-12-29，全照 Spec 推薦）**
+
+- [x] **S-13** `feat/12` 遞迴殘留檢查：A 不納入／**B 契約只寫原則（推薦）**／C 完整納入並搬進 helper → **B**（Amber 2026-12-29），契約 v3.9 §2.6.1、§2.7.3「子目錄」
+- [x] **S-14** `hunger-` 前綴大小寫：A 分大小寫／**B 前綴不分、已知名稱分（推薦）**／C 全部不分 → **B**（Amber 2026-12-29），契約 v3.9 §2.7.3、§2.7.4；helper 兩行與自測案例交 QA（7.5）
+- [x] **S-15** 資料夾形式的 `hunger-*`：**A 算、不分類型（推薦）**／B 只算一般檔案 → **A**（Amber 2026-12-29），契約 v3.9 §2.7.3
+- [x] **S-16** §2.7.3 自我參照：**A 原位改寫，用 7.1 的建議全文（推薦）**／B 拆成新條 → **A**（Amber 2026-12-29），契約 v3.9 §2.7.3 照 7.1 建議全文寫入
+- [x] **S-17** helper 自測位置：**A 維持原位並寫進契約 §9.5、§0.3（推薦）**／B 搬目錄／C 改成 Playwright spec／D 不進 CI → **A**（Amber 2026-12-29），契約 v3.9 §9.5、§0.3
+- [x] 7.2 三項另發現：是否併入 v3.9 一起處理（Spec 建議：第 1、3 項併入；第 2 項另列一題，因為收緊舊檔格式會牽動 helper 的 `BACKUP_FILE_RE`、`feat/12` 的 `OLD_FILE_RE`、`feat/25`／`feat/26` 的 `MAP_LOG_BACKUP_RE`（`load-error.spec.ts:104`、`data-missing.spec.ts:99`），以及 `feat/24` 的 `backup-name.test.ts`） → Amber 2026-12-29：第 1、3 項併入（7.4），第 2 項另立 S-18、不改契約
+- [x] **S-18**（Amber 2026-12-29 裁決 A）舊檔序號 `N` 的寫出規則與辨識規則不一致 → **A**（Amber 2026-12-29），契約 v3.10 §2.7.2、§2.7.3 (2)；helper、測試、#24 不改（見 7.6）
+  - **問題**：契約 §2.5.1 寫 App 寫出舊檔時 `N` 從 2 起算；但 §2.7.2 用來辨識舊檔的格式沒有寫 `N` 的範圍。實際用的正規表示式都是 `(-\d+)?`，`-1`、`-0`、`-01` 也算舊檔。v3.9 §2.7.3 (2) 寫「完整符合 2.5.1 的舊檔格式」，照字面嚴格讀，`hunger-meals.corrupt-20261229-101500-1.json` 應該算非預期，但 helper 把它歸入 `backups`。
+  - **現況（契約／Issue）**：`docs/specs/test-contract.md` §2.5.1（v3.9 為 `:99`，「`N` 從 2 起算」）、§2.7.2（`:111`，「2.5.1 的兩種格式（錨定完整比對）」）、§2.7.3 (2)（`:113`）。線上 #24「規則或規格」步驟 1 把產品端 `isMapLogBackup` 的辨識格式定為 `^hunger-map-log\.corrupt-\d{8}-\d{6}(-\d+)?\.json$`（`gh issue view 24` 2026-12-29 查，內文第 45 行），AC-15「序號為多位數的紀錄舊檔名回傳 true」；`backupFileName` 寫出時依序用 `-2`、`-3`…（第 75 行、AC-7、AC-18）。也就是說，「寫出從 2 起算、辨識接受任意位數」是 #24 本來的設計，只是契約 §2.7.2 沒有寫出來。
+  - **現況（測試）**：helper `main:tests/acceptance/e2e/support/hunger-app.ts:325` `BACKUP_FILE_RE`、`feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:36` `OLD_FILE_RE`、`feat/25-meals-corrupt:tests/acceptance/e2e/load-error.spec.ts:104`、`feat/26-meals-missing:tests/acceptance/e2e/data-missing.spec.ts:99` `MAP_LOG_BACKUP_RE` 都用 `(-\d+)?`；`feat/24-map-log-corrupt:tests/acceptance/unit/backup-name.test.ts:50-51` 斷言 `-10`、`-123` 為 true，沒有 `-1`、`-0` 的案例。日期時間部分 `\d{8}-\d{6}` 都不檢查是不是合法的日期時間。
+  - **選項**：
+    - **A 契約寫明兩條規則本來就不同**：§2.7.2 註明「辨識格式＝#24 規則步驟 1 的錨定格式，序號接受任意位數字；2.5.1 的『從 2 起算』只約束 App 寫出」，§2.7.3 (2) 改成引用 §2.7.2。代價：契約兩句；helper、測試、Issue 都不改。殘餘風險：App 若誤寫出 `-1` 或 `-0`，測試辨識不出命名錯誤（算 `backups` 而不是 `unexpected`）；`backupFileName` 的序號由 #24 AC-7、AC-18 的單元測試擋。
+    - **B 測試的辨識收緊成 `N ≥ 2`**（`(-([2-9]|[1-9]\d+))?`），`-1`、`-0`、`-01` 改算非預期。代價：helper 與 `feat/12`、`feat/25`、`feat/26` 的正規表示式要改（QA）；產品端 `isMapLogBackup` 仍照 #24 接受任意位數，要不要一起收緊得改 #24 規則與 AC-15，並重做 SEC-D #1 的資安確認。殘餘風險：如果只收緊測試、不收緊產品，App 和測試對「什麼算舊檔」的判斷不一樣（App 會把 `-1` 當成前一份舊檔刪掉，測試卻當成非預期檔案）。
+    - **C 照 B，另外也檢查日期時間是否合法**。代價與風險同 B，正規表示式更複雜；`\d{8}-\d{6}` 的格式已經由 #24／#25 的 `backupFileName` 單元測試涵蓋，效益低。
+  - **Spec 推薦：A**。#24 已經把辨識格式定成接受任意位數，A 只是把既有設計寫進契約，消除 v3.9 §2.7.3 (2) 的字面歧義，不必改產品規格、測試或重做資安確認；B 會讓 App 和測試對舊檔的判斷不同，或連帶改 #24。
+  - **若採推薦要動的檔**（只列）：`docs/specs/test-contract.md`（§2.7.2、§2.7.3 (2)、修訂紀錄）；本文件。
+
+### 7.4 本輪已改（Spec 第五輪，2026-12-29）
+
+- 契約 v3.9（`docs/specs/test-contract.md`，**定稿（Amber 2026-12-29 核准）**；已隨 PR #54 合併，`24483df`）：標題欄改 v3.9、新增 v3.9 修訂紀錄；§0.3 補一條（S-17）；§2.6.1 補暫存檔只建立在根目錄（S-13）；§2.7.3「非預期檔案」照 7.1 建議全文改寫（S-14～S-16），新增「子目錄」條（S-13）；§2.7.4 補「前綴不分大小寫」（S-14）；§9.5 補「helper 自測」（S-17）；§10 #16、#17、#18、#21、#25 列補 §2.7（7.2 第 1 項）。v3.8 及更早的修訂紀錄不動。
+- GitHub Issue（`gh issue edit`；原內文備份在本機暫存目錄，不進 repo；改完以 `gh issue view --json body` 抓回，與送出的內文逐字相同，每張只多 `§2.7、` 5 個字元）：#16、#17、#18、#21、#25 的「測試契約」標頭補 §2.7，與契約 §10 一致（7.2 第 1 項）。本地草稿（`07-edit-meal.md`、`08-delete-meal.md`、`09-add-duplicate-flow.md`、`12-onboarding.md`、`15a-load-error-reset.md`）本輪沒改，線上為準（同 6.2 的做法）。
+- 本文件 §6.3 的 helper 行號更新為 `:323`、`:346-356`（7.2 第 3 項）。
+- 契約與 helper 衝突檢查：PR #47（`docs/spec-37-contract-v3.7`，分支最新 `983c084`）已於 2026-12-29 合併（`73bc8ed`），而且分支最新 commit 是本分支的祖先；本分支的契約基底是 v3.8（PR #50），接著升 v3.9 不會有版號衝突。
+
+### 7.5 待回填給 QA（Spec 不改 `tests/`；依 S-14＝B）
+
+- [ ] **Q-33**（共用 helper；S-14）`appFiles()` 的 `hunger-` 前綴改成不分大小寫，已知名稱的比對仍分大小寫
+  - 改動：`main:tests/acceptance/e2e/support/hunger-app.ts:350`（`all`）、`:354`（`unexpected`）的 `name.startsWith('hunger-')` 改成不分大小寫的前綴比對（例：`/^hunger-/i.test(name)`）；`:323`、`:325`、`:326` 的正式檔名、舊檔、暫存檔比對**維持分大小寫**。
+  - 自測：`tests/acceptance/unit/support-app-files.test.ts` 補一個案例，例如 `Hunger-meals.json.12345-9f3a0c1d.tmp`、`HUNGER-foo`、`Hunger-meals.json` 都落入 `unexpected`，也都在 `all` 內，不落入 `formal`／`tempResidue`。改回舊 helper 時這個案例要紅（比照 Q-32 的自測驗證方式，L-006）。
+  - `feat/12-add-meal:tests/acceptance/e2e/persistence.spec.ts:43` 的 `isAppStray`（`strayTempEntriesDeep` 用）同步改成不分大小寫；`:40-41` 註解「遞迴語意是否納入契約，待 Spec 裁決」改成引用契約 v3.9 §2.7.3「子目錄」（S-13，只改註解）。
+  - 做法：比照 Q-32，先開 helper 分支、過資安檢查、由 Amber push 與合併；Q-32 第二步已改用 helper 的七個分支再 merge main 一次就生效，不用逐分支改 spec。這是收緊斷言，不放寬既有測試。
+  - 依據：契約 v3.9 §2.7.3、§2.7.4（Amber 2026-12-29 裁決 S-14＝B；契約 v3.9 已核准，Amber 2026-12-29）
+  - 狀態：待 QA，**非阻擋**（現行 helper 分大小寫只是少擋一種命名錯誤，不會讓合法實作變紅；不影響各 Issue 開工與合併）。
+- S-13、S-15、S-16、S-17 不需要改測試（S-13 讓 `feat/12` 現有的遞迴斷言有契約依據；S-15、S-16 與現行 helper 行為一致；S-17 只把自測現在的位置寫進契約）。
+
+### 7.6 第六輪已改（Spec，2026-12-29；S-18）
+
+> 來源：Amber 2026-12-29 裁決 S-18＝A、核准契約 v3.9（主 agent 轉達）。分支 `spec/s18-contract-v3.9-approved`（從 main `24483df` 開），尚未 push。
+
+- 契約 v3.10（`docs/specs/test-contract.md`，**定稿（Amber 2026-12-29 核准）**）：標題欄改 v3.10、新增 v3.10 修訂紀錄；v3.9 狀態改為「定稿（Amber 2026-12-29 核准）；已隨 PR #54 合併」；§2.7.2 寫明舊檔辨識格式 `^hunger-(map-log|meals)\.corrupt-\d{8}-\d{6}(-\d+)?\.json$`（序號接受任意位數字），並註明 2.5.1「`N` 從 2 起算」只約束 App 寫出，辨識時不檢查序號是否 ≥ 2，也不檢查日期時間是否合法；§2.7.3「非預期檔案」(2)「完整符合 2.5.1 的舊檔格式」改為「符合 2.7.2 的舊檔辨識格式」。
+- 版號升 v3.10、不留在 v3.9：v3.9 已經以「待審」內容隨 PR #54 合併，Amber 核准的也是那份內容；契約慣例是「已核准的版本內容不動、新增條文就升版」（v3.8 修訂紀錄：S-31a 原裁決記入 v3.7 不升版，因另有新規則才記到 v3.8，v3.7 核准內容不動）。S-18 改的是規則文字，不是勘誤，所以升版。
+- GitHub Issue：不改。#24 的規則步驟 1、AC-15 本來就是「錨定格式、序號接受任意位數」，v3.10 只是把它寫進契約；#24 的「測試契約」標頭（`gh issue view 24` 查，§2.4、§2.5、§3、§4、§7.12、§9）沒有引用 §2.7，`feat/24-map-log-corrupt` 的 e2e 也沒有用 `appFiles()`，所以不需要連動。
+- 測試：不改（S-18＝A 與 helper `BACKUP_FILE_RE`、`feat/12` `OLD_FILE_RE`、`feat/25`／`feat/26` `MAP_LOG_BACKUP_RE` 的現行寫法一致）。
+
+## 8. #12 驗收測試四項測試缺陷（QA，2026-12-30）
+
+> 來源：Engineer 實作 `59a80e6` 後 e2e 17 項 13 過、4 紅；Amber 在 Windows 11 副本（`~\hunger-win`）逐項重現，確認四項都是 QA 測試缺陷、非 App 實作錯，核准退回 QA。證據全文見 `ops/lessons.md` L-010、L-011。本節記錄 QA 修正結果。Spec 不需動契約；第 8.3 點有一項建議供 Spec 裁決。
+
+### 8.1 四項缺陷與修正
+
+- [x] **Q-34**（`feat/12-add-meal`；QA 修測試，commit `3dae037`）四項紅燈皆為測試本身的問題
+  - **D-1 AC-13「main 端拒絕不合規的新增請求」**（`persistence.spec.ts`，修前 `:466`）
+    - 缺陷：invalid 表的「名稱為物件」寫成 `{ toString: () => '牛肉麵' }`，內含函式；`page.evaluate` 報 `Attempting to serialize unexpected value at position "n.toString"`，測試在 `callAddMeal` 即中斷，沒測到 App（L-011 (1)；L-010 分類 (3)「測試手法做不到」）。
+    - 修正：改為可序列化的非字串物件 `{ foo: 'bar' }`。沒有改成合法字串（那會真的新增餐點，破壞「資料檔逐位元組不變」斷言）。
+  - **D-2 AC-10「重開 App 後餐點庫與時段與順序完全相同」、AC-13 結尾重開**（`persistence.spec.ts`，修前 `:252`、`:501`；AC-11 `:330` 同一原因）
+    - 缺陷：`launchApp({ userDataDir })` 未給 `meals`、`onboarding` 預設 `'completed'`，被 `support/hunger-app.ts:133-138` 的誤用防呆（契約 §9.2.1、P-06）擋下（L-011 (2)；L-010 分類 (1)）。重開時若傳 `meals` 會重寫種子、蓋掉 App 剛存的資料，違背測試目的。
+    - 修正：**不改 helper**。依契約 §9.2.1「`meals` 未給＋`completed` 必須搭配 `mainScreen: false`」，在 `persistence.spec.ts` 新增本檔區域函式 `reopenApp(userDataDir)`＝`launchApp({ userDataDir, mainScreen: false })` ＋ 自己補上 §9.4 的等價步驟（等四個分頁、`applySize` 內容區 1280×800、`skipOnboardingIfShown`、`dismissAnyPopup`，皆為 helper 已匯出的函式）。AC-10、AC-11、AC-13 三處重開都改用它（原本只列兩處；AC-11 的 `:330` 同樣會被防呆擋下，是同一原因，一併修）。
+  - **D-3 AC-11「未按新增就離開不保存」**（`persistence.spec.ts`，修前 `:320`）
+    - 缺陷：`fill('開著就關 App 的餐點')` 共 12 字，超過名稱上限 8 字（AC-6、§8.9），新增按鈕停用，後面 `toBeEnabled()` 必紅；App 畫面「目前 12／8」停用為正確行為（L-011 (3)；L-010 分類 (2)「測試資料自己違反規格」）。
+    - 修正：改成 7 字的「開著就關App」（同檔兩處引用一併改），斷言維持原意：表單開著、名稱已輸入、按鈕可按，直接關 App，重開後不保存。
+  - **D-4 AC-19「窄版新增表單完整顯示且無水平捲軸」**（`add-meal.spec.ts`，修前 `:891-893`）
+    - 缺陷：名稱欄為空（0／8、提示「名稱不可空白」），「＋ 新增」停用，對 `[input, cancel, submit]` 做 `click({ trial: true })` 逾時 30000ms（L-011 (4)；L-010 分類 (3)；與視窗大小無關）。
+    - 修正：trial click 迴圈前先 `input.fill('牛肉麵')` 並 `expect(submit).toBeEnabled()`；後面「長名稱 9 字」「實際輸入並新增」的步驟不受影響，斷言一個都沒放寬。
+  - 不變項：測試標題與數量不變（`add-meal.spec.ts` 11、`persistence.spec.ts` 6、`meal-name.test.ts` 5，與 Issue #12 留言一致）；`src/`、`support/hunger-app.ts`、Issue 測試標題未動。
+
+### 8.2 實跑結果（WSL Ubuntu／Xvfb，sandbox 外）
+
+- `npm run test:unit`：16 檔 202 項全過，覆蓋率 100%。`npm run lint` 無問題；`npm run build` 成功。
+- `npm run test:integration`（`env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24"`）：28 項，27 過、1 紅。
+  - D-1、D-2、D-3 對應的 `persistence.spec.ts` 6 項全過（修前 AC-10、AC-11、AC-13 三項紅）。
+  - D-4 對應的 AC-19 在 WSL 仍紅，但紅在 `add-meal.spec.ts:843`（`innerWidth` 讀到 480、斷言 `< 480`），這是 L-010 分類 (4)「環境差異」：Xvfb 沒有視窗管理員，外框＝內容區。依交辦不改斷言；Windows 有標題列與框線，內容區 < 480，應過。
+  - 為確認 `:843` 之後的斷言（含 D-4 修正處）是否有紅燈，在 scratchpad 複製品（不進 repo）只把 `:843` 的 `toBeLessThan(480)` 改成 `toBeLessThanOrEqual(480)` 重跑：AC-19 整條通過（trial click、水平溢位檢查、實際新增 `牛肉麵` 都過）。**需 Amber 在 Windows 對 repo 原檔重跑一次定案**。
+
+### 8.3 Windows 截圖的水平捲軸：判斷為 #27 範圍，不是 #12 缺陷（待 Spec／Amber 確認）
+
+- 現象：Amber 的 Windows 截圖在窄版視窗底部看到水平捲軸，而 AC-19 修好前測試尚未跑到捲軸斷言。
+- 查證（scratchpad 複製品，480 內容寬，開著新增表單時量 `document.documentElement`）：`scrollWidth 674 > clientWidth 480`；超出的元素是主畫面的 `.period-tabs`（右緣 594）與 `.guide-button`（右緣 674），**不是新增表單**；AC-19 的 `horizontalOverflow(dialog)` 只檢查表單範圍，結果為空（表單本身沒有水平溢位）。
+- 歸屬：Issue #12 第 31 行「AC-19 …主畫面窄版屬 #27」；#27 AC-3 才要求主畫面「沒有水平捲軸」，且 #27 尚未實作。所以這個捲軸是 #27 範圍，不退給 Engineer。
+- 待 Spec 確認（不自行補需求）：AC-19 文字寫「只出現垂直捲軸」，現行測試只檢查表單內部；若 Spec 認為 #12 的 AC-19 也應涵蓋「文件層級沒有水平捲軸」，需改 Issue 與測試，並且 #12 要等 #27 才能過。目前依 Issue 第 31 行解讀，QA 不加斷言。
+
+### 8.4 順便記錄（Engineer 自行決定的 5 點，待 Spec 確認；QA 不處理，與現有斷言的關係已查）
+
+| # | Engineer 的決定 | 與驗收測試斷言的關係 |
+|---|---|---|
+| 1 | 重複時段回 `invalid-input` | `persistence.spec.ts` AC-13 只斷言「資料檔不變」，不斷言錯誤代碼，不衝突 |
+| 2 | 讀取失敗畫面最小版（完整屬 #25） | AC-14 只斷言資料檔／資料夾沒被改動，不斷言畫面，不衝突 |
+| 3 | addMeal 失敗時表單保持開啟、無錯誤提示（屬 #19） | 現有測試未斷言寫入失敗畫面，不衝突 |
+| 4 | `getInitialState()` 目前只回 `meals` | 驗收測試不呼叫 `getInitialState`，不衝突 |
+| 5 | 資料檔多餘鍵視為損毀、依固定順序重排 | 測試只對 JSON 做「可解析」與「遞迴蒐集字串值」，不依賴鍵集合，不衝突 |
+
+### 8.5 AC-19 在 Windows 縮窗不生效（Q-35，QA，2026-12-30）
+
+- [x] **Q-35**（`feat/12-add-meal`；QA 修測試，commit `a131ac8`）AC-19 縮窗前未處理視窗當下狀態
+  - 現象（Amber 在 Windows 11 實測）：AC-19「窄版新增表單完整顯示且無水平捲軸」執行時視窗處於「最大化或貼齊（Snap）」，必須手動調整視窗，測試才能繼續（`add-meal.spec.ts` 的 `innerWidth` poll 等不到縮小）。
+  - 查證：`src/main/index.ts:20` 為 `new BrowserWindow({ width: 1280, height: 800 })`，無 `minWidth`、無預設最大化，App 沒有擋縮窗；測試原本只處理 `isMaximized()` → `unmaximize()`，沒處理貼齊、全螢幕、最小化；Windows 對這類狀態視窗的 `setSize` 可能被忽略或被還原。分類：L-010 (3)「測試手法做不到」（測試沒讓視窗進入可縮小的狀態），不是 App 缺陷。
+  - 修正（`add-meal.spec.ts` 約 `:836-863`）：`setSize` 前無條件呼叫 `setFullScreen(false)`、`unmaximize()`、`restore()`；用 `expect.poll` 等到 `isMaximized()`／`isMinimized()`／`isFullScreen()` 都為 false（Windows 上狀態切換可能非同步）；再用 `setBounds({ x, y, width: 480, height: 600 })`（x／y 取主要螢幕 `workArea` 左上角偏移 40）明確指定外框，保留 `setSize(480, 600)` 與 `getSize()` 等於 `[480, 600]` 的斷言。
+  - 沒動的斷言：`toBeLessThan(480)`、`innerWidth > 400`、`innerHeight < 600`、`horizontalOverflow`、`getSize`、版面與按鈕檢查等全部原樣；測試標題與數量不變（add-meal 11、persistence 6、meal-name 5）。`support/hunger-app.ts`、`src/` 未動。
+  - WSL 實跑（Xvfb，sandbox 外）：`npm run lint` 無問題、`npm run build` 成功；`npm run test:integration` 28 項 27 過、1 紅。紅的仍是 AC-19，位置由原 `:843` 移到 `:864`（同一條 `toBeLessThan(480)`，僅因新增前置程式碼而行號後移），錯誤同為 `innerWidth` 讀到 480（Xvfb 無視窗管理員，外框＝內容區，L-010 分類 (4)）；新增的前置動作與 `expect(size).toEqual([480, 600])` 都通過，紅燈沒有提前。其餘 27 項不退步。
+  - **待 Amber 在 Windows 重跑**：WSL 無法驗證「最大化／貼齊狀態下縮窗」的實際效果。若 Windows 重跑仍需手動調整視窗，根因可能是 Windows 對貼齊視窗的 `setBounds`／`setSize` 另有限制（例如需先拖離貼齊位置），請回報現象與視窗狀態，再決定是否在 helper 的 `launchApp` 加入視窗狀態重設（屬共用檔，需主 agent 核准）。
+
+- [x] **Q-35 補強**（`feat/12-add-meal`；QA 修測試；code-reviewer 審查 `a131ac8` 通過但提出四點低嚴重度弱點，皆只增加穩定性、不放寬斷言）
+  - 弱點與改法（`add-meal.spec.ts` `:835-901`）：
+    1. `setBounds` 的 x／y 原本硬加 40，workArea 較小時視窗可能落在可用範圍外 → 改為 `targetBounds`，x／y 用 `Math.max(area.x, Math.min(area.x + 40, area.x + area.width - 480))`（y 同理）夾在 workArea 內；workArea 比 480×600 小時夾到 workArea 原點（`:861-871`）。
+    2. `expect(size).toEqual([480, 600])` 之前沒有等待 → 新增 `expect.poll` 輪詢 `getBounds()` 的寬高到等於目標，輪詢中不符就重送 `setBounds`（最多 5 次、逾時 15 秒，message 含設定前外框與目標）；狀態輪詢（最大化／最小化／全螢幕）逾時也拉長到 15 秒（`:845-898`）。最後的 `expect(size).toEqual([480, 600])` 原樣保留（`:900`）。
+    3. 貼齊（Snap）視窗的 `isMaximized()` 常為 false，狀態輪詢不能證明已脫離貼齊 → 離開狀態前先記下 `before = getBounds()`（`:842`），設定後輪詢外框寬高吻合目標，作為「已脫離貼齊且縮窗生效」的證據；`before` 與目標一併寫進失敗 message，Windows 若仍不生效可直接看到現象。
+    4. 檔頭註解 `:20-21` 改成與現行寫法一致（`setBounds`／`setSize`、先離開狀態並輪詢）；舊 poll 的 message「小於 640」改為「小於 480」，與斷言 `toBeLessThan(480)` 一致（只改字串，斷言數值未動，`:901`）。
+  - 沒動：所有斷言（`getSize` 等於 `[480, 600]`、`innerWidth < 480`、`> 400`、`innerHeight < 600`、`horizontalOverflow`、trial click、boxes）；測試標題與數量不變（add-meal 11、persistence 6、meal-name 5）；`src/`、`support/hunger-app.ts` 未動。
+  - WSL 實跑（Xvfb，sandbox 外）：`npm run lint` 無問題、`npm run build` 成功、`npm run test:unit` 16 檔 202 項全過；`npm run test:integration` 28 項 27 過、1 紅。紅的仍是 AC-19，位置 `:901`（`innerWidth` 在 Xvfb 讀到 480，L-010 (4) 環境差異），新增的狀態輪詢、外框輪詢與 `expect(size).toEqual([480, 600])` 都通過，紅燈沒有提前到新前置動作。
+  - **仍待 Amber 在 Windows 重跑**：WSL 無法驗證「最大化／貼齊狀態下縮窗」的實際效果，也無法驗證新輪詢在真實視窗管理員下的時序。若 Windows 外框輪詢逾時，失敗 message 會列出設定前外框與目標，請貼回該段，據此判斷是否需在 helper 的 `launchApp` 加視窗狀態重設（共用檔，需主 agent 核准）。
