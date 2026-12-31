@@ -1,10 +1,20 @@
 /* 設計 token 來源：docs/design/README.md §3.1～§3.3 */
 :root {
   --color-primary: #c2410c;
+  --color-primary-hover: #9a3412;
   --color-on-primary: #ffffff;
   --color-bg: #fff7ed;
+  --color-surface: #ffffff;
+  --color-surface-muted: #ffedd5;
   --color-text: #1c1917;
   --color-text-muted: #57534e;
+  --color-border-subtle: #e7d8c9;
+  --color-error: #b91c1c;
+  --color-error-bg: #fef2f2;
+  --color-focus: #1d4ed8;
+  --color-disabled-bg: #e7e5e4;
+  --color-disabled-fg: #78716c;
+  --color-scrim-dialog: #1c191773;
   --font-sans: 'Noto Sans TC Variable', 'Microsoft JhengHei UI', 'Microsoft JhengHei', sans-serif;
 }
 
@@ -19,6 +29,11 @@ body,
   margin: 0;
 }
 
+#root {
+  display: flex;
+  flex-direction: column;
+}
+
 body {
   background: var(--color-bg);
   color: var(--color-text);
@@ -27,9 +42,19 @@ body {
   line-height: 1.5;
 }
 
-.app-header {
+/* 表單開啟時整個背景加 inert（契約 §7.1.3）；包一層容器承接原本 #root 的直向版面 */
+.app-shell {
   display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  flex: none;
   height: 80px;
   padding: 0 24px;
   border-bottom: 2px solid var(--color-text);
@@ -70,4 +95,968 @@ body {
   color: var(--color-text-muted);
   font-size: 13px;
   line-height: 16px;
+}
+
+/* 互動元件共用造型（設計稿 §3.3）：2px 粗框、硬陰影、高 44、圓角 12 */
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px;
+  border: 2px solid var(--color-text);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: 4px 4px 0 var(--color-text);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 焦點框：2px 外框，與元件間距 3px，不可移除（設計稿 §3.3） */
+.control:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+/* 主要按鈕（設計稿 §3.1 color-primary） */
+.control-primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.control-primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
+/* 停用（設計稿 §3.3）：底 #E7E5E4、字 #78716C、2px 虛線框、無陰影、游標 not-allowed */
+.control:disabled {
+  border-style: dashed;
+  border-color: var(--color-disabled-fg);
+  background: var(--color-disabled-bg);
+  box-shadow: none;
+  color: var(--color-disabled-fg);
+  cursor: not-allowed;
+}
+
+.period-tabs {
+  display: flex;
+  gap: 12px;
+}
+
+.period-tab[aria-selected='true'] {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.guide-button {
+  justify-self: end;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-primary-hover);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.period-tab[aria-selected='true'] .badge:not(.badge-error) {
+  background: var(--color-surface);
+}
+
+/* 數量不足：紅底、警示圖示、紅字；選中與未選中的分頁都是同樣的錯誤樣式 */
+.badge.badge-error {
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.app-main {
+  display: grid;
+  grid-template-columns: 1fr 388px;
+  column-gap: 24px;
+  flex: 1;
+  min-height: 0;
+  padding: 24px;
+}
+
+/* 轉盤舞台（設計稿 01、04）：上面轉盤置中，下面結果區撐滿舞台寬度 */
+.stage {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage-wheel {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 480px;
+}
+
+/* 轉盤（設計稿 §3.3、§4.2）：Frame 邊長 D 由 inline style 給；圓盤內縮 10，外圈 5px，陰影是位移 6px 的實心圓 */
+.wheel {
+  position: relative;
+  flex: none;
+}
+
+.wheel-shadow,
+.wheel-disc,
+.wheel-empty {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.wheel-shadow {
+  top: 16px;
+  left: 16px;
+  background: var(--color-text);
+}
+
+.wheel-disc {
+  top: 10px;
+  left: 10px;
+  border: 5px solid var(--color-text);
+  background: var(--color-surface);
+  overflow: hidden;
+  will-change: transform;
+}
+
+/* 只有轉動中才有補間（總長 3.0 秒、單一段、easeOutCubic）；其餘時候角度變動立即生效（含減少動畫） */
+.wheel-disc-spinning {
+  transition: transform 3000ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.wheel-sectors {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.wheel-sector {
+  stroke: var(--color-text);
+  stroke-linejoin: round;
+  transition: fill 200ms ease-out;
+}
+
+/* 結果扇區加粗框 2→5px（疊在原本的扇區上面，才不會被相鄰扇區的框線蓋住） */
+.wheel-sector-highlight {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  animation: wheel-highlight-in 200ms ease-out;
+}
+
+@keyframes wheel-highlight-in {
+  from {
+    stroke-width: 2px;
+  }
+
+  to {
+    stroke-width: 5px;
+  }
+}
+
+/* 扇區名稱（DOM 文字節點）：方塊寬度固定，所以方塊中心永遠在中心線的半徑中點；左右對齊讓文字靠近中心軸端 */
+.wheel-label {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 50%;
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  text-align: left;
+  transform-origin: 0 50%;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.wheel-label-flipped {
+  text-align: right;
+}
+
+/* 不足 3 個時的虛線圓形佔位（設計稿 10、12）：停用色的陰影、指針與中心軸，中央餐具圖示，下方「〇〇目前 K 個餐點」 */
+.wheel-empty {
+  top: 10px;
+  left: 10px;
+  border: 3px dashed var(--color-disabled-fg);
+  background: #f5f5f4;
+}
+
+.wheel-shadow-muted {
+  background: var(--color-disabled-bg);
+}
+
+.wheel-empty-text {
+  position: absolute;
+  top: calc(50% + 48px);
+  right: 0;
+  left: 0;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+}
+
+.wheel-pointer {
+  position: absolute;
+  overflow: visible;
+  fill: var(--color-primary);
+  stroke: var(--color-text);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.wheel-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--color-text);
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  transform: translate(-50%, -50%);
+}
+
+.wheel-pointer-muted {
+  fill: var(--color-disabled-fg);
+}
+
+.wheel-hub-muted {
+  border-color: var(--color-disabled-fg);
+  background: #f5f5f4;
+  color: var(--color-disabled-fg);
+}
+
+/* 結果區（設計稿 §3.3「結果區（v2）」、§8.3）：寬版高 112、精簡版高 104。
+   版型依「結果區本身的寬度」切換：外層 .result-slot 是 container，寬度 < 700 用精簡版。 */
+.result-slot {
+  position: relative;
+  flex: none;
+  container-type: inline-size;
+}
+
+.result-area {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 112px;
+  padding: 0 20px 0 24px;
+  border: 2px dashed var(--color-text-muted);
+  border-radius: 16px;
+}
+
+.result-area-card,
+.result-area-not-enough {
+  border-style: solid;
+  border-color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow: 4px 4px 0 var(--color-text);
+}
+
+.result-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.result-main p {
+  margin: 0;
+}
+
+.result-placeholder-title {
+  color: var(--color-text-muted);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.result-placeholder-title-strong {
+  color: var(--color-text);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 32px;
+}
+
+.result-placeholder-hint {
+  font-size: 18px;
+  line-height: 28px;
+}
+
+.result-placeholder-hint-small {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.result-caption {
+  color: var(--color-text-muted);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.result-name {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 42px;
+  white-space: nowrap;
+}
+
+.result-divider {
+  flex: none;
+  width: 2px;
+  height: 72px;
+  background: var(--color-border-subtle);
+}
+
+/* 結果卡淡入 200ms（G6，減少動畫時也一樣） */
+.result-fade-in {
+  animation: result-fade-in 200ms ease-out;
+}
+
+@keyframes result-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* 不足 3 個的提示卡（設計稿 12）：左側警示＋「至少需要 3 個餐點才能轉盤」與 26px「還差 N 個」，
+   中間「新增〇〇餐點」，分隔線，右側停用的轉盤按鈕，按鈕正下方 4px 是 14px 原因文字 */
+.not-enough-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.not-enough-icon {
+  flex: none;
+  color: var(--color-primary-hover);
+}
+
+.not-enough-text {
+  min-width: 0;
+}
+
+.not-enough-text p {
+  margin: 0;
+}
+
+.not-enough-title {
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.not-enough-need {
+  color: var(--color-primary-hover);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 34px;
+}
+
+.not-enough-add {
+  flex: none;
+}
+
+.spin-column {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.spin-reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* 轉盤按鈕（64 高，20px）：「轉盤！」「轉動中…」「再轉一次」寬度相同，原地變換不跳動 */
+.spin-button {
+  flex: none;
+  justify-content: center;
+  width: 166px;
+  height: 64px;
+  padding: 0 12px;
+  font-size: 20px;
+}
+
+@container (max-width: 699.98px) {
+  .result-area {
+    height: 104px;
+    padding: 0 16px 0 20px;
+  }
+
+  .result-name {
+    font-size: 26px;
+    line-height: 34px;
+  }
+
+  .result-divider {
+    height: 64px;
+  }
+
+  .result-placeholder-title {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .result-placeholder-hint {
+    font-size: 15px;
+    line-height: 22px;
+  }
+
+  /* 精簡版不足提示（設計稿 44）：高 120；左側兩列（警示＋「還差 N 個」24px、「新增〇〇餐點」），分隔線 2×88，右側轉盤按鈕與原因 */
+  .result-area-not-enough {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    grid-template-rows: auto auto;
+    align-content: center;
+    gap: 8px 16px;
+    height: 120px;
+  }
+
+  .not-enough-main {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 12px;
+  }
+
+  .not-enough-title {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .not-enough-need {
+    font-size: 24px;
+    line-height: 32px;
+  }
+
+  .not-enough-add {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .result-area-not-enough .result-divider {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    height: 88px;
+  }
+
+  .spin-column {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+}
+
+/* 只給螢幕閱讀器的內容（結果朗讀用的 aria-live 元素） */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.meal-panel {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 2px solid var(--color-text);
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: 4px 4px 0 var(--color-text);
+  overflow: hidden;
+}
+
+.meal-panel-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.meal-panel-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 28px;
+}
+
+.meal-panel-subtitle {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.meal-panel-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 20px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.meal-panel-empty p {
+  margin: 0;
+}
+
+.meal-panel-empty .meal-panel-empty-title {
+  margin-top: 8px;
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.meal-panel-empty-hint {
+  font-size: 14px;
+}
+
+/* 清單列（設計稿 02）：名稱與所屬全部時段的標籤。清單過長時在面板內捲動（捲動提示屬 #15） */
+.meal-list-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.meal-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 不足 3 個時，既有餐點之後的虛線列「還需要第 k 個餐點」（設計稿 12） */
+.meal-row-pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin: 8px 8px 0;
+  border: 2px dashed var(--color-disabled-fg);
+  border-radius: 12px;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.meal-row-pending:last-child {
+  margin-bottom: 8px;
+}
+
+.meal-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 8px 20px;
+}
+
+.meal-name {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.meal-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.period-tag {
+  padding: 0 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 讀取失敗的暫時畫面（完整的錯誤畫面屬 #25） */
+.load-error {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+.load-error-title,
+.load-error-text {
+  margin: 0;
+}
+
+/* 對話框共用規則（設計稿 §8.3「對話框」；#12 建立，之後的對話框沿用）。
+   寬 min(桌面寬, W − 32)，最大高 = 內容區高 − 32，置中；W < 640 時內距 20、標題 20px。
+   遮罩用 100vw／100vh，置中計算不受捲軸影響。 */
+.dialog-scrim {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100vw;
+  height: 100vh;
+  padding: 16px;
+  background: var(--color-scrim-dialog);
+}
+
+.dialog {
+  --dialog-pad: 28px;
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 100%);
+  max-height: 100%;
+  border: 2px solid var(--color-text);
+  border-radius: 20px;
+  background: var(--color-surface);
+  box-shadow: 8px 8px 0 var(--color-text);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.dialog-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: var(--dialog-pad) var(--dialog-pad) 16px;
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 32px;
+}
+
+.icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.icon-button:focus-visible,
+.text-input:focus-visible,
+.period-option:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+.dialog-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 中間內容在對話框內垂直捲動，標題列與底部按鈕列固定；container-type 讓時段選項依對話框內寬切換 2×2 */
+.dialog-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  padding: 4px var(--dialog-pad) 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  container-type: inline-size;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field-label {
+  font-weight: 700;
+}
+
+.required-mark {
+  color: var(--color-error);
+}
+
+.text-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--color-text);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.text-input[aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.field-meta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 20px;
+}
+
+.field-description {
+  min-width: 0;
+}
+
+.field-help,
+.field-description .field-error {
+  margin: 0;
+}
+
+.field-help {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.field-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-error);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.field-error svg {
+  flex: none;
+}
+
+.char-count {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.char-count-error {
+  color: var(--color-error);
+  font-weight: 700;
+}
+
+.period-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.period-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border: 2px solid var(--color-text);
+  border-radius: 12px;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.period-option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.period-option-checked {
+  background: var(--color-surface-muted);
+  font-weight: 700;
+}
+
+.period-option-error {
+  border-color: var(--color-error);
+}
+
+/* 對話框內寬 < 520 時，時段選項改成 2×2 格（每格 44 高、等寬） */
+@container (max-width: 519.98px) {
+  .period-options {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.dialog-footer {
+  flex: none;
+  padding: 12px var(--dialog-pad) var(--dialog-pad);
+}
+
+/* 內容可捲動時，按鈕列上方加 1px 分隔線 */
+.dialog-footer-divided {
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+/* 停用原因在按鈕列上方、靠右；預留一行高度，原因出現或消失時對話框不跳動 */
+.dialog-reason-slot {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 20px;
+  margin-bottom: 8px;
+}
+
+.dialog-reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* 按鈕維持同一列靠右；放不下時改成堆疊，主要按鈕在上 */
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+/* 不足 3 個的彈跳視窗（設計稿 11、46）：桌面寬 500，窄版沿用 min(桌面寬, W − 32) */
+.dialog-popup {
+  width: min(500px, 100%);
+}
+
+.dialog-popup .dialog-header {
+  justify-content: flex-start;
+  gap: 16px;
+}
+
+.popup-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--color-text);
+  border-radius: 50%;
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.popup-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.popup-text {
+  margin: 0;
+  line-height: 26px;
+}
+
+.shortfall-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 12px 16px;
+  border: 2px solid var(--color-text);
+  border-radius: 16px;
+  background: var(--color-surface-muted);
+}
+
+.shortfall-need,
+.shortfall-hint {
+  margin: 0;
+}
+
+.shortfall-need {
+  color: var(--color-primary-hover);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 34px;
+}
+
+.shortfall-hint {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+@media (max-width: 639.98px) {
+  .dialog {
+    --dialog-pad: 20px;
+  }
+
+  .dialog-title {
+    font-size: 20px;
+  }
+
+  /* 窄版：「還差 N 個」與預先勾選說明上下排（設計稿 46） */
+  .shortfall-box {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
 }
