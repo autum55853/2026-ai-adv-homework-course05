@@ -38,7 +38,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, appFiles, closeApp, launchApp } from './support/hunger-app';
+import { LABELS, appFiles, applySize, closeApp, dismissAnyPopup, launchApp, skipOnboardingIfShown } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -73,15 +73,35 @@ interface LaunchPlan {
 }
 
 // 啟動 App 並準備初始狀態：餐點以種子寫入，經共用 launchApp(plan) 啟動。
+// 沿用既有 userDataDir（重開 App）時不寫種子、不重寫餐點庫：契約 §9.2.1（P-06）規定 meals 未給且引導已完成時
+// launchApp 會直接拋出，所以重開改用 launchApp({ userDataDir, mainScreen: false }) 啟動，
+// 再自己補上等價的 §9.4 步驟（做法同 persistence.spec.ts 的 reopenApp，followups Q-38）。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
   const size = plan.size ?? WIDE;
+  if (plan.userDataDir !== undefined) return reopenWith(plan.userDataDir, plan.tab, size);
   return launchApp({
-    // 重開（沿用目錄、meals 為空）不能重寫餐點庫：不給 meals 就是「沿用現有檔案」
-    meals: plan.userDataDir !== undefined && plan.meals.length === 0 ? undefined : plan.meals,
+    meals: plan.meals,
     tab: plan.tab,
-    userDataDir: plan.userDataDir,
     size: { kind: 'content', width: size.width, height: size.height },
   });
+}
+
+// 重開 App：等四個分頁、調成預設內容區、略過引導（若有）、關掉開啟時的不足彈窗（若有）、切到指定時段（若有）、套用尺寸
+async function reopenWith(userDataDir: string, tab: Label | undefined, size: Size): Promise<Launched> {
+  const launched = await launchApp({ userDataDir, mainScreen: false });
+  try {
+    const { app, page } = launched;
+    await expect(page.locator('[role="tab"]')).toHaveCount(4);
+    await applySize(app, page, { kind: 'content', width: WIDE.width, height: WIDE.height });
+    const skipped = await skipOnboardingIfShown(page, 1500);
+    await dismissAnyPopup(page, skipped ? 300 : 600);
+    if (tab !== undefined) await selectTab(page, tab);
+    await applySize(app, page, { kind: 'content', width: size.width, height: size.height });
+  } catch (error) {
+    await app.close().catch(() => undefined);
+    throw error;
+  }
+  return launched;
 }
 
 // 只關閉 App，不刪目錄（需要重開的測試用）
