@@ -43,7 +43,7 @@ Fix: 先看每個 `S-` 編號出現的位置（`rtk proxy grep -noE 'S-[0-9]+[a-
 ## L-009 2026-12-29 tags: env, e2e, sandbox, wsl
 Context: Engineer 在 WSL sandbox 內跑 `npm run test:integration`（Playwright `_electron`）
 Pitfall: `DISPLAY=:0` 雖有值，Electron 仍報 `The platform failed to initialize`（連不到 WSLg 的 X socket）；改用 `xvfb-run` 也失敗，Xvfb 在 sandbox 內無法建立 `/tmp/.tX99-lock`（`-nolock` 只有 root 可用）。三次都紅在「啟動」而不是斷言，容易誤判成實作問題
-Fix: 先確認紅燈原因是斷言還是啟動；整合測試在 sandbox 外用 `env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:integration`（只對這個指令關 sandbox，其他指令照常在 sandbox 內）。單元測試、lint、build 不需要顯示。
+Fix: 先確認紅燈原因是斷言還是啟動；整合測試在 sandbox 外用 `env -u WAYLAND_DISPLAY -u DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:integration`（只對這個指令關 sandbox，其他指令照常在 sandbox 內）。單元測試、lint、build 不需要顯示。
 
 ## L-010 2026-12-29 tags: engineer, e2e, qa-handoff, env
 Context: Engineer 做 #12，QA 驗收測試 17 個 e2e 跑完 13 過、4 紅；實作端逐一查證後，4 個紅燈都不是實作錯
@@ -73,7 +73,7 @@ Fix: (1) 發現缺口先分類：會改變 App 行為、或讓測試無法判定
 ## L-015 2026-12-30 tags: engineer, env, e2e, worktree, sandbox
 Context: Engineer 在 `hunger-qa` worktree（主 repo 之外的目錄）做 #13；sandbox 只允許寫主 repo 目錄與 `$TMPDIR`，worktree 的 `src/`、`node_modules/`、`.git/worktrees/` 都是唯讀；worktree 的 `node_modules/electron` 沒有 `path.txt` 與 `dist/`（沙盒下載不到），e2e 起不來
 Pitfall: (1) `npm run test:unit` 在 worktree 內 `EROFS: mkdir node_modules/.vite-temp`（Vite 載入 config 要寫暫存檔），誤以為專案壞了；(2) 檔案只能用 Write／Edit 工具改，Bash 的 `cp`／`sed -i`／heredoc 都寫不進去；`git commit`、刪檔要把「單一指令」關 sandbox；(3) 以為 e2e 一定跑不了，結果主 repo `node_modules/electron/dist` 其實有 Electron 45.8.2 執行檔
-Fix: (1) 單元測試用 `rtk proxy npx vitest run --configLoader runner --coverage --coverage.reportsDirectory=$TMPDIR/cov`（不寫 node_modules、覆蓋率輸出到可寫處；門檻 100% 照常檢查）；(2) 要跑 e2e：在 `$TMPDIR` 開一份工作樹複本（`tar --exclude=./node_modules --exclude=./.git -cf - . | tar -xf - -C <複本>`），複本的 `node_modules` 用符號連結指回 worktree 的各套件，只有 `electron` 連到主 repo 的 `node_modules/electron`（版本須相同），在複本內 `npx electron-vite build`，再用 L-009 的 `env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" npx playwright test`（只對這個指令關 sandbox）；複本不進 repo，改了 `src/` 要重新複製再 build；(3) 回報時說明「e2e 在複本實跑」與環境差異，不要寫成「未實跑」。注意：WSL 綠燈不代表 Windows（L-012），視窗類測試仍須 Amber 在 Windows 驗證。
+Fix: (1) 單元測試用 `rtk proxy npx vitest run --configLoader runner --coverage --coverage.reportsDirectory=$TMPDIR/cov`（不寫 node_modules、覆蓋率輸出到可寫處；門檻 100% 照常檢查）；(2) 要跑 e2e：在 `$TMPDIR` 開一份工作樹複本（`tar --exclude=./node_modules --exclude=./.git -cf - . | tar -xf - -C <複本>`），複本的 `node_modules` 用符號連結指回 worktree 的各套件，只有 `electron` 連到主 repo 的 `node_modules/electron`（版本須相同），在複本內 `npx electron-vite build`，再用 L-009 的 `env -u WAYLAND_DISPLAY -u DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" npx playwright test`（只對這個指令關 sandbox）；複本不進 repo，改了 `src/` 要重新複製再 build；(3) 回報時說明「e2e 在複本實跑」與環境差異，不要寫成「未實跑」。注意：WSL 綠燈不代表 Windows（L-012），視窗類測試仍須 Amber 在 Windows 驗證。
 
 ## L-016 2026-12-30 tags: engineer, unit-test, react, a11y
 Context: #13 減少動畫重轉時，結果朗讀用的 `aria-live` 元素要「先清空再寫入」（契約 §7.5），實作用 `flushSync` 先提交清空；單元測試用 MutationObserver 驗證「DOM 真的先變空」
