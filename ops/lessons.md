@@ -96,6 +96,16 @@ Context: #14 Engineer 交付後 e2e 20 項紅，其中 19 項是早先 QA 寫的
 Pitfall: #14 新增「時段不足 3 個自動跳彈窗」，彈窗開啟時 `.app-shell` 為 inert。各 spec 自己定義的本地 `selectTab` 只點分頁、不處理彈窗，切到不足 3 個的時段後下一個 click 報 `element is inert`。共用 `support/hunger-app.ts` 早有 `dismissAnyPopup` 與會關彈窗的 `selectTab`，但本地版沒用。Engineer 暫時關掉彈窗後 35 項中 34 過，證明不是實作錯。新增「會改變全域互動狀態」的功能（彈窗、遮罩、inert）時，QA 時點一寫好的舊測試不會自己知道
 Fix: QA 讓各 spec 改用共用 `selectTab`，或本地版後呼叫 `dismissAnyPopup`；日後本地重複定義 helper 前先查 `support/hunger-app.ts`。新增跨畫面的彈窗／遮罩類 Issue 時，Spec 在 Issue 註記「影響哪些既有 spec 的 helper」，QA 時點一就同步處理。`not-enough.spec.ts:852`（AC-9）與 `add-meal.spec.ts:816` 屬 Xvfb 視窗差異（L-010 第 4 類），須 Amber 在 Windows 實跑，不在本次退回範圍的修法內。
 
+## L-020 2026-12-31 tags: qa, return, e2e, reopen, serialize
+Context: Engineer #16、#17 實作後驗收測試 7 項紅，Engineer 判斷為測試缺陷；Amber 2026-12-31 核准退回 QA（followups §11 Q-38）
+Pitfall: 三類測試缺陷，都還沒碰到 App 就失敗：(a) 重開 App 時沿用 `userDataDir` 又呼叫 `launchWithMeals`，meals 為空所以傳 `meals: undefined`，被 `tests/acceptance/e2e/support/hunger-app.ts:134` 的防呆（契約 §9.2.1，P-06）直接 throw：`edit-meal.spec.ts:842`（AC-6）、`:967`（AC-8）；`delete-meal.spec.ts:493`（AC-2）、`:568`（AC-3）、`:1052`（AC-9），根源是 `delete-meal.spec.ts:76-85` 的 `launchWithMeals`；(b) `page.evaluate` 傳含函式的物件無法序列化：`edit-meal.spec.ts:1150` 的 `{ toString: () => '牛肉麵' }`；(c) `click({ trial: true })` 對停用按鈕會一直等到逾時：`edit-meal.spec.ts:1533-1544` 的 `reachable()` 在 AC-14（`:1449`）初始「沒有可儲存的變更」狀態去測「儲存」。L-010 第 1 類、L-011、L-012 已記過同型問題，仍在新 spec 重犯
+Fix: (a) 重開改用 `launchApp({ userDataDir, mainScreen: false })` 自己等分頁（範例：`persistence.spec.ts` 的 `reopenApp`）；(b) `evaluate` 參數只傳可序列化的值，需要特殊物件就在頁面端的函式裡建立；(c) 停用的按鈕不能用 trial click 量「按得到」，要先操作到按鈕可按的狀態再量，或對停用狀態改量可見與位置（修法由 QA 依 AC 文字決定，不放寬斷言）。QA 時點一寫「重開 App」與 `evaluate` 參數時，對照這三條自查；寫完 spec 至少跑一次到「重開」步驟（可在未實作的分支跑，看錯誤訊息是 App 行為而不是 helper throw）。另：視窗寬度 `< 480` 類（`edit-meal.spec.ts:1484`、`delete-meal.spec.ts:946`）屬 Xvfb 限制（L-017、L-019），不在退回範圍，等 Amber 在 Windows 實跑（followups §11 Q-39）。
+
+## L-021 2026-12-31 tags: qa, e2e, helper, windows, flaky
+Context: PR #67（純文件）的 Windows CI 偶發紅 `spin.spec.ts:517`，`locator.click: Timeout 30000ms exceeded`、`element is inert`；同一 commit 另一 run 綠（followups §11 Q-40）
+Pitfall: 共用 helper `tests/acceptance/e2e/support/hunger-app.ts` 的 `dismissAnyPopup` 把「`waitFor({ state: 'visible', timeout: 300～600ms })` 逾時」當成「沒有彈窗」。慢機上頁面主執行緒忙碌時，連第一次檢查都可能超過短逾時，彈窗明明在 DOM 卻被判成不存在，接著 `selectTab` 點分頁撞 inert 等滿 30 秒。followups 原本推測「彈窗晚出現」，查 `App.tsx` 後不成立：分頁與開啟時的不足彈窗在同一次畫面更新出現。在 WSL 反覆重跑 517（壓力下也是）重現不出紅
+Fix: 判斷元素「有沒有」要看當下 DOM（`locator.count()`），逾時只當寬限期，不當結論；點擊前先處理已開啟的阻擋層（`selectTab` 點分頁前先關彈窗）。決定等待訊號前先讀 App 實際的 render／commit 時序，不要只憑現象推測。重現慢機時序問題，用「讓頁面忙碌」（未 await 的 `page.evaluate` 忙迴圈）比反覆重跑偶發失敗有效；穩定性最終仍以 Windows CI 連跑兩次為準。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
