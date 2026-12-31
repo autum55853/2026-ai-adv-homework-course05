@@ -629,7 +629,8 @@
   - #13（`origin/feat/13-spin` `dba8903`）`tests/acceptance/e2e/spin.spec.ts:328` 的 `pageOverflowsX` 量的是 `document.documentElement` 與 `body`（文件層級），`:944` 斷言它為 false。依 §6.2.7 要改成只量轉盤與結果區，見下方交 QA 待辦。
   - #27（`origin/feat/27-narrow-layout` `8eb7aa0`）AC-3、AC-10 本來就量文件層級，不用改。
 - [ ] **交 QA 待辦（可開工：契約 v3.11 已核准，Amber 2026-12-30）**（Spec 不改 `tests/`；不編 Q 號，避免與同時進行的 QA session 撞號，由主 agent 指派）：`feat/13-spin` 的 `spin.spec.ts` › `結果區寬度小於 700 時改用精簡版`（AC-13），把 `:328` 的文件層級 `pageOverflowsX` 換成 §6.2.7 的區塊量法（轉盤根元素 `[aria-roledescription="轉盤"]` 與 `[data-testid="result-area"]`，各含子孫：沒有 `scrollWidth > clientWidth + 1`，左緣 ≥ 0、右緣不大於 `innerWidth` 或 `documentElement.clientWidth`）。測試標題、數量不變，其他斷言不放寬。可以和 QA 正在做的 #13 測試修正（AC-7 重開 App）放在同一輪。
-- [ ] **Issue 需同步的文字**（契約 v3.11 已核准（Amber 2026-12-30）；**待本分支合併後由 Spec 執行**，以 `gh issue edit` 更新，改前先備份線上內文）：
+- [x] **Issue 需同步的文字**（契約 v3.11 已核准（Amber 2026-12-30）；**待本分支合併後由 Spec 執行**，以 `gh issue edit` 更新，改前先備份線上內文）：
+  - **已完成（2026-12-31 查證）**：PR #60 合併後 Spec 已同步。`gh issue view` 線上內文：#12 第 31、139 行，#13 第 34、108 行，#27 第 50 行皆已是下表「改成」的文字。
 
 | Issue | 位置（以 2026-12-30 線上內文的行號為準） | 現在 | 改成 |
 |---|---|---|---|
@@ -705,3 +706,36 @@
 待 Amber：
 
 - [ ] Issue #14「平台驗證」列的 Windows 11 手動步驟。
+
+## 11. #16／#17／#21 Engineer 交付後待回填（主 agent 記錄，2026-12-31）
+
+> 來源：Engineer #16（編輯餐點）、#17（刪除餐點）、#21（首次引導）交付回報與資安 #21 審查。Amber 2026-12-31 裁決：#16／#17 的 7 項紅燈退回 QA（`ops/lessons.md` L-020）；#21 空餐點庫檔做法接受、請 Spec 補契約；#17 空字串 id 與單一實例問題都記進 followups。依 CLAUDE.md 規則 7 記為待回填，換階段時一併交接。編號接續 §10（Q-37、S-22）：Q-38、Q-39、S-23～S-25。其餘為 Engineer 自行決定點，不編號。
+
+- [ ] **Q-38**（QA；**阻擋 #16、#17 PR**；Amber 2026-12-31 核准退回，L-020）：修下列 3 類共 7 項測試缺陷，不刪改斷言、不 skip。
+  - (a) 重開 App 傳 `meals: undefined`，被 `support/hunger-app.ts:134` 防呆（契約 §9.2.1，P-06）throw，沒碰到 App（5 項）：`edit-meal.spec.ts:842`（AC-6）、`:967`（AC-8）；`delete-meal.spec.ts:493`（AC-2）、`:568`（AC-3）、`:1052`（AC-9）。根源是 `delete-meal.spec.ts:76-85` 的 `launchWithMeals` 沿用 `userDataDir` 重開。改法：重開用 `launchApp({ userDataDir, mainScreen: false })` 自己等分頁（範例 `persistence.spec.ts` 的 `reopenApp`）。
+  - (b) `page.evaluate` 傳含函式的物件不可序列化（1 項）：`edit-meal.spec.ts:1150` `{ toString: () => '牛肉麵' }`。
+  - (c) `click({ trial: true })` 對停用按鈕等到逾時（1 項）：`edit-meal.spec.ts:1533-1544` 的 `reachable()` 在 AC-14（`:1449`）初始「沒有可儲存的變更」狀態測「儲存」。
+  - 修完後在 Issue #16、#17、#21 補留言最新 QA SHA 與測試數。三張 Issue 上的 QA 留言 SHA 都已過期：
+
+    | Issue | Issue 留言的 SHA | 分支上 QA 最後一個 commit |
+    |---|---|---|
+    | #16 | `67a038e` | `83a5eda` |
+    | #17 | `a750bcf` | `e9d7462` |
+    | #21 | `5e73297` | `d1dd1a2` |
+
+- [ ] **Q-39**（Amber Windows 實跑；非 QA 修改；L-010 第 4 類、L-017、L-019）：Xvfb 無視窗管理員，視窗寬度 `< 480` 類斷言在 WSL 無法判定。
+  - `edit-meal.spec.ts:1449`（AC-14，須等 Q-38 (c) 修完再跑；`:1484` 為寬度斷言）、`delete-meal.spec.ts:911`（AC-8，`:946` 為寬度斷言）。
+  - 以及 #16、#17、#21 各 Issue「平台驗證」列的 Windows 11 手動步驟。
+  - 注意：Windows 實跑前須重新 `npm run build`（見 Q-37）。
+- [ ] **S-23**（Spec；**做法 Amber 2026-12-31 已核准**，待補契約）：#21 完成引導時，若餐點庫檔不存在，main 先建空的 `hunger-meals.json`（`{ "version": 1, "meals": [] }`）再寫設定檔。原因：不建的話，驗收測試在沒新增餐點的情況下完成引導再重開，會撞到「引導已完成、餐點庫檔不存在」的「找不到餐點資料」錯誤畫面（#26）。
+  - 補進契約 §2.3.3 與 §3.3 B5。
+  - 確認 Issue #21 內文「引導已完成、餐點庫檔不存在」的敘述，以及 AC-4、AC-11「無餐點重開」的寫法與此做法一致。
+- [ ] **S-24**（Spec；**Amber 2026-12-31 已核准照現況**，待補契約明文）：
+  - #17 `deleteMeal`：id 為空字串或不存在 → `not-found`；參數個數不是 1 或 id 非字串 → `invalid-input`。補進契約 B4。
+  - #16 `editMeal` 錯誤判定順序：`locked` → `invalid-input` → `not-found` → `duplicate-name`。一併補進 B2。
+- [ ] **S-25**（Spec／Amber；非阻擋、待決）：App 沒有呼叫 `app.requestSingleInstanceLock()`，同時開兩個實例會互相覆蓋寫入（main 上既有行為，資安 #21 審查的非阻擋觀察）。是否限制單一實例，待 Spec 提案、Amber 決定。
+
+Engineer 自行決定點（只記錄、不阻擋、不編號）：
+
+- **#16**：編輯後該列因時段變更離開目前時段、但目前時段仍 ≥ 3 個時，焦點落到 `body`（規格未定；與契約 §7.6 的焦點規則一併檢視）。
+- **#17**：停用的刪除按鈕沒有加 `aria-describedby`（契約 §7.1.2），與現有「新增」按鈕的做法一致。
