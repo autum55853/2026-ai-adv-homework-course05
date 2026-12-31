@@ -25,6 +25,7 @@ export interface MealServiceDeps {
 export interface MealService {
   getInitialState(): Promise<ApiResult<{ meals: MealsState }>>;
   addMeal(args: unknown): Promise<ApiResult<{ meal: Meal }>>;
+  deleteMeal(args: unknown): Promise<ApiResult>;
 }
 
 // 記憶體中的餐點庫狀態。讀取失敗（unreadable）時，main 拒絕所有寫入餐點庫的 IPC（Issue #12、契約 §3.1.4）。
@@ -90,6 +91,25 @@ export function createMealService(deps: MealServiceDeps): MealService {
         }
         state = Promise.resolve({ status: 'ok', meals });
         return { ok: true, meal };
+      });
+    },
+
+    // 參數只有餐點 id（契約 §3.3 B4）。順序：locked → invalid-input（個數或型別不對）→ not-found（契約 §3.1.2）。
+    deleteMeal(args) {
+      return enqueue(async (): Promise<ApiResult> => {
+        const current = await state;
+        if (current.status !== 'ok') return { ok: false, error: 'locked' };
+        if (!Array.isArray(args) || args.length !== 1 || typeof args[0] !== 'string') return { ok: false, error: 'invalid-input' };
+        const id = args[0];
+        if (!current.meals.some((meal) => meal.id === id)) return { ok: false, error: 'not-found' };
+        const meals = current.meals.filter((meal) => meal.id !== id);
+        try {
+          await deps.file.write(serializeMeals(meals));
+        } catch {
+          return { ok: false, error: 'write-failed' };
+        }
+        state = Promise.resolve({ status: 'ok', meals });
+        return { ok: true };
       });
     },
   };

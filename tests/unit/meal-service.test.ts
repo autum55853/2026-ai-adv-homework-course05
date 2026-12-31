@@ -203,3 +203,113 @@ test('處理中途出現非預期的例外：該次請求失敗，後面排隊�
   broken = false;
   expect((await service.addMeal(['牛肉麵', ['lunch']])).ok).toBe(true);
 });
+
+// B4 deleteMeal(id)（契約 §3.3、§3.1.2；Issue #17 AC-9）
+const BURGER: Meal = { id: 'm-0002', name: '漢堡', periods: ['breakfast', 'latenight'], createdAt: '2026-12-25T12:01:00+08:00' };
+const DUMPLING: Meal = { id: 'm-0003', name: '鍋貼', periods: ['dinner'], createdAt: '2026-12-25T12:02:00+08:00' };
+
+describe('deleteMeal 成功', () => {
+  test('從整個餐點庫移除（所有時段一起），其餘餐點與順序不變，整份原子寫入', async () => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER, DUMPLING));
+    expect(await service.deleteMeal(['m-0002'])).toEqual({ ok: true });
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0])).toEqual({ version: 1, meals: [SUBWAY, DUMPLING] });
+    expect(writes[0]).toBe(serializeMeals([SUBWAY, DUMPLING]));
+  });
+
+  test('寫入成功後，下一次 getInitialState 看不到該餐點', async () => {
+    const { service } = setup(withMeals(SUBWAY, BURGER));
+    await service.deleteMeal(['m-0002']);
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] } });
+  });
+
+  test('可以刪到空餐點庫', async () => {
+    const { service, writes } = setup(withMeals(SUBWAY));
+    expect(await service.deleteMeal(['m-0001'])).toEqual({ ok: true });
+    expect(JSON.parse(writes[0])).toEqual({ version: 1, meals: [] });
+  });
+
+  test('刪除後同一個名稱可以重新新增（比對只看現存餐點）', async () => {
+    const { service } = setup(withMeals(SUBWAY));
+    await service.deleteMeal(['m-0001']);
+    expect((await service.addMeal(['Subway', ['lunch']])).ok).toBe(true);
+  });
+
+  test('同一個 id 刪第二次：not-found，不再寫檔', async () => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER));
+    const [a, b] = await Promise.all([service.deleteMeal(['m-0002']), service.deleteMeal(['m-0002'])]);
+    expect(a).toEqual({ ok: true });
+    expect(b).toEqual({ ok: false, error: 'not-found' });
+    expect(writes).toHaveLength(1);
+  });
+
+  test('刪除與新增同時送出：依序處理，不互相覆蓋', async () => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER));
+    const [deleted, added] = await Promise.all([service.deleteMeal(['m-0002']), service.addMeal(['蛋餅', ['breakfast']])]);
+    expect(deleted.ok && added.ok).toBe(true);
+    expect(JSON.parse(writes[1]).meals.map((meal: Meal) => meal.name)).toEqual(['Subway', '蛋餅']);
+  });
+});
+
+describe('deleteMeal 拒絕（main 端重新驗證，不寫檔）', () => {
+  test.each([
+    ['不存在的 id', ['no-such-meal-id']],
+    ['空字串', ['']],
+    ['既有 id 加字尾', ['m-0002-x']],
+    ['既有 id 的大小寫不同', ['M-0002']],
+  ])('%s：not-found', async (_title, args) => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER));
+    expect(await service.deleteMeal(args)).toEqual({ ok: false, error: 'not-found' });
+    expect(writes).toEqual([]);
+  });
+
+  test.each([
+    ['null', [null]],
+    ['undefined', [undefined]],
+    ['物件', [{ id: 'm-0002' }]],
+    ['陣列', [['m-0002']]],
+    ['布林值', [true]],
+    ['數字', [2]],
+    ['少一個參數', []],
+    ['多一個參數', ['m-0002', 'extra']],
+    ['參數不是陣列', 'm-0002'],
+    ['參數是 undefined', undefined],
+    ['參數是物件', { id: 'm-0002' }],
+  ])('%s：invalid-input', async (_title, args) => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER));
+    expect(await service.deleteMeal(args)).toEqual({ ok: false, error: 'invalid-input' });
+    expect(writes).toEqual([]);
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY, BURGER] } });
+  });
+
+  test('讀取失敗狀態：合法的 id 也回傳 locked；locked 最優先，不合法的參數也是 locked；不寫檔', async () => {
+    const { service, writes } = setup({ kind: 'error' });
+    expect(await service.deleteMeal(['m-0002'])).toEqual({ ok: false, error: 'locked' });
+    expect(await service.deleteMeal(undefined)).toEqual({ ok: false, error: 'locked' });
+    expect(await service.deleteMeal([null])).toEqual({ ok: false, error: 'locked' });
+    expect(writes).toEqual([]);
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' } });
+  });
+});
+
+describe('deleteMeal 寫入失敗', () => {
+  test('回報 write-failed，記憶體狀態不變、不洩漏錯誤訊息；之後可重試成功', async () => {
+    const outcome = withMeals(SUBWAY, BURGER);
+    let fail = true;
+    const file: MealsFilePort = {
+      read: async () => outcome,
+      write: async () => {
+        if (fail) throw new Error('EPERM: C:\\secret\\path');
+      },
+    };
+    const service = createMealService({ file, newId: () => 'id-x', now: () => '2026-12-29T10:00:00+08:00' });
+    const failed = await service.deleteMeal(['m-0002']);
+    expect(failed).toEqual({ ok: false, error: 'write-failed' });
+    expect(JSON.stringify(failed)).not.toContain('EPERM');
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY, BURGER] } });
+
+    fail = false;
+    expect(await service.deleteMeal(['m-0002'])).toEqual({ ok: true });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] } });
+  });
+});
