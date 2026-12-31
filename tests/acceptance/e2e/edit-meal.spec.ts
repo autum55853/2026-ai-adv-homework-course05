@@ -40,7 +40,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, appFiles, closeApp, launchApp } from './support/hunger-app';
+import { LABELS, appFiles, applySize, closeApp, dismissAnyPopup, launchApp, skipOnboardingIfShown } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -78,15 +78,35 @@ interface LaunchPlan {
 }
 
 // 啟動 App 並準備初始狀態：餐點以種子寫入，經共用 launchApp(plan) 啟動。
+// 沿用既有 userDataDir（重開 App）時不寫種子、不重寫餐點庫：契約 §9.2.1（P-06）規定 meals 未給且引導已完成時
+// launchApp 會直接拋出，所以重開改用 launchApp({ userDataDir, mainScreen: false }) 啟動，
+// 再自己補上等價的 §9.4 步驟（做法同 persistence.spec.ts 的 reopenApp，followups Q-38）。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
   const size = plan.size ?? WIDE;
+  if (plan.userDataDir !== undefined) return reopenWith(plan.userDataDir, plan.tab, size);
   return launchApp({
-    // 重開（沿用目錄、meals 為空）不能重寫餐點庫：不給 meals 就是「沿用現有檔案」
-    meals: plan.userDataDir !== undefined && plan.meals.length === 0 ? undefined : plan.meals,
+    meals: plan.meals,
     tab: plan.tab,
-    userDataDir: plan.userDataDir,
     size: { kind: 'content', width: size.width, height: size.height },
   });
+}
+
+// 重開 App：等四個分頁、調成預設內容區、略過引導（若有）、關掉開啟時的不足彈窗（若有）、切到指定時段（若有）、套用尺寸
+async function reopenWith(userDataDir: string, tab: Label | undefined, size: Size): Promise<Launched> {
+  const launched = await launchApp({ userDataDir, mainScreen: false });
+  try {
+    const { app, page } = launched;
+    await expect(page.locator('[role="tab"]')).toHaveCount(4);
+    await applySize(app, page, { kind: 'content', width: WIDE.width, height: WIDE.height });
+    const skipped = await skipOnboardingIfShown(page, 1500);
+    await dismissAnyPopup(page, skipped ? 300 : 600);
+    if (tab !== undefined) await selectTab(page, tab);
+    await applySize(app, page, { kind: 'content', width: size.width, height: size.height });
+  } catch (error) {
+    await app.close().catch(() => undefined);
+    throw error;
+  }
+  return launched;
 }
 
 // 只關閉 App，不刪目錄（需要重開的測試用）
@@ -468,13 +488,23 @@ interface ApiCall {
   outcome: 'threw' | 'returned' | 'unavailable';
 }
 
+// 「名稱為帶有 toString() 的物件」：page.evaluate 無法序列化含函式的物件（Playwright 會把函式變成 undefined），
+// 所以只傳這個可序列化的描述，由頁面端自己建構 { toString: () => text }（followups Q-38）。
+interface ToStringObjectName {
+  pageBuiltToStringObject: string;
+}
+
 async function callEditMeal(page: Page, id: unknown, name: unknown, periods: unknown): Promise<ApiCall> {
   return page.evaluate(
     async ({ i, n, p }) => {
       const api = (window as unknown as { hunger?: { editMeal?: (...args: unknown[]) => unknown } }).hunger;
       if (api === undefined || typeof api.editMeal !== 'function') return { available: false, outcome: 'unavailable' as const };
       try {
-        await api.editMeal(i, n, p);
+        const sent: unknown =
+          typeof n === 'object' && n !== null && typeof (n as { pageBuiltToStringObject?: unknown }).pageBuiltToStringObject === 'string'
+            ? { toString: () => (n as { pageBuiltToStringObject: string }).pageBuiltToStringObject }
+            : n;
+        await api.editMeal(i, sent, p);
         return { available: true, outcome: 'returned' as const };
       } catch {
         return { available: true, outcome: 'threw' as const };
@@ -1147,7 +1177,8 @@ test('main 端拒絕不合規的編輯請求', async () => {
       // 名稱型別不對
       { title: '名稱不是字串', id: burgerId, name: 12345, periods: ['lunch'] },
       { title: '名稱為 null', id: burgerId, name: null, periods: ['lunch'] },
-      { title: '名稱為物件', id: burgerId, name: { toString: () => '牛肉麵' }, periods: ['lunch'] },
+      // 名稱是帶有 toString() 的物件（函式不能序列化，由頁面端建構；見 callEditMeal）
+      { title: '名稱為物件', id: burgerId, name: { pageBuiltToStringObject: '牛肉麵' } satisfies ToStringObjectName, periods: ['lunch'] },
     ];
     for (const item of invalid) {
       const call = await callEditMeal(page, item.id, item.name, item.periods);
@@ -1530,11 +1561,24 @@ test('窄版編輯表單完整顯示', async () => {
     const input = nameInput(dialog);
     const cancel = cancelButton(dialog);
     const submit = saveButton(dialog);
+    // 可達性不能用 click({ trial: true })：Playwright 的 actionability 要求按鈕可用，
+    // 初始「沒有可儲存的變更」時「✓ 儲存」是停用的，trial click 會一路等到逾時（followups Q-38）。
+    // 改成：捲進視野（對停用元素也可用）→ 外框在視窗內 → 外框中心點實際命中的就是該元素自己（含子孫，或 checkbox 的 label），
+    // 沒有被別的元素遮住。
     const reachable = async (): Promise<void> => {
       const targets: Locator[] = [input, cancel, submit, ...LABELS.map((label) => periodBox(dialog, label))];
       for (const target of targets) {
         await expect(target).toBeVisible();
-        await target.click({ trial: true });
+        await target.scrollIntoViewIfNeeded();
+        const hit = await target.evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          if (top === null) return { found: false, ok: false };
+          const labels = el instanceof HTMLInputElement ? Array.from(el.labels ?? []) : [];
+          return { found: true, ok: el === top || el.contains(top) || labels.some((label) => label.contains(top)) };
+        });
+        expect(hit.found, '外框中心點應在視窗內').toBe(true);
+        expect(hit.ok, '外框中心點應命中該元素本身（沒有被其他元素遮住）').toBe(true);
         const box = await target.boundingBox();
         expect(box).not.toBeNull();
         expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
