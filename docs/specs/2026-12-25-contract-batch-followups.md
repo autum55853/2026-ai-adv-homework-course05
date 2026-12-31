@@ -692,7 +692,8 @@
   - `not-enough.spec.ts:852`（AC-9）斷言視窗縮小後 renderer 寬度 < 480，Xvfb 沒有視窗管理員，得 480。
   - `add-meal.spec.ts:816` 彈窗關閉後仍失敗（同檔 `:903` 有同樣斷言）；原因為**推測、未實證**。
   - 需在 Windows 實跑確認。
-- [ ] **S-22**（Spec；請確認 Engineer 的解讀）：`show(period)` 會把該時段記為「這次開啟已跳過」，所以規則 2 跳窗後，同時段切換不會再因規則 1 重複跳出彈窗。請 Spec 確認是否符合契約意圖。
+- [x] **S-22**（Spec；請確認 Engineer 的解讀）：`show(period)` 會把該時段記為「這次開啟已跳過」，所以規則 2 跳窗後，同時段切換不會再因規則 1 重複跳出彈窗。請 Spec 確認是否符合契約意圖。
+  - **結案（2026-12-31）**：Spec 確認符合契約意圖。依據：README §4.4 第 1 點「同一時段只跳一次」、05 規則 1 以「尚未跳過窗」判斷、PRD 不要每次切換都打斷使用者；規則 2「不受只跳一次限制」只管規則 2 本身。已在 `issues/05-not-enough-guidance.md` 規則 2 補一句明文，程式與 `renderer-use-not-enough-popup.test.ts:80` 不需改。
 
 下游提醒（交接給對應 Issue 的 Engineer／Spec，不需裁決）：
 
