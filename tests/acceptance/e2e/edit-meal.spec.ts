@@ -40,7 +40,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, appFiles, applySize, closeApp, dismissAnyPopup, launchApp, skipOnboardingIfShown } from './support/hunger-app';
+import { LABELS, appFiles, applySize, closeApp, dismissAnyPopup, launchApp, selectTab, skipOnboardingIfShown } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -149,12 +149,8 @@ function tabOf(page: Page, label: Label): Locator {
   return page.getByRole('tab').filter({ hasText: label });
 }
 
-// 切到指定時段；若跳出不足彈窗就關掉（不論這次開啟是否跳過）
-async function selectTab(page: Page, label: Label): Promise<void> {
-  await tabOf(page, label).click();
-  await dismissNotEnoughPopup(page);
-  await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
-}
+// 切到指定時段：一律用共用模組的 selectTab（followups Q-40、ops/lessons L-019、L-021：點分頁前先關掉已開著的不足彈窗，
+// 點完再關新跳出的彈窗；本檔不再自帶「點了才處理彈窗」的版本）。
 
 // 切到「已知有 3 個以上餐點」的時段：嚴格要求不跳窗
 async function selectEnoughTab(page: Page, label: Label): Promise<void> {
