@@ -256,6 +256,91 @@ describe('completeOnboarding', () => {
   });
 });
 
+describe('whenIdle（關閉 App 前等寫入佇列清空）', () => {
+  // 可手動放行的寫入：模擬 Windows 上較慢的寫檔
+  function slowSettings() {
+    const release: Array<() => void> = [];
+    const written: string[] = [];
+    const settings: MealsFilePort = {
+      read: async () => MISSING,
+      write: (content) =>
+        new Promise<void>((resolve) => {
+          release.push(() => {
+            written.push(content);
+            resolve();
+          });
+        }),
+    };
+    return { settings, release, written };
+  }
+
+  test('沒有進行中的寫入：立刻完成', async () => {
+    const { service } = setup(withMeals(SUBWAY));
+    await expect(service.whenIdle()).resolves.toBeUndefined();
+  });
+
+  test('寫入進行中：等到寫入完成才完成', async () => {
+    const { settings, release, written } = slowSettings();
+    const service = createMealService({
+      file: { read: async () => withMeals(), write: async () => undefined },
+      settings,
+      newId: () => 'id-x',
+      now: () => '2026-12-29T10:00:00+08:00',
+    });
+    const pending = service.completeOnboarding([]);
+    await vi.waitFor(() => expect(release).toHaveLength(1));
+
+    let idle = false;
+    const waiting = service.whenIdle().then(() => {
+      idle = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(idle).toBe(false);
+    expect(written).toEqual([]);
+
+    release[0]();
+    await waiting;
+    expect(idle).toBe(true);
+    expect(written).toHaveLength(1);
+    expect(await pending).toEqual({ ok: true });
+  });
+
+  test('等待期間又排進新的寫入：連新的一併等完', async () => {
+    const mealWrites: string[] = [];
+    const releases: Array<() => void> = [];
+    const service = createMealService({
+      file: {
+        read: async () => withMeals(),
+        write: (content) =>
+          new Promise<void>((resolve) => {
+            releases.push(() => {
+              mealWrites.push(content);
+              resolve();
+            });
+          }),
+      },
+      settings: NO_SETTINGS,
+      newId: () => 'id-x',
+      now: () => '2026-12-29T10:00:00+08:00',
+    });
+    void service.addMeal(['牛肉麵', ['lunch']]);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    const waiting = service.whenIdle();
+    void service.addMeal(['滷肉飯', ['lunch']]); // 等待中才排進來
+    releases[0]();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]();
+    await waiting;
+    expect(mealWrites).toHaveLength(2);
+  });
+
+  test('寫入失敗也算完成（不丟例外）', async () => {
+    const { service } = setup(MISSING, { settingsWriteError: new Error('disk full') });
+    void service.completeOnboarding([]);
+    await expect(service.whenIdle()).resolves.toBeUndefined();
+  });
+});
+
 describe('addMeal 成功', () => {
   test('新增接在陣列尾端、trim 名稱、時段依固定順序，id 與時間由 main 產生', async () => {
     const { service, writes } = setup(withMeals(SUBWAY));

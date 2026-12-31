@@ -31,6 +31,8 @@ export interface MealService {
   getInitialState(): Promise<ApiResult<{ meals: MealsState; onboardingCompleted: boolean }>>;
   addMeal(args: unknown): Promise<ApiResult<{ meal: Meal }>>;
   completeOnboarding(args: unknown): Promise<ApiResult>;
+  // 等目前排隊與進行中的寫入都完成（含等待期間又排進來的）；不丟例外。main 在 App 結束前呼叫，避免關閉時遺失寫入（L-023）。
+  whenIdle(): Promise<void>;
 }
 
 // 記憶體中的餐點庫狀態。讀取失敗（missing、unreadable）時，main 拒絕所有寫入餐點庫與設定檔的 IPC（Issue #12、#21、契約 §3.1.4、§2.3.4）。
@@ -99,6 +101,15 @@ export function createMealService(deps: MealServiceDeps): MealService {
   }
 
   return {
+    async whenIdle() {
+      // queue 只會因新的寫入排進來而換成另一個 promise；換了就再等，直到穩定
+      let waited: Promise<unknown>;
+      do {
+        waited = queue;
+        await waited;
+      } while (waited !== queue);
+    },
+
     async getInitialState() {
       const current = await state;
       return { ok: true, meals: current, onboardingCompleted };

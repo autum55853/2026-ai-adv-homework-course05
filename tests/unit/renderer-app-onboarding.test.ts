@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // App 與首次使用引導的整合（Issue #21）：何時自動顯示、結束後記錄完成、不跳不足彈窗、從「操作引導」重看。
 // 引導本身的畫面與版面在 renderer-onboarding-guide.test.ts。
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import type { Meal, MealsState } from '../../src/shared/hunger-api';
@@ -148,6 +148,65 @@ test('完成記錄失敗：不擋使用者，引導照樣關閉', async () => {
   await click(guideAction(container, '略過引導'));
   expect(guideCard(container)).toBeNull();
   expect(shellInert(container)).toBe(false);
+});
+
+// 可手動放行的 completeOnboarding：模擬 Windows 上較慢的寫檔（L-023）
+function holdCompletion() {
+  let release!: (result: { ok: boolean; error?: string }) => void;
+  completeOnboarding.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+  return (result: { ok: boolean; error?: string } = { ok: true }) => release(result);
+}
+
+test('記錄完成還沒回來之前引導不關（畫面上引導消失 = 旗標已落地）；回來之後才關', async () => {
+  const release = holdCompletion();
+  const container = await open();
+  await click(guideAction(container, '略過引導'));
+
+  expect(completeOnboarding).toHaveBeenCalledTimes(1);
+  expect(guideCard(container)).not.toBeNull();
+  expect(shellInert(container)).toBe(true);
+
+  await act(async () => release());
+  expect(guideCard(container)).toBeNull();
+  expect(shellInert(container)).toBe(false);
+});
+
+test('等待記錄完成時重複結束（再按、Esc）：只記錄一次', async () => {
+  const release = holdCompletion();
+  const container = await open();
+  await click(guideAction(container, '略過引導'));
+  await click(guideAction(container, '略過引導'));
+  await keydown(document.body, 'Escape');
+  expect(completeOnboarding).toHaveBeenCalledTimes(1);
+
+  await act(async () => release());
+  expect(guideCard(container)).toBeNull();
+});
+
+test('等待記錄完成時按「開始新增餐點」：記錄回來後才開新增表單', async () => {
+  const release = holdCompletion();
+  const container = await open();
+  await click(guideAction(container, '下一步'));
+  await click(guideAction(container, '下一步'));
+  await click(guideAction(container, '開始新增餐點'));
+  expect(addDialog(container)).toBeNull();
+
+  await act(async () => release());
+  expect(guideCard(container)).toBeNull();
+  expect(addDialog(container)).not.toBeNull();
+});
+
+test('記錄時拋出例外（IPC 失敗）：不擋使用者，引導照樣關閉，之後重看再結束還能再記錄', async () => {
+  completeOnboarding.mockRejectedValueOnce(new Error('ipc failed'));
+  const container = await open();
+  await click(guideAction(container, '略過引導'));
+  expect(guideCard(container)).toBeNull();
+  expect(shellInert(container)).toBe(false);
+
+  await click(guideButton(container));
+  await click(guideAction(container, '略過引導'));
+  expect(completeOnboarding).toHaveBeenCalledTimes(2);
+  expect(guideCard(container)).toBeNull();
 });
 
 test('頁首「操作引導」：隨時重看，從第 1 步開始；餐點庫有餐點也可以', async () => {

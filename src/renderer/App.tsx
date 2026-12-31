@@ -65,6 +65,8 @@ export function App() {
   const openedAt = useRef(selected);
   // 目前這張新增表單是從彈窗或結果區的「新增〇〇餐點」開的：關閉後焦點要到結果區（不足時是同一顆按鈕，補滿後是「轉盤！」）
   const refocusResult = useRef(false);
+  // 正在等引導的「記錄完成」回來：這段時間引導還在，重複的結束要求不再送出
+  const finishing = useRef(false);
   const { open: popupPeriod, arrive, markSeen, dismiss } = useNotEnoughPopup();
 
   // 轉完後（轉動結束或減少動畫直接顯示結果）把焦點留在轉盤按鈕：轉動中按鈕停用會讓焦點掉回 body，
@@ -165,11 +167,20 @@ export function App() {
     setAdding(true);
   }
 
-  // 結束引導（略過、Esc、開始新增餐點都算完成，Issue #21）：記錄完成後，開始新增餐點時接著開啟新增表單（預勾目前時段）。
-  // 記錄失敗不擋使用者：引導照樣關閉，下次開啟會再顯示。
-  function finishGuide(startAdding: boolean) {
+  // 結束引導（略過、Esc、開始新增餐點都算完成，Issue #21）：等 main 回報「記錄完成」才關引導，
+  // 畫面上引導消失就代表旗標已落地（L-023：先關再背景寫入，使用者立刻關 App 時 Windows 寫檔較慢會遺失旗標）。
+  // 記錄失敗（回報失敗或呼叫本身出錯）不擋使用者：引導照樣關閉，下次開啟會再顯示。
+  // 等待期間（引導還在）的重複結束一律忽略，只記錄一次。開始新增餐點時，關閉後接著開啟新增表單（預勾目前時段）。
+  async function finishGuide(startAdding: boolean) {
+    if (finishing.current) return;
+    finishing.current = true;
+    try {
+      await window.hunger.completeOnboarding();
+    } catch {
+      // 不擋使用者
+    }
+    finishing.current = false;
     setGuiding(false);
-    void window.hunger.completeOnboarding();
     if (startAdding) openAdd(false);
   }
 
@@ -230,7 +241,7 @@ export function App() {
           <MealListPanel period={selected} meals={inPeriod} onAdd={() => openAdd(false)} addDisabled={spinning} />
         </main>
       </div>
-      {guiding && <OnboardingGuide onFinish={finishGuide} fallbackFocusRef={selectedTabRef} />}
+      {guiding && <OnboardingGuide onFinish={(startAdding) => void finishGuide(startAdding)} fallbackFocusRef={selectedTabRef} />}
       {popupPeriod !== null && (
         <NotEnoughDialog
           periodLabel={PERIOD_LABELS[popupPeriod]}
