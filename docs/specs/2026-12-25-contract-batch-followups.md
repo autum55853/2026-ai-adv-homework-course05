@@ -683,7 +683,7 @@
 - [ ] **Q-36**（QA；#14 測試 19 項舊驗收測試不處理不足彈窗）
   - 問題：這 19 項的本地 `selectTab` 只點分頁，不處理 #14 新增的「不足彈窗」。彈窗開啟時 `.app-shell` 為 inert，點擊報 `element is inert`。
   - 位置（`tests/acceptance/e2e/`）：`add-meal.spec.ts` 10 項（`:232`、`:294`、`:344`、`:414`、`:450`、`:490`、`:550`、`:609`、`:654`、`:713`）、`period-tabs.spec.ts` 2 項（`:167`、`:260`）、`persistence.spec.ts` 4 項（`:238`、`:300`、`:371`、`:444`）、`spin.spec.ts` 2 項（`:430`、`:664`）；`add-meal.spec.ts:816` 另列（見 Q-37）。
-  - 建議：共用的 `support/hunger-app.ts` 已有 `dismissAnyPopup` 與會關彈窗的 `selectTab`（約 `:207`）。各 spec 改用共用版，或在本地 `selectTab` 後呼叫 `dismissAnyPopup`。
+  - 建議：共用的 `support/hunger-app.ts` 已 export `dismissAnyPopup`（`:224`）；會關彈窗的 `selectTab`（`:236`）**沒有 export**，要改用共用版得先 export。各 spec 也可在本地 `selectTab` 後呼叫 `dismissAnyPopup`。
   - 證據：Engineer 暫時關掉彈窗後，35 項中 34 項通過。
   - 狀態：**待 Amber 決定是否退回 QA**（`ops/lessons.md` 規則：退回須寫明原因並記入 lessons）。Engineer 不得修改 `tests/acceptance/`。
 - [ ] **Q-37**（QA／Amber Windows 實跑；L-010 第 4 類）
