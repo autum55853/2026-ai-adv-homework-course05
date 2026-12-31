@@ -6,6 +6,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 beforeEach(() => {
   vi.resetModules(); // 每個測試都重新執行 main.tsx 的進入點程式
+  // preload 暴露的 window.hunger 以假實作代替（空餐點庫）
+  window.hunger = {
+    getInitialState: async () => ({ ok: true, meals: { status: 'ok', meals: [] } }),
+    addMeal: async () => ({ ok: false, error: 'invalid-input' }),
+  };
 });
 
 afterEach(() => {

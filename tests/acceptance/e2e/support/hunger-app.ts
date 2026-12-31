@@ -233,7 +233,7 @@ export async function dismissAnyPopup(page: Page, timeoutMs: number): Promise<vo
 }
 
 // 切到指定時段（§9.4 的「切到 tab」）；點分頁後可能跳不足彈窗，一併關掉
-async function selectTab(page: Page, label: Label): Promise<void> {
+export async function selectTab(page: Page, label: Label): Promise<void> {
   await page.locator('[role="tab"]').filter({ hasText: label }).click();
   await dismissAnyPopup(page, 500);
   await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
