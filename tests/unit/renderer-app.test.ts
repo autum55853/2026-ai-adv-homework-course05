@@ -10,9 +10,11 @@ let mounted: Mounted | undefined;
 
 const meal = (id: string, name: string, periods: Meal['periods']): Meal => ({ id, name, periods, createdAt: '2026-12-25T12:00:00+08:00' });
 
-// window.hunger 的假實作：getInitialState 回傳 state，addMeal 預設成功並回傳新餐點
-let state: ApiResult<{ meals: MealsState }>;
+// window.hunger 的假實作：getInitialState 回傳 state（沒寫 onboardingCompleted 時視為引導已完成，才不會被首次使用引導蓋住；
+// 首次使用引導的測試明確給 false），addMeal 預設成功並回傳新餐點，completeOnboarding 記錄呼叫
+let state: ApiResult<{ meals: MealsState; onboardingCompleted?: boolean }>;
 let addMeal: HungerApi['addMeal'];
+let completeOnboarding: ReturnType<typeof vi.fn>;
 // 系統是否設定減少動畫：jsdom 沒有 matchMedia，這裡以 reducedMotion 回答 `(prefers-reduced-motion: reduce)`
 let reducedMotion: boolean;
 let matchMedia: ReturnType<typeof vi.fn>;
@@ -22,7 +24,12 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   state = { ok: true, meals: { status: 'ok', meals: [] } };
   addMeal = vi.fn(async (name, periods) => ({ ok: true, meal: meal('new-1', name, periods) }));
-  window.hunger = { getInitialState: async () => state, addMeal: (name, periods) => addMeal(name, periods) };
+  completeOnboarding = vi.fn(async () => ({ ok: true }));
+  window.hunger = {
+    getInitialState: async () => ({ onboardingCompleted: true, ...state }) as Awaited<ReturnType<HungerApi['getInitialState']>>,
+    addMeal: (name, periods) => addMeal(name, periods),
+    completeOnboarding: () => completeOnboarding() as ReturnType<HungerApi['completeOnboarding']>,
+  };
   reducedMotion = false;
   matchMedia = vi.fn((query: string) => ({ matches: reducedMotion && query === '(prefers-reduced-motion: reduce)' }));
   window.matchMedia = matchMedia as unknown as typeof window.matchMedia;
@@ -72,7 +79,7 @@ test('頁首左側顯示品牌圖示、「Hunger」與副標「現在吃什麼�
   expect(container.querySelector('h1')?.textContent).toBe('Hunger');
 });
 
-test('頁首依序為品牌、時段分頁、「操作引導」按鈕（暫時沒有動作）', async () => {
+test('頁首依序為品牌、時段分頁、「操作引導」按鈕', async () => {
   const { container } = await openAt(12, 0);
 
   const header = container.querySelector('header');
@@ -167,23 +174,25 @@ function addButton(container: HTMLElement): HTMLButtonElement {
   return container.querySelector('[data-testid="meal-list-panel"] button') as HTMLButtonElement;
 }
 
+type Initial = ApiResult<{ meals: MealsState; onboardingCompleted: boolean }>;
+
 test('餐點庫載入完成前不顯示主畫面', async () => {
-  let resolve: (value: ApiResult<{ meals: MealsState }>) => void = () => undefined;
+  let resolve: (value: Initial) => void = () => undefined;
   window.hunger.getInitialState = () => new Promise((done) => (resolve = done));
   mounted = await mount(createElement(App));
   expect(mounted.container.querySelector('[role="tab"]')).toBeNull();
   expect(mounted.container.childElementCount).toBe(0);
 
-  await act(async () => resolve({ ok: true, meals: { status: 'ok', meals: [] } }));
+  await act(async () => resolve({ ok: true, meals: { status: 'ok', meals: [] }, onboardingCompleted: true }));
   expect(mounted.container.querySelectorAll('[role="tab"]')).toHaveLength(4);
 });
 
 test('載入完成前就卸載：不會更新已卸載的畫面', async () => {
-  let resolve: (value: ApiResult<{ meals: MealsState }>) => void = () => undefined;
+  let resolve: (value: Initial) => void = () => undefined;
   window.hunger.getInitialState = () => new Promise((done) => (resolve = done));
   const pending = await mount(createElement(App));
   await pending.unmount();
-  await act(async () => resolve({ ok: true, meals: { status: 'ok', meals: [] } }));
+  await act(async () => resolve({ ok: true, meals: { status: 'ok', meals: [] }, onboardingCompleted: false }));
   expect(pending.container.isConnected).toBe(false);
 });
 
@@ -212,16 +221,28 @@ test('已儲存的餐點出現在勾選的時段：徽章計數、清單依建�
 });
 
 test.each([
-  ['main 回報讀取失敗狀態', { ok: true, meals: { status: 'unreadable' } } as ApiResult<{ meals: MealsState }>],
-  ['getInitialState 本身失敗', { ok: false, error: 'invalid-input' } as ApiResult<{ meals: MealsState }>],
-])('%s：不當成空餐點庫，不顯示分頁、清單與新增入口', async (_title, result) => {
+  ['main 回報讀取失敗狀態', { ok: true, meals: { status: 'unreadable' } } as typeof state, '讀不到你的餐點資料'],
+  ['getInitialState 本身失敗', { ok: false, error: 'invalid-input' } as typeof state, '讀不到你的餐點資料'],
+  ['main 回報引導已完成但餐點庫檔不存在', { ok: true, meals: { status: 'missing' }, onboardingCompleted: true } as typeof state, '找不到餐點資料'],
+])('%s：不當成空餐點庫，不顯示分頁、清單與新增入口', async (_title, result, heading) => {
   state = result;
   const { container } = await openAt(12, 0);
-  expect(container.querySelector('h2')?.textContent).toBe('讀不到你的餐點資料');
+  expect(container.querySelector('h2')?.textContent).toBe(heading);
   expect(container.textContent).toContain('Hunger 沒有清除任何資料。');
   expect(container.querySelector('[role="tab"]')).toBeNull();
   expect(container.querySelector('button')).toBeNull();
   expect(container.querySelector('[data-testid="meal-list-panel"]')).toBeNull();
+});
+
+test.each([
+  ['讀不到（unreadable）', { ok: true, meals: { status: 'unreadable' }, onboardingCompleted: false } as typeof state],
+  ['找不到（missing）', { ok: true, meals: { status: 'missing' }, onboardingCompleted: false } as typeof state],
+])('餐點庫%s：即使引導尚未完成也不顯示引導（不當成第一次使用），也沒有「操作引導」按鈕', async (_title, result) => {
+  state = result;
+  const { container } = await openAt(12, 0);
+  expect(container.querySelector('.guide-card')).toBeNull();
+  expect(container.textContent).not.toContain('操作引導');
+  expect(completeOnboarding).not.toHaveBeenCalled();
 });
 
 test('按「新增餐點」開啟表單：預勾目前時段、背景 inert；取消後關閉、背景恢復、焦點回到按鈕且沒有新增', async () => {

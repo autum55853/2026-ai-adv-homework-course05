@@ -11,6 +11,8 @@ interface NotEnoughPopup {
   // 規則 2：儲存編輯、確認刪除、撞名儲存造成目前時段不足時直接跳窗，不受「只跳一次」限制
   // （呼叫端是 #16、#17、#18；判斷「操作前 ≥ 3、操作後 < 3」由它們負責）。
   show: (period: Period) => void;
+  // 不跳窗、只記下「這次開啟已經提示過 period」：首次使用引導已經說明過目前時段，引導結束不再為它跳窗（設計 §4.4 例外）。
+  markSeen: (period: Period) => void;
   dismiss: () => void;
 }
 
@@ -32,7 +34,11 @@ export function useNotEnoughPopup(): NotEnoughPopup {
     [show],
   );
 
+  const markSeen = useCallback((period: Period) => {
+    popped.current.add(period);
+  }, []);
+
   const dismiss = useCallback(() => setOpen(null), []);
 
-  return { open, arrive, show, dismiss };
+  return { open, arrive, show, markSeen, dismiss };
 }

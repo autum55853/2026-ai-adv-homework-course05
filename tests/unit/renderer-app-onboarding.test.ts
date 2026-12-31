@@ -1,0 +1,207 @@
+// @vitest-environment jsdom
+// App 與首次使用引導的整合（Issue #21）：何時自動顯示、結束後記錄完成、不跳不足彈窗、從「操作引導」重看。
+// 引導本身的畫面與版面在 renderer-onboarding-guide.test.ts。
+import { createElement } from 'react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { App } from '../../src/renderer/App';
+import type { Meal, MealsState } from '../../src/shared/hunger-api';
+import type { Mounted } from './support/render';
+import { click, keydown, mount } from './support/render';
+
+let mounted: Mounted | undefined;
+let initial: { meals: MealsState; onboardingCompleted: boolean };
+let completeOnboarding: ReturnType<typeof vi.fn>;
+
+const meal = (id: string, name: string, periods: Meal['periods']): Meal => ({ id, name, periods, createdAt: '2026-12-25T12:00:00+08:00' });
+const LUNCH = [meal('1', '牛肉麵', ['lunch']), meal('2', '滷肉飯', ['lunch']), meal('3', '排骨飯', ['lunch'])];
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 23, 12, 0)); // 午餐
+  initial = { meals: { status: 'ok', meals: [] }, onboardingCompleted: false };
+  completeOnboarding = vi.fn(async () => ({ ok: true }));
+  window.hunger = {
+    getInitialState: async () => ({ ok: true, ...initial }),
+    addMeal: async (name, periods) => ({ ok: true, meal: meal('new-1', name, periods) }),
+    completeOnboarding: () => completeOnboarding() as ReturnType<typeof window.hunger.completeOnboarding>,
+  };
+  window.matchMedia = vi.fn(() => ({ matches: false })) as unknown as typeof window.matchMedia;
+});
+
+afterEach(async () => {
+  await mounted?.unmount();
+  mounted = undefined;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+async function open(): Promise<HTMLElement> {
+  mounted = await mount(createElement(App));
+  return mounted.container;
+}
+
+const guideCard = (container: HTMLElement) => container.querySelector('.guide-card') as HTMLElement | null;
+const shellInert = (container: HTMLElement) => (container.querySelector('.app-shell') as HTMLElement).hasAttribute('inert');
+const popup = (container: HTMLElement) => container.querySelector('.dialog-popup');
+const addDialog = (container: HTMLElement) => container.querySelector('.dialog:not(.dialog-popup)');
+const tab = (container: HTMLElement, index: number) => container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index];
+const guideButton = (container: HTMLElement) => container.querySelector('.guide-button') as HTMLButtonElement;
+const guideAction = (container: HTMLElement, name: string) =>
+  Array.from((guideCard(container) as HTMLElement).querySelectorAll('button')).find((button) => button.textContent === name) as HTMLButtonElement;
+
+test('引導未完成且餐點庫是空的：自動顯示第 1 步，背景 inert，不為目前時段跳不足彈窗，也還沒有記錄完成', async () => {
+  const container = await open();
+
+  expect(guideCard(container)).not.toBeNull();
+  expect(guideCard(container)?.querySelector('.guide-pill')?.textContent).toBe('1／3');
+  expect(shellInert(container)).toBe(true);
+  expect(popup(container)).toBeNull();
+  expect(tab(container, 1).getAttribute('aria-selected')).toBe('true'); // 12:00 預選午餐
+  expect(completeOnboarding).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['引導已完成、餐點庫是空的', { meals: { status: 'ok', meals: [] }, onboardingCompleted: true } as typeof initial],
+  ['引導未完成但餐點庫已有餐點（例如設定檔損毀）', { meals: { status: 'ok', meals: LUNCH }, onboardingCompleted: false } as typeof initial],
+])('%s：不自動顯示引導', async (_title, state) => {
+  initial = state;
+  const container = await open();
+  expect(guideCard(container)).toBeNull();
+  expect(shellInert(container)).toBe(popup(container) !== null);
+});
+
+test('引導已完成、餐點庫是空的：照常為目前時段跳不足彈窗（規則 1）', async () => {
+  initial = { meals: { status: 'ok', meals: [] }, onboardingCompleted: true };
+  const container = await open();
+  expect(popup(container)?.querySelector('h2')?.textContent).toBe('午餐還不能轉盤');
+});
+
+test('引導未完成但餐點庫有餐點、目前時段不足：照常跳不足彈窗，不顯示引導', async () => {
+  initial = { meals: { status: 'ok', meals: [LUNCH[0]] }, onboardingCompleted: false };
+  const container = await open();
+  expect(guideCard(container)).toBeNull();
+  expect(popup(container)?.querySelector('h2')?.textContent).toBe('午餐還不能轉盤');
+});
+
+test('「略過引導」：記錄完成、引導消失、背景恢復，不開新增表單、不跳彈窗，各時段都「還差 3 個」', async () => {
+  const container = await open();
+  await click(guideAction(container, '略過引導'));
+
+  expect(completeOnboarding).toHaveBeenCalledTimes(1);
+  expect(guideCard(container)).toBeNull();
+  expect(shellInert(container)).toBe(false);
+  expect(addDialog(container)).toBeNull();
+  expect(popup(container)).toBeNull();
+  expect(container.querySelector('.not-enough-need')?.textContent).toBe('還差 3 個');
+  expect(Array.from(container.querySelectorAll('[data-testid="period-badge"]')).map((badge) => badge.textContent)).toEqual(['0', '0', '0', '0']);
+});
+
+test('Esc 等同「略過引導」，同樣記錄完成', async () => {
+  const container = await open();
+  await keydown(document.body, 'Escape');
+
+  expect(completeOnboarding).toHaveBeenCalledTimes(1);
+  expect(guideCard(container)).toBeNull();
+  expect(addDialog(container)).toBeNull();
+  expect(document.activeElement).toBe(tab(container, 1)); // 沒有觸發元素：焦點回到選中的分頁
+});
+
+test('第 3 步「開始新增餐點」：記錄完成、開啟新增表單並預勾目前時段，不為目前時段跳窗', async () => {
+  const container = await open();
+  await click(guideAction(container, '下一步'));
+  await click(guideAction(container, '下一步'));
+  await click(guideAction(container, '開始新增餐點'));
+
+  expect(completeOnboarding).toHaveBeenCalledTimes(1);
+  expect(guideCard(container)).toBeNull();
+  const dialog = addDialog(container) as HTMLElement;
+  expect(dialog.querySelector('h2')?.textContent).toBe('新增餐點');
+  const checked = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+    .filter((box) => box.checked)
+    .map((box) => box.parentElement?.textContent);
+  expect(checked).toEqual(['午餐']);
+  expect(popup(container)).toBeNull();
+
+  // 取消表單之後也不跳窗
+  const cancel = Array.from(dialog.querySelectorAll('button')).find((button) => button.textContent === '取消') as HTMLElement;
+  await click(cancel);
+  expect(popup(container)).toBeNull();
+});
+
+test('引導結束後：目前時段不再跳窗（切走再切回也一樣），切到其他不足的時段仍依規則 1 跳窗一次', async () => {
+  const container = await open();
+  await click(guideAction(container, '略過引導'));
+
+  await click(tab(container, 0)); // 早餐，0 個
+  expect(popup(container)?.querySelector('h2')?.textContent).toBe('早餐還不能轉盤');
+  await click(Array.from((popup(container) as HTMLElement).querySelectorAll('button')).find((b) => b.textContent === '稍後再說') as HTMLElement);
+
+  await click(tab(container, 1)); // 回到午餐：引導已說明過，不跳窗
+  expect(popup(container)).toBeNull();
+  await click(tab(container, 0)); // 早餐這次開啟已經跳過，不再跳
+  expect(popup(container)).toBeNull();
+});
+
+test('完成記錄失敗：不擋使用者，引導照樣關閉', async () => {
+  completeOnboarding.mockResolvedValue({ ok: false, error: 'write-failed' });
+  const container = await open();
+  await click(guideAction(container, '略過引導'));
+  expect(guideCard(container)).toBeNull();
+  expect(shellInert(container)).toBe(false);
+});
+
+test('頁首「操作引導」：隨時重看，從第 1 步開始；餐點庫有餐點也可以', async () => {
+  initial = { meals: { status: 'ok', meals: LUNCH }, onboardingCompleted: true };
+  const container = await open();
+  expect(guideCard(container)).toBeNull();
+
+  guideButton(container).focus(); // 真的點擊按鈕時焦點會在按鈕上（jsdom 的 click() 不會移動焦點）
+  await click(guideButton(container));
+  expect(guideCard(container)?.querySelector('.guide-pill')?.textContent).toBe('1／3');
+  expect(shellInert(container)).toBe(true);
+  await click(guideAction(container, '下一步'));
+  expect(guideCard(container)?.querySelector('.guide-pill')?.textContent).toBe('2／3');
+
+  // 結束後再按一次：又從第 1 步開始
+  await click(guideAction(container, '略過引導'));
+  expect(document.activeElement).toBe(guideButton(container)); // 焦點回到觸發的按鈕
+  await click(guideButton(container));
+  expect(guideCard(container)?.querySelector('.guide-pill')?.textContent).toBe('1／3');
+});
+
+test('重看並結束：不觸發不足彈窗（規則 1 只在切到或開啟時判斷）', async () => {
+  initial = { meals: { status: 'ok', meals: LUNCH }, onboardingCompleted: true };
+  const container = await open();
+  await click(guideButton(container));
+  await click(guideAction(container, '略過引導'));
+  expect(popup(container)).toBeNull();
+
+  // 餐點庫是空的時也一樣：先把開啟時的彈窗關掉，重看並結束後不會再跳
+  await mounted?.unmount();
+  initial = { meals: { status: 'ok', meals: [] }, onboardingCompleted: true };
+  const second = await open();
+  await click(Array.from((popup(second) as HTMLElement).querySelectorAll('button')).find((b) => b.textContent === '稍後再說') as HTMLElement);
+  await click(guideButton(second));
+  await click(guideAction(second, '略過引導'));
+  expect(popup(second)).toBeNull();
+});
+
+test('重看時按「開始新增餐點」：開啟新增表單；完成已記錄，仍會再呼叫（main 端已完成就不重寫）', async () => {
+  initial = { meals: { status: 'ok', meals: LUNCH }, onboardingCompleted: true };
+  const container = await open();
+  await click(guideButton(container));
+  await click(guideAction(container, '下一步'));
+  await click(guideAction(container, '下一步'));
+  await click(guideAction(container, '開始新增餐點'));
+  expect(addDialog(container)).not.toBeNull();
+  expect(completeOnboarding).toHaveBeenCalledTimes(1);
+});
+
+test('轉盤轉動中「操作引導」停用，按不了', async () => {
+  initial = { meals: { status: 'ok', meals: LUNCH }, onboardingCompleted: true };
+  const container = await open();
+  await click(container.querySelector('.spin-button') as HTMLElement);
+  expect(guideButton(container).disabled).toBe(true);
+  await click(guideButton(container));
+  expect(guideCard(container)).toBeNull();
+});
