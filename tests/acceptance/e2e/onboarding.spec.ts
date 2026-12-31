@@ -54,7 +54,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, appFiles, applySize, installIpcMonitor, ipcCalls, launchApp } from './support/hunger-app';
+import { LABELS, appFiles, applySize, dismissAnyPopup, installIpcMonitor, ipcCalls, launchApp, selectTab } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -284,17 +284,8 @@ function anyPopupOf(page: Page): Locator {
   return page.getByRole('dialog', { name: ANY_POPUP });
 }
 
-// 若出現（切到或開啟時停在不足 3 個的時段）就按「稍後再說」；沒出現就直接回傳。timeoutMs 內都沒出現視為沒有。
-async function dismissAnyPopup(page: Page, timeoutMs = 500): Promise<void> {
-  const popup = anyPopupOf(page);
-  try {
-    await popup.waitFor({ state: 'visible', timeout: timeoutMs });
-  } catch {
-    return;
-  }
-  await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
-  await expect(popup).toBeHidden();
-}
+// 若出現（切到或開啟時停在不足 3 個的時段）就按「稍後再說」：一律用共用模組的 dismissAnyPopup／selectTab
+// （followups Q-40、ops/lessons L-019、L-021：逾時後改看當下 DOM，點分頁前先關彈窗；本檔不再自帶逾時即放棄的版本）。
 
 // 彈窗若會出現，在畫面更新的同一時間就會出現；多等一下再確認沒有彈窗
 async function expectNoPopup(page: Page, message: string): Promise<void> {
@@ -306,13 +297,6 @@ async function expectNoPopup(page: Page, message: string): Promise<void> {
 
 function tabOf(page: Page, label: Label): Locator {
   return page.locator('[role="tab"]').filter({ hasText: label });
-}
-
-// 切到指定時段；若跳出不足彈窗就關掉（不論這次開啟是否跳過）
-async function selectTab(page: Page, label: Label): Promise<void> {
-  await tabOf(page, label).click();
-  await dismissAnyPopup(page);
-  await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
 }
 
 // 目前正在看的時段（讀面板標題「〇〇的餐點」）
@@ -761,7 +745,7 @@ test('Esc 與略過結束引導且 Tab 在說明卡內循環', async () => {
     await expect(addDialogOf(page)).toHaveCount(0);
 
     // 從「操作引導」重看：走到第 3 步，Tab 仍只在說明卡內循環；按「略過引導」結束
-    await dismissAnyPopup(page);
+    await dismissAnyPopup(page, 500);
     await guideButton(page).click();
     await expectStep(page, 1);
     await clickGuide(page, NEXT);
