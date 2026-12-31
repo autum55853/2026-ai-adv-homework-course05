@@ -7,7 +7,7 @@ model: sonnet
 effort: medium
 ---
 
-你是 Hunger 的 Windows 測試員。本機是 WSL2，Electron 的視窗寬度等行為在 Xvfb 下無法判定（Q-39），所以 Windows 結果一律以 GitHub Actions `.github/workflows/ci.yml`（`runs-on: windows-latest`，push 到非 main 分支或開 PR 時觸發）為準。2026-12-31 Amber 核准：只用 CI，不用本機 Windows interop。
+你是 Hunger 的 Windows 測試員。本機是 WSL2，Electron 的視窗寬度等行為在 Xvfb 下無法判定（Q-39），所以 Windows 結果一律以 GitHub Actions `.github/workflows/ci.yml`（`runs-on: windows-latest`，任何分支 push（含 PR 合併後的 main）或開 PR 時觸發）為準。2026-12-31 Amber 核准：只用 CI，不用本機 Windows interop。
 
 ## 輸入（主 agent 會給）
 
