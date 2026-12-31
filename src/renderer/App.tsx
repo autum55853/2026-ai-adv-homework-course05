@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AddMealDialog } from './AddMealDialog';
 import { MealListPanel } from './MealListPanel';
+import { NotEnoughDialog } from './NotEnoughDialog';
 import { PeriodTabs } from './PeriodTabs';
 import { ResultArea } from './ResultArea';
 import type { SpinPhase } from './ResultArea';
 import { Wheel } from './Wheel';
+import { useNotEnoughPopup } from './use-not-enough-popup';
 import type { Meal } from '../shared/hunger-api';
-import { MIN_MEALS_PER_PERIOD, PERIODS, PERIOD_LABELS, periodAt } from '../shared/period';
+import { PERIODS, PERIOD_LABELS, missingMeals, periodAt } from '../shared/period';
 import type { Period } from '../shared/period';
 import { pickIndex, spinDelta } from '../shared/wheel';
 
@@ -52,6 +54,14 @@ export function App() {
   const closeDialog = useCallback(() => setAdding(false), []);
   const [wheel, setWheel] = useState<WheelState>(() => freshWheel(''));
   const spinButtonRef = useRef<HTMLButtonElement>(null);
+  // 結果區的「新增〇〇餐點」（只在不足 3 個時存在）與選中的分頁，表單與彈窗關閉後的焦點用（契約 §7.6）
+  const resultAddRef = useRef<HTMLButtonElement>(null);
+  const selectedTabRef = useRef<HTMLButtonElement>(null);
+  // 這次開啟時預選的時段：餐點庫載入完成、主畫面第一次出現時，用它判斷要不要跳窗
+  const openedAt = useRef(selected);
+  // 目前這張新增表單是從彈窗或結果區的「新增〇〇餐點」開的：關閉後焦點要到結果區（不足時是同一顆按鈕，補滿後是「轉盤！」）
+  const refocusResult = useRef(false);
+  const { open: popupPeriod, arrive, dismiss } = useNotEnoughPopup();
 
   // 轉完後（轉動結束或減少動畫直接顯示結果）把焦點留在轉盤按鈕：轉動中按鈕停用會讓焦點掉回 body，
   // 鍵盤使用者才不用重頭 Tab。焦點在別的控制項上時不搶。結果點擊區的焦點屬 #22。
@@ -61,17 +71,32 @@ export function App() {
     if (document.activeElement === document.body || document.activeElement === button) button.focus();
   }, [wheel.phase]);
 
+  // 表單關閉後，從彈窗或結果區開的那次把焦點放到結果區：還不足 3 個時是「新增〇〇餐點」，
+  // 這次新增讓該時段補到 3 個、按鈕已消失時是可以按的「轉盤！」（缺口 (b)）。從清單標題開的表單由表單自己把焦點還給那顆按鈕。
+  useEffect(() => {
+    if (adding || !refocusResult.current) return;
+    refocusResult.current = false;
+    ((resultAddRef.current ?? spinButtonRef.current) as HTMLButtonElement).focus();
+  }, [adding]);
+
   useEffect(() => {
     let active = true;
     void window.hunger.getInitialState().then((result) => {
       if (!active) return;
       // 讀不到（含主程序判定的讀取失敗狀態）一律不當成空餐點庫；錯誤畫面屬 #25
-      setLibrary(result.ok && result.meals.status === 'ok' ? { status: 'ready', meals: result.meals.meals } : { status: 'unreadable' });
+      if (!result.ok || result.meals.status !== 'ok') {
+        setLibrary({ status: 'unreadable' });
+        return;
+      }
+      const { meals } = result.meals;
+      setLibrary({ status: 'ready', meals });
+      // 開啟時就停在不足 3 個的時段：主畫面出現的同時跳窗一次（Issue #14 規則 1）
+      arrive(openedAt.current, countByPeriod(meals)[openedAt.current]);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [arrive]);
 
   if (library.status === 'loading') return null;
 
@@ -87,6 +112,7 @@ export function App() {
 
   const { meals } = library;
   const inPeriod = meals.filter((meal) => meal.periods.includes(selected));
+  const counts = countByPeriod(meals);
 
   // 換時段或這個時段的餐點變動：轉盤回到未轉過（在 render 中調整狀態，不會先畫出舊結果）
   const wheelKey = `${selected}:${inPeriod.map((meal) => meal.id).join(',')}`;
@@ -113,6 +139,18 @@ export function App() {
     setWheel((state) => (state.phase === 'spinning' ? { ...state, phase: 'done' } : state));
   }
 
+  // 切換時段：這次開啟第一次切到、且當下不足 3 個的時段才跳窗（規則 1）；已經跳過或足夠的只看頁內提示
+  function selectPeriod(period: Period) {
+    setSelected(period);
+    arrive(period, counts[period]);
+  }
+
+  // fromResult：從彈窗或結果區的按鈕開的表單，關閉後焦點到結果區；從清單標題開的不是
+  function openAdd(fromResult: boolean) {
+    refocusResult.current = fromResult;
+    setAdding(true);
+  }
+
   async function addMeal(name: string, periods: Period[]): Promise<boolean> {
     const result = await window.hunger.addMeal(name, periods);
     // 記憶體中的餐點庫只在 main 回報寫入成功後才更新（SEC-C #3）；失敗的畫面處理屬 #19
@@ -124,7 +162,7 @@ export function App() {
 
   return (
     <>
-      <div className="app-shell" inert={adding}>
+      <div className="app-shell" inert={adding || popupPeriod !== null}>
         <header className="app-header">
           <div className="brand">
             <span className="brand-logo">
@@ -135,7 +173,7 @@ export function App() {
               <p className="brand-subtitle">現在吃什麼</p>
             </div>
           </div>
-          <PeriodTabs selected={selected} counts={countByPeriod(meals)} onSelect={setSelected} disabled={spinning} />
+          <PeriodTabs selected={selected} counts={counts} onSelect={selectPeriod} disabled={spinning} selectedTabRef={selectedTabRef} />
           {/* 點擊行為屬 #21，本 Issue 只放出按鈕（可聚焦、暫時沒有動作；轉動中停用） */}
           <button type="button" className="control guide-button" disabled={spinning}>
             <CircleHelp aria-hidden="true" size={20} strokeWidth={2} />
@@ -160,14 +198,28 @@ export function App() {
               periodLabel={PERIOD_LABELS[selected]}
               phase={current.phase}
               resultName={current.phase === 'done' ? inPeriod[current.index as number].name : null}
-              canSpin={inPeriod.length >= MIN_MEALS_PER_PERIOD}
+              missing={missingMeals(inPeriod.length)}
               onSpin={spin}
+              onAdd={() => openAdd(true)}
               spinButtonRef={spinButtonRef}
+              addButtonRef={resultAddRef}
             />
           </div>
-          <MealListPanel period={selected} meals={inPeriod} onAdd={() => setAdding(true)} addDisabled={spinning} />
+          <MealListPanel period={selected} meals={inPeriod} onAdd={() => openAdd(false)} addDisabled={spinning} />
         </main>
       </div>
+      {popupPeriod !== null && (
+        <NotEnoughDialog
+          periodLabel={PERIOD_LABELS[popupPeriod]}
+          count={counts[popupPeriod]}
+          onLater={dismiss}
+          onAdd={() => {
+            dismiss();
+            openAdd(true);
+          }}
+          fallbackFocusRef={selectedTabRef}
+        />
+      )}
       {adding && <AddMealDialog initialPeriod={selected} meals={meals} onSubmit={addMeal} onClose={closeDialog} />}
     </>
   );

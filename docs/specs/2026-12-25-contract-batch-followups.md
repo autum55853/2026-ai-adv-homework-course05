@@ -680,13 +680,15 @@
 
 > 來源：`feat/14-spin-guard`（commit `8500cc8`、`824bd1c`、`bf0c52b`，已 push；尚未合併）、資安檢查通過（`docs/security/2026-12-30-pr-14-spin-guard.md`，在該分支上）。依 CLAUDE.md 規則 7：屬於 QA／Spec／Amber 的項目不由 Engineer 繞過關卡，記為待回填，換階段時一併交接。編號接續 §8（Q-35、S-21）：Q-36、Q-37、S-22。其餘為下游提醒與 Amber 事項，不編號。
 
-- [ ] **Q-36**（QA；#14 測試 19 項舊驗收測試不處理不足彈窗）
+- [x] **Q-36**（QA；#14 測試 19 項舊驗收測試不處理不足彈窗）
+  - **結案（2026-12-31，`cbc671b`）**：Amber 核准退回 QA（L-019）。QA export 共用 `selectTab`，add-meal／persistence／spin 改用共用版；period-tabs 兩項與 persistence「main 端拒絕」（reload 後彈窗已在）補 `dismissAnyPopup`；未刪改斷言、未 skip。xvfb 實跑 52 項過 50 項，剩 2 紅為 Q-37。「19 項」實為下列 18 項加 `add-meal.spec.ts:816`（屬 Q-37）。資安紀錄 `docs/security/2026-12-31-pr-14-spin-guard-q36.md`。
   - 問題：這 19 項的本地 `selectTab` 只點分頁，不處理 #14 新增的「不足彈窗」。彈窗開啟時 `.app-shell` 為 inert，點擊報 `element is inert`。
   - 位置（`tests/acceptance/e2e/`）：`add-meal.spec.ts` 10 項（`:232`、`:294`、`:344`、`:414`、`:450`、`:490`、`:550`、`:609`、`:654`、`:713`）、`period-tabs.spec.ts` 2 項（`:167`、`:260`）、`persistence.spec.ts` 4 項（`:238`、`:300`、`:371`、`:444`）、`spin.spec.ts` 2 項（`:430`、`:664`）；`add-meal.spec.ts:816` 另列（見 Q-37）。
   - 建議：共用的 `support/hunger-app.ts` 已 export `dismissAnyPopup`（`:224`）；會關彈窗的 `selectTab`（`:236`）**沒有 export**，要改用共用版得先 export。各 spec 也可在本地 `selectTab` 後呼叫 `dismissAnyPopup`。
   - 證據：Engineer 暫時關掉彈窗後，35 項中 34 項通過。
-  - 狀態：**待 Amber 決定是否退回 QA**（`ops/lessons.md` 規則：退回須寫明原因並記入 lessons）。Engineer 不得修改 `tests/acceptance/`。
-- [ ] **Q-37**（QA／Amber Windows 實跑；L-010 第 4 類）
+  - 狀態：~~待 Amber 決定是否退回 QA~~ → Amber 2026-12-31 核准退回（L-019），QA 已修（見上方結案）。Engineer 不得修改 `tests/acceptance/`。
+- [x] **Q-37**（QA／Amber Windows 實跑；L-010 第 4 類）
+  - **結案（2026-12-31）**：Amber 在 Windows 實跑 `add-meal.spec.ts:811`（原 `:816`）與 `not-enough.spec.ts:834`（測試宣告行；失敗斷言在 `:852`，該檔未改過）兩項皆通過；Xvfb 紅燈確認為環境差異。注意：Windows 實跑前須重新 `npm run build`（Playwright 跑 `out/`，首次因舊 build 全紅）。
   - `not-enough.spec.ts:852`（AC-9）斷言視窗縮小後 renderer 寬度 < 480，Xvfb 沒有視窗管理員，得 480。
   - `add-meal.spec.ts:816` 彈窗關閉後仍失敗（同檔 `:903` 有同樣斷言）；原因為**推測、未實證**。
   - 需在 Windows 實跑確認。

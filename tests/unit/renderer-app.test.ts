@@ -35,10 +35,27 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function openAt(hour: number, minute: number) {
+// 開啟時停在不足 3 個的時段會跳出彈窗（#14）。與彈窗無關的測試用「稍後再說」把它關掉，再往下測。
+function popupOf(container: HTMLElement): HTMLElement | null {
+  return container.querySelector('.dialog-popup');
+}
+
+async function dismissPopup(container: HTMLElement) {
+  const later = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((button) => button.textContent === '稍後再說');
+  if (later !== undefined) await click(later);
+}
+
+// 點分頁；若這次切換跳出不足彈窗，與彈窗無關的測試把它關掉
+async function clickTab(container: HTMLElement, tab: HTMLElement) {
+  await click(tab);
+  await dismissPopup(container);
+}
+
+async function openAt(hour: number, minute: number, options: { keepPopup?: boolean } = {}) {
   vi.setSystemTime(new Date(2026, 11, 23, hour, minute));
   mounted = await mount(createElement(App));
   const tabs = Array.from(mounted.container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  if (options.keepPopup !== true) await dismissPopup(mounted.container);
   return { container: mounted.container, tabs };
 }
 
@@ -92,7 +109,7 @@ test('點擊其他分頁後，該分頁變成選中、清單標題改為該時�
   const { container, tabs } = await openAt(12, 0);
   expect(selectedTabLabels(tabs)).toEqual(['午餐']);
 
-  await click(tabs[3]);
+  await clickTab(container, tabs[3]);
 
   expect(selectedTabLabels(tabs)).toEqual(['宵夜']);
   expect(container.querySelector('h2')?.textContent).toBe('宵夜的餐點');
@@ -108,7 +125,7 @@ test('方向鍵到頭循環只移動焦點，Enter 才選取', async () => {
   expect(container.querySelector('h2')?.textContent).toBe('午餐的餐點');
 
   // 瀏覽器會把 Enter／Space 轉成 button 的 click；jsdom 不會，所以這裡直接 click 代表選取
-  await click(tabs[0]);
+  await clickTab(container, tabs[0]);
   expect(selectedTabLabels(tabs)).toEqual(['早餐']);
 });
 
@@ -188,9 +205,9 @@ test('已儲存的餐點出現在勾選的時段：徽章計數、清單依建�
   expect(rows(container)).toEqual(['滷肉飯午餐晚餐', '水餃早餐午餐晚餐宵夜']);
   expect(container.querySelector('.meal-panel-subtitle')?.textContent).toBe('2 個・依新增時間排序');
 
-  await click(tabs[0]);
+  await clickTab(container, tabs[0]);
   expect(rows(container)).toEqual(['蛋餅早餐', '水餃早餐午餐晚餐宵夜']);
-  await click(tabs[3]);
+  await clickTab(container, tabs[3]);
   expect(rows(container)).toEqual(['水餃早餐午餐晚餐宵夜']);
 });
 
@@ -209,7 +226,7 @@ test.each([
 
 test('按「新增餐點」開啟表單：預勾目前時段、背景 inert；取消後關閉、背景恢復、焦點回到按鈕且沒有新增', async () => {
   const { container, tabs } = await openAt(12, 0);
-  await click(tabs[2]); // 晚餐
+  await clickTab(container, tabs[2]); // 晚餐
   const trigger = addButton(container);
   trigger.focus();
   expect(container.querySelector('[role="dialog"]')).toBeNull();
@@ -245,9 +262,9 @@ test('新增成功：呼叫 addMeal（名稱、時段 id），清單與計數即
   expect(rows(container)).toEqual(['牛肉麵午餐晚餐']);
   expect(badges(container)).toEqual(['0', '1', '1', '0']);
   expect(container.querySelector('.meal-panel-subtitle')?.textContent).toBe('1 個・依新增時間排序');
-  await click(tabs[2]);
+  await clickTab(container, tabs[2]);
   expect(rows(container)).toEqual(['牛肉麵午餐晚餐']);
-  await click(tabs[0]);
+  await clickTab(container, tabs[0]);
   expect(rows(container)).toEqual([]);
 });
 
@@ -322,9 +339,9 @@ test.each([[0], [1], [2]])('目前時段只有 %i 個：「轉盤！」停用、
 });
 
 test('只計算勾選目前時段的餐點：其他時段的餐點不上轉盤', async () => {
-  const { labels, tabs } = await openLunch([...LUNCH_MEALS, meal('4', '鍋貼', ['dinner']), meal('5', '水餃', ['lunch', 'dinner'])]);
+  const { labels, tabs, container } = await openLunch([...LUNCH_MEALS, meal('4', '鍋貼', ['dinner']), meal('5', '水餃', ['lunch', 'dinner'])]);
   expect(labels()).toEqual(['牛肉麵', '滷肉飯', '排骨飯', '水餃']);
-  await click(tabs[2]); // 晚餐：鍋貼、水餃，不足 3 個
+  await clickTab(container, tabs[2]); // 晚餐：鍋貼、水餃，不足 3 個
   expect(labels()).toEqual([]);
 });
 
@@ -511,7 +528,7 @@ test('切換時段：轉盤回到未轉過（結果、加粗、角度都清掉�
   await endTransition(disc());
   expect(announcer()).toBe('午餐就吃：滷肉飯');
 
-  await click(tabs[2]); // 晚餐
+  await clickTab(container, tabs[2]); // 晚餐
   expect(labels()).toEqual(['鍋貼', '水餃', '牛排']);
   expect(announcer()).toBe('');
   expect(container.querySelector('.result-name')).toBeNull();
@@ -520,7 +537,7 @@ test('切換時段：轉盤回到未轉過（結果、加粗、角度都清掉�
   expect(disc().classList.contains('wheel-disc-spinning')).toBe(false);
   expect(spinButton().textContent).toBe('轉盤！');
 
-  await click(tabs[1]); // 回午餐
+  await clickTab(container, tabs[1]); // 回午餐
   expect(announcer()).toBe('');
   expect(spinButton().textContent).toBe('轉盤！');
   expect(disc().style.transform).toBe('rotate(0deg)');
@@ -569,4 +586,253 @@ test('13 個以上餐點：圓盤照畫、不寫名稱（扇區字級分級與�
   expect(container.querySelectorAll('.wheel-sector')).toHaveLength(13);
   expect(wheel().getAttribute('aria-label')).toBe('午餐轉盤，13 個餐點');
   expect(spinButton().disabled).toBe(false);
+});
+
+// ---------- 不足 3 個（#14） ----------
+
+const shellInert = (container: HTMLElement) => container.querySelector('.app-shell')?.hasAttribute('inert');
+const cardNeed = (container: HTMLElement) => container.querySelector('.not-enough-need')?.textContent ?? null;
+const cardAdd = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('.not-enough-add');
+const pendingRows = (container: HTMLElement) => Array.from(container.querySelectorAll('.meal-row-pending')).map((row) => row.textContent);
+const popupButton = (container: HTMLElement, label: string) =>
+  Array.from((popupOf(container) as HTMLElement).querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === label) as HTMLButtonElement;
+const withMeals = (meals: Meal[]) => {
+  state = { ok: true, meals: { status: 'ok', meals } };
+};
+const lunchMeals = (count: number) => LUNCH_MEALS.slice(0, count);
+
+test('開啟時停在不足 3 個的時段：主畫面出現的同時跳窗，內容依目前數量；主要按鈕預設焦點、背景 inert', async () => {
+  withMeals(lunchMeals(2));
+  const { container } = await openAt(12, 0, { keepPopup: true });
+
+  const popup = popupOf(container) as HTMLElement;
+  expect(popup.getAttribute('role')).toBe('dialog');
+  expect(popup.querySelector('h2')?.textContent).toBe('午餐還不能轉盤');
+  expect(popup.querySelector('.popup-text')?.textContent).toBe('每個時段至少需要 3 個餐點才能轉盤。午餐目前有 2 個餐點。');
+  expect(popup.querySelector('.shortfall-need')?.textContent).toBe('還差 1 個');
+  expect(popup.querySelector('.shortfall-hint')?.textContent).toBe('新增的餐點會預先勾選「午餐」');
+  expect(document.activeElement).toBe(popupButton(container, '新增午餐餐點'));
+  expect(shellInert(container)).toBe(true);
+  expect(container.querySelectorAll('.dialog-popup')).toHaveLength(1);
+});
+
+test('開啟時已經足夠（3 個以上）：不跳窗；餐點庫讀不到時也不跳窗', async () => {
+  withMeals(lunchMeals(3));
+  const enough = await openAt(12, 0, { keepPopup: true });
+  expect(popupOf(enough.container)).toBeNull();
+  expect(shellInert(enough.container)).toBe(false);
+  await mounted?.unmount();
+
+  state = { ok: true, meals: { status: 'unreadable' } };
+  const unreadable = await openAt(12, 0, { keepPopup: true });
+  expect(popupOf(unreadable.container)).toBeNull();
+  expect(unreadable.container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test.each([['稍後再說'], ['✕'], ['Esc']])('開啟時跳出的彈窗以「%s」關閉：頁內提示常駐，背景恢復，焦點回到選中的分頁', async (how) => {
+  withMeals(lunchMeals(1));
+  const { container, tabs } = await openAt(12, 0, { keepPopup: true });
+  expect(document.activeElement).toBe(popupButton(container, '新增午餐餐點'));
+
+  if (how === '稍後再說') await click(popupButton(container, '稍後再說'));
+  else if (how === '✕') await click(container.querySelector('.dialog-popup button[aria-label="關閉"]') as HTMLButtonElement);
+  else await keydown(document.body, 'Escape');
+
+  expect(popupOf(container)).toBeNull();
+  expect(shellInert(container)).toBe(false);
+  expect(document.activeElement).toBe(tabs[1]);
+  expect(cardNeed(container)).toBe('還差 2 個');
+  expect(container.querySelector<HTMLButtonElement>('.spin-button')?.disabled).toBe(true);
+});
+
+test('第一次切到不足 3 個的時段才跳窗，關閉後焦點回到使用者點的分頁；同一時段之後只有頁內提示', async () => {
+  withMeals([...LUNCH_MEALS, meal('4', '鍋貼', ['dinner'])]);
+  const { container, tabs } = await openAt(12, 0, { keepPopup: true });
+  expect(popupOf(container)).toBeNull(); // 午餐 3 個，開啟時不跳
+
+  tabs[2].focus(); // 使用者按下分頁時，焦點在那個分頁上
+  await click(tabs[2]);
+  expect(popupOf(container)?.querySelector('h2')?.textContent).toBe('晚餐還不能轉盤');
+  expect(popupOf(container)?.querySelector('.popup-text')?.textContent).toContain('晚餐目前有 1 個餐點');
+  expect(popupOf(container)?.querySelector('.shortfall-need')?.textContent).toBe('還差 2 個');
+  await keydown(document.body, 'Escape');
+  expect(popupOf(container)).toBeNull();
+  expect(document.activeElement).toBe(tabs[2]);
+  expect(cardNeed(container)).toBe('還差 2 個');
+
+  await click(tabs[1]); // 午餐：足夠，不跳
+  expect(popupOf(container)).toBeNull();
+  expect(cardNeed(container)).toBeNull();
+  await click(tabs[2]); // 晚餐第二次：只有頁內提示
+  expect(popupOf(container)).toBeNull();
+  expect(cardNeed(container)).toBe('還差 2 個');
+  await click(tabs[2]); // 按已選中的分頁：什麼也不會發生
+  expect(popupOf(container)).toBeNull();
+});
+
+test('各時段各跳一次：開啟時停在的時段切回來也不再跳；新的一次開啟重新計算（彈窗記錄只在記憶體）', async () => {
+  withMeals([]);
+  const { container, tabs } = await openAt(12, 0, { keepPopup: true });
+  expect(popupOf(container)?.querySelector('h2')?.textContent).toBe('午餐還不能轉盤');
+  await click(popupButton(container, '稍後再說'));
+
+  await click(tabs[2]);
+  expect(popupOf(container)?.querySelector('h2')?.textContent).toBe('晚餐還不能轉盤');
+  await click(popupButton(container, '稍後再說'));
+  await click(tabs[1]); // 午餐：開啟時已跳過
+  await click(tabs[2]); // 晚餐：已跳過
+  expect(popupOf(container)).toBeNull();
+  await click(tabs[3]); // 宵夜：第一次
+  expect(popupOf(container)?.querySelector('h2')?.textContent).toBe('宵夜還不能轉盤');
+  await click(popupButton(container, '稍後再說'));
+
+  await mounted?.unmount(); // 關閉 App 再開啟
+  mounted = undefined;
+  const reopened = await openAt(12, 0, { keepPopup: true });
+  expect(popupOf(reopened.container)?.querySelector('h2')?.textContent).toBe('午餐還不能轉盤');
+});
+
+test('彈窗的「新增〇〇餐點」：彈窗關閉、新增表單預勾該時段；取消後不再跳窗，焦點到結果區的「新增〇〇餐點」（U-05）', async () => {
+  withMeals([...lunchMeals(3), meal('4', '鍋貼', ['dinner'])]);
+  const { container, tabs } = await openAt(12, 0, { keepPopup: true });
+  tabs[2].focus();
+  await click(tabs[2]);
+  await click(popupButton(container, '新增晚餐餐點'));
+
+  expect(popupOf(container)).toBeNull();
+  const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+  expect(dialog.querySelector('h2')?.textContent).toBe('新增餐點');
+  expect(Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).map((box) => box.checked)).toEqual([false, false, true, false]);
+  expect(container.querySelector('h2.meal-panel-title')?.textContent).toBe('晚餐的餐點'); // 沒有切換時段
+
+  await keydown(document.body, 'Escape');
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(cardAdd(container));
+  expect(cardNeed(container)).toBe('還差 2 個');
+  expect(addMeal).not.toHaveBeenCalled();
+});
+
+test('新增後該時段仍不足：焦點在結果區的「新增〇〇餐點」；補到第 3 個後按鈕消失，焦點移到可以按的「轉盤！」（缺口 (b)）', async () => {
+  let next = 0;
+  addMeal = vi.fn(async (name, periods) => ({ ok: true, meal: meal(`new-${(next += 1)}`, name, periods) }));
+  withMeals(lunchMeals(1));
+  const { container } = await openAt(12, 0, { keepPopup: true });
+  const addOne = async (name: string, openWith: () => Promise<void>) => {
+    await openWith();
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    await type(dialog.querySelector('input[type="text"]') as HTMLInputElement, name);
+    await click(dialog.querySelector('button[type="submit"]') as HTMLButtonElement);
+  };
+
+  // 從彈窗新增第 2 個：仍不足
+  await addOne('燒餅', () => click(popupButton(container, '新增午餐餐點')));
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(cardNeed(container)).toBe('還差 1 個');
+  expect(pendingRows(container)).toEqual(['還需要第 3 個餐點']);
+  expect(document.activeElement).toBe(cardAdd(container));
+  expect(popupOf(container)).toBeNull(); // 新增後不跳窗
+
+  // 從結果區的按鈕新增第 3 個：補滿
+  await addOne('飯糰', () => click(cardAdd(container) as HTMLButtonElement));
+  expect(cardAdd(container)).toBeNull();
+  expect(cardNeed(container)).toBeNull();
+  const spin = container.querySelector('.spin-button') as HTMLButtonElement;
+  expect(spin.disabled).toBe(false);
+  expect(spin.textContent).toBe('轉盤！');
+  expect(spin.hasAttribute('aria-describedby')).toBe(false);
+  expect(document.activeElement).toBe(spin);
+  expect(popupOf(container)).toBeNull();
+  expect(pendingRows(container)).toEqual([]);
+  expect(Array.from(container.querySelectorAll('[data-testid="wheel-sector-label"]')).map((label) => label.textContent)).toEqual(['牛肉麵', '燒餅', '飯糰']);
+  expect(container.querySelector('.wheel-empty')).toBeNull();
+});
+
+test('補到第 3 個：從彈窗開的表單也是焦點到「轉盤！」', async () => {
+  withMeals(lunchMeals(2));
+  const { container } = await openAt(12, 0, { keepPopup: true });
+  await click(popupButton(container, '新增午餐餐點'));
+  const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+  await type(dialog.querySelector('input[type="text"]') as HTMLInputElement, '燒餅');
+  await click(dialog.querySelector('button[type="submit"]') as HTMLButtonElement);
+
+  expect(cardAdd(container)).toBeNull();
+  expect(document.activeElement).toBe(container.querySelector('.spin-button'));
+  expect((container.querySelector('.spin-button') as HTMLButtonElement).disabled).toBe(false);
+});
+
+test('從清單標題的「新增餐點」開啟的表單不受影響：關閉後焦點回到那顆按鈕，即使補到第 3 個', async () => {
+  withMeals(lunchMeals(2));
+  const { container } = await openAt(12, 0);
+  const trigger = addButton(container);
+  trigger.focus();
+  await click(trigger);
+  const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+  await type(dialog.querySelector('input[type="text"]') as HTMLInputElement, '燒餅');
+  await click(dialog.querySelector('button[type="submit"]') as HTMLButtonElement);
+
+  expect(cardAdd(container)).toBeNull(); // 補滿了
+  expect(document.activeElement).toBe(trigger);
+});
+
+test('結果區的「新增〇〇餐點」開啟表單後取消：焦點回到同一顆按鈕', async () => {
+  withMeals(lunchMeals(1));
+  const { container } = await openAt(12, 0);
+  const trigger = cardAdd(container) as HTMLButtonElement;
+  trigger.focus();
+  await click(trigger);
+  expect(container.querySelector('[role="dialog"] h2')?.textContent).toBe('新增餐點');
+  await keydown(document.body, 'Escape');
+  expect(document.activeElement).toBe(trigger);
+});
+
+test.each([[0], [1], [2]])('頁內提示（%i 個）：結果區白卡、轉盤佔位、清單提示都依數量顯示', async (count) => {
+  withMeals(lunchMeals(count));
+  const { container } = await openAt(12, 0);
+
+  expect(container.querySelector('.not-enough-title')?.textContent).toBe('至少需要 3 個餐點才能轉盤');
+  expect(cardNeed(container)).toBe(`還差 ${3 - count} 個`);
+  expect(cardAdd(container)?.textContent).toBe('新增午餐餐點');
+  const spin = container.querySelector('.spin-button') as HTMLButtonElement;
+  expect(spin.disabled).toBe(true);
+  expect(container.querySelector('.spin-reason')?.textContent).toBe(`還差 ${3 - count} 個才能轉`);
+  expect(spin.getAttribute('aria-describedby')).toBe(container.querySelector('.spin-reason')?.id);
+  expect(container.querySelector('.wheel-empty-text')?.textContent).toBe(`午餐目前 ${count} 個餐點`);
+  expect(container.querySelector('[aria-roledescription="轉盤"]')?.getAttribute('aria-label')).toBe(`午餐轉盤，${count} 個餐點`);
+  expect(pendingRows(container)).toEqual({ 0: [], 1: ['還需要第 2 個餐點', '還需要第 3 個餐點'], 2: ['還需要第 3 個餐點'] }[count]);
+  expect(container.textContent?.includes('這個時段還沒有餐點')).toBe(count === 0);
+});
+
+test('補滿第 3 個後提示立即消失、轉盤顯示扇區、「轉盤！」可按，不用切換時段（US-06 AC4）', async () => {
+  withMeals(lunchMeals(2));
+  const { container } = await openAt(12, 0);
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  await click(cardAdd(container) as HTMLButtonElement);
+  const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+  await type(dialog.querySelector('input[type="text"]') as HTMLInputElement, '燒餅');
+  await click(dialog.querySelector('button[type="submit"]') as HTMLButtonElement);
+
+  expect(container.querySelector('.not-enough-title')).toBeNull();
+  expect(container.querySelector('.spin-reason')).toBeNull();
+  expect(container.querySelector('.wheel-empty-text')).toBeNull();
+  const spin = container.querySelector('.spin-button') as HTMLButtonElement;
+  expect(spin.disabled).toBe(false);
+  await click(spin);
+  expect(random).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('.wheel-disc-spinning')).not.toBeNull();
+});
+
+test('從足夠的時段切到不足的時段顯示提醒，切回來可以正常轉盤（US-06 AC7）', async () => {
+  withMeals([...LUNCH_MEALS, meal('4', '鍋貼', ['dinner'])]);
+  const { container, tabs } = await openAt(12, 0);
+  expect(cardNeed(container)).toBeNull();
+  expect((container.querySelector('.spin-button') as HTMLButtonElement).disabled).toBe(false);
+
+  await clickTab(container, tabs[2]);
+  expect(cardNeed(container)).toBe('還差 2 個');
+  expect((container.querySelector('.spin-button') as HTMLButtonElement).disabled).toBe(true);
+
+  await clickTab(container, tabs[1]);
+  expect(cardNeed(container)).toBeNull();
+  expect((container.querySelector('.spin-button') as HTMLButtonElement).disabled).toBe(false);
+  expect(container.querySelector('.spin-reason')).toBeNull();
 });

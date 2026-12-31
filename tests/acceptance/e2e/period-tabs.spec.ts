@@ -16,7 +16,7 @@
 //  - 時間以 Playwright `page.clock` 控制（Issue 與 docs 契約：renderer 以 `Date` 取得時間）。
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import { LABELS, closeApp, dismissAnyPopup, launchApp } from './support/hunger-app';
 import type { Label } from './support/hunger-app';
 
 // Issue 規定的顏色（docs/design/README.md §3.1）換算成瀏覽器 computed style 的格式
@@ -174,6 +174,7 @@ test('點擊與鍵盤都能切換時段', async () => {
     // --- 滑鼠：依打散的順序點過四個分頁（含目前預選的那個），每次只有被點的分頁選中，面板標題跟著改 ---
     for (const label of ['晚餐', '早餐', '宵夜', '午餐', '晚餐'] as const) {
       await tabOf(page, label).click();
+      await dismissAnyPopup(page, 500);
       await expectSelected(page, label);
       await expectPanelTitle(page, label);
     }
@@ -181,6 +182,7 @@ test('點擊與鍵盤都能切換時段', async () => {
     // --- 鍵盤：左右方向鍵移動、Enter／Space 選取 ---
     // 先以滑鼠回到早餐（焦點留在早餐分頁），再用鍵盤依序走到其他分頁。
     await tabOf(page, '早餐').click();
+    await dismissAnyPopup(page, 500);
     await expectSelected(page, '早餐');
     await expect(tabOf(page, '早餐')).toBeFocused();
 
@@ -188,6 +190,7 @@ test('點擊與鍵盤都能切換時段', async () => {
     await page.keyboard.press('ArrowRight');
     await expect(tabOf(page, '午餐')).toBeFocused();
     await page.keyboard.press('Enter');
+    await dismissAnyPopup(page, 500);
     await expectSelected(page, '午餐');
     await expectPanelTitle(page, '午餐');
 
@@ -195,6 +198,7 @@ test('點擊與鍵盤都能切換時段', async () => {
     await page.keyboard.press('ArrowRight');
     await expect(tabOf(page, '晚餐')).toBeFocused();
     await page.keyboard.press('Space');
+    await dismissAnyPopup(page, 500);
     await expectSelected(page, '晚餐');
     await expectPanelTitle(page, '晚餐');
 
@@ -202,6 +206,7 @@ test('點擊與鍵盤都能切換時段', async () => {
     await page.keyboard.press('ArrowRight');
     await expect(tabOf(page, '宵夜')).toBeFocused();
     await page.keyboard.press('Enter');
+    await dismissAnyPopup(page, 500);
     await expectSelected(page, '宵夜');
     await expectPanelTitle(page, '宵夜');
 
@@ -211,6 +216,7 @@ test('點擊與鍵盤都能切換時段', async () => {
     await page.keyboard.press('ArrowLeft');
     await expect(tabOf(page, '午餐')).toBeFocused();
     await page.keyboard.press('Space');
+    await dismissAnyPopup(page, 500);
     await expectSelected(page, '午餐');
     await expectPanelTitle(page, '午餐');
   } finally {
@@ -268,6 +274,7 @@ test('空餐點庫時四個徽章皆為 0 且為錯誤樣式', async () => {
     // 確保選中與未選中的分頁都是「0 + 錯誤樣式」。
     for (const current of LABELS) {
       await tabOf(page, current).click();
+      await dismissAnyPopup(page, 500);
       await expectSelected(page, current);
 
       for (const label of LABELS) {

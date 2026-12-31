@@ -1,5 +1,5 @@
 import { CircleAlert } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, Ref } from 'react';
 import { MIN_MEALS_PER_PERIOD, PERIOD_LABELS, PERIODS } from '../shared/period';
 import type { Period } from '../shared/period';
 
@@ -9,6 +9,8 @@ interface PeriodTabsProps {
   onSelect: (period: Period) => void;
   // 轉盤轉動中四個分頁都用原生 disabled 停用（契約 §7.1.2）
   disabled?: boolean;
+  // 指到目前選中的分頁：彈窗關閉後焦點在沒有觸發元素時回到它（契約 §7.6）
+  selectedTabRef?: Ref<HTMLButtonElement>;
 }
 
 // 計數徽章：帶 data-testid 的元素本身就是徽章（契約 §7.2）。數量不足時套錯誤樣式並放一個 SVG 圖示，
@@ -24,7 +26,7 @@ function CountBadge({ count }: { count: number }) {
 }
 
 // 時段分頁（契約 §7.2）：roving tabindex；←／→ 只移動焦點並在兩端循環（U-02），Enter／Space 由 button 的 click 選取。
-export function PeriodTabs({ selected, counts, onSelect, disabled = false }: PeriodTabsProps) {
+export function PeriodTabs({ selected, counts, onSelect, disabled = false, selectedTabRef }: PeriodTabsProps) {
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (step === 0) return;
@@ -39,6 +41,7 @@ export function PeriodTabs({ selected, counts, onSelect, disabled = false }: Per
       {PERIODS.map((period) => (
         <button
           key={period}
+          ref={period === selected ? selectedTabRef : undefined}
           type="button"
           role="tab"
           className="control period-tab"

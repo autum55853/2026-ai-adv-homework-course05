@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
+import { createElement, createRef } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { PeriodTabs } from '../../src/renderer/PeriodTabs';
 import type { Mounted } from './support/render';
@@ -92,4 +92,14 @@ test('預設可以操作；disabled 時四個分頁都是原生 disabled，點�
   // 停用不改變選中狀態與 roving tabindex
   expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false']);
   expect(tabs.map((tab) => tab.getAttribute('tabindex'))).toEqual(['-1', '0', '-1', '-1']);
+});
+
+test('selectedTabRef 永遠指到目前選中的分頁（彈窗關閉後的焦點用）', async () => {
+  const selectedTabRef = createRef<HTMLButtonElement>();
+  mounted = await mount(createElement(PeriodTabs, { selected: 'dinner', counts: COUNTS, onSelect: vi.fn(), selectedTabRef }));
+  const tabs = Array.from(mounted.container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  expect(selectedTabRef.current).toBe(tabs[2]);
+  await mounted.unmount();
+  mounted = await mount(createElement(PeriodTabs, { selected: 'breakfast', counts: COUNTS, onSelect: vi.fn(), selectedTabRef }));
+  expect(selectedTabRef.current).toBe(mounted.container.querySelector('[role="tab"]'));
 });

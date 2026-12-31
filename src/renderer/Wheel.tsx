@@ -28,9 +28,10 @@ interface WheelProps {
 
 // 轉盤（設計稿 03a–03d、04；契約 §7.4）。只有圓盤（扇區＋名稱）會轉；指針、中心軸、外圈陰影固定。
 // 扇區用 SVG path 畫（座標由數字算出，不拼 SVG 標記），名稱是圓盤內的 DOM 文字節點（SEC-D #9）。
-// 不足 3 個只畫空圓盤；虛線佔位的文字與提示屬 #14。
+// 不足 3 個畫虛線圓形佔位（沒有圓盤、扇區與名稱），中央餐具圖示與「〇〇目前 K 個餐點」（#14，設計稿 10、12）。
 export function Wheel({ size, periodLabel, names, deg, orientationDeg, spinning, highlight, onSpinEnd }: WheelProps) {
   const count = names.length;
+  const placeholder = count < MIN_MEALS_PER_PERIOD;
   const metrics = wheelMetrics(size);
   const discRadius = metrics.discDiameter / 2;
   const sectorRadius = discRadius - RING_WIDTH;
@@ -54,69 +55,70 @@ export function Wheel({ size, periodLabel, names, deg, orientationDeg, spinning,
       tabIndex={-1}
       style={{ width: size, height: size }}
     >
-      {count < MIN_MEALS_PER_PERIOD ? (
-        <div className="wheel-empty" aria-hidden="true" style={{ width: metrics.discDiameter, height: metrics.discDiameter }} />
+      <div className={placeholder ? 'wheel-shadow wheel-shadow-muted' : 'wheel-shadow'} style={{ width: metrics.discDiameter, height: metrics.discDiameter }} />
+      {placeholder ? (
+        // 虛線圓形佔位（設計稿 10、12）：文字與根元素的 aria-label 同義，所以對輔助科技隱藏，避免唸兩次
+        <div className="wheel-empty" aria-hidden="true" style={{ width: metrics.discDiameter, height: metrics.discDiameter }}>
+          <p className="wheel-empty-text">{`${periodLabel}目前 ${count} 個餐點`}</p>
+        </div>
       ) : (
-        <>
-          <div className="wheel-shadow" style={{ width: metrics.discDiameter, height: metrics.discDiameter }} />
-          <div
-            className={spinning ? 'wheel-disc wheel-disc-spinning' : 'wheel-disc'}
-            aria-hidden="true"
-            style={{ width: metrics.discDiameter, height: metrics.discDiameter, transform: `rotate(${deg}deg)` }}
-            onTransitionEnd={handleTransitionEnd}
-          >
-            <svg
-              className="wheel-sectors"
-              viewBox={`${-sectorRadius} ${-sectorRadius} ${sectorRadius * 2} ${sectorRadius * 2}`}
-              width={sectorRadius * 2}
-              height={sectorRadius * 2}
-            >
-              {colors.map((color, index) => (
-                <path
-                  key={index}
-                  className="wheel-sector"
-                  d={sectorPath(count, index, sectorRadius)}
-                  strokeWidth={SECTOR_STROKE}
-                  style={{ fill: highlight === null || highlight === index ? color : mixWithWhite(color) }}
-                />
-              ))}
-              {highlight !== null && <path className="wheel-sector-highlight" d={sectorPath(count, highlight, sectorRadius)} />}
-            </svg>
-            {count <= MAX_LABELLED_SECTORS &&
-              names.map((name, index) => {
-                const flipped = labelFlipped(count, index, orientationDeg);
-                return (
-                  <div
-                    key={index}
-                    data-testid="wheel-sector-label"
-                    data-sector-index={index}
-                    className={flipped ? 'wheel-label wheel-label-flipped' : 'wheel-label'}
-                    style={{
-                      width: labelLength,
-                      height: LABEL_HEIGHT,
-                      // 先把方塊中心移到半徑中點、繞自己中心翻轉，再整個繞圓心轉到該格的中心線
-                      transform: `rotate(${sectorCenterAngle(count, index) - 90}deg) translateX(${labelStart + labelLength / 2}px) rotate(${flipped ? 180 : 0}deg) translateX(${-labelLength / 2}px)`,
-                    }}
-                  >
-                    {name}
-                  </div>
-                );
-              })}
-          </div>
+        <div
+          className={spinning ? 'wheel-disc wheel-disc-spinning' : 'wheel-disc'}
+          aria-hidden="true"
+          style={{ width: metrics.discDiameter, height: metrics.discDiameter, transform: `rotate(${deg}deg)` }}
+          onTransitionEnd={handleTransitionEnd}
+        >
           <svg
-            className="wheel-pointer"
-            aria-hidden="true"
-            width={metrics.pointerWidth}
-            height={metrics.pointerHeight}
-            style={{ left: (size - metrics.pointerWidth) / 2, top: 10 + metrics.pointerDepth - metrics.pointerHeight }}
+            className="wheel-sectors"
+            viewBox={`${-sectorRadius} ${-sectorRadius} ${sectorRadius * 2} ${sectorRadius * 2}`}
+            width={sectorRadius * 2}
+            height={sectorRadius * 2}
           >
-            <polygon points={`1,1 ${metrics.pointerWidth - 1},1 ${metrics.pointerWidth / 2},${metrics.pointerHeight - 1}`} />
+            {colors.map((color, index) => (
+              <path
+                key={index}
+                className="wheel-sector"
+                d={sectorPath(count, index, sectorRadius)}
+                strokeWidth={SECTOR_STROKE}
+                style={{ fill: highlight === null || highlight === index ? color : mixWithWhite(color) }}
+              />
+            ))}
+            {highlight !== null && <path className="wheel-sector-highlight" d={sectorPath(count, highlight, sectorRadius)} />}
           </svg>
-          <div className="wheel-hub" style={{ width: metrics.hubDiameter, height: metrics.hubDiameter }}>
-            <UtensilsCrossed aria-hidden="true" size={metrics.hubDiameter / 2} strokeWidth={2} />
-          </div>
-        </>
+          {count <= MAX_LABELLED_SECTORS &&
+            names.map((name, index) => {
+              const flipped = labelFlipped(count, index, orientationDeg);
+              return (
+                <div
+                  key={index}
+                  data-testid="wheel-sector-label"
+                  data-sector-index={index}
+                  className={flipped ? 'wheel-label wheel-label-flipped' : 'wheel-label'}
+                  style={{
+                    width: labelLength,
+                    height: LABEL_HEIGHT,
+                    // 先把方塊中心移到半徑中點、繞自己中心翻轉，再整個繞圓心轉到該格的中心線
+                    transform: `rotate(${sectorCenterAngle(count, index) - 90}deg) translateX(${labelStart + labelLength / 2}px) rotate(${flipped ? 180 : 0}deg) translateX(${-labelLength / 2}px)`,
+                  }}
+                >
+                  {name}
+                </div>
+              );
+            })}
+        </div>
       )}
+      <svg
+        className={placeholder ? 'wheel-pointer wheel-pointer-muted' : 'wheel-pointer'}
+        aria-hidden="true"
+        width={metrics.pointerWidth}
+        height={metrics.pointerHeight}
+        style={{ left: (size - metrics.pointerWidth) / 2, top: 10 + metrics.pointerDepth - metrics.pointerHeight }}
+      >
+        <polygon points={`1,1 ${metrics.pointerWidth - 1},1 ${metrics.pointerWidth / 2},${metrics.pointerHeight - 1}`} />
+      </svg>
+      <div className={placeholder ? 'wheel-hub wheel-hub-muted' : 'wheel-hub'} style={{ width: metrics.hubDiameter, height: metrics.hubDiameter }}>
+        <UtensilsCrossed aria-hidden="true" size={metrics.hubDiameter / 2} strokeWidth={2} />
+      </div>
     </div>
   );
 }

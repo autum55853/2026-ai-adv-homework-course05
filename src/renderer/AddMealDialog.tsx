@@ -7,6 +7,7 @@ import { nameProblem } from '../shared/meals';
 import type { NameProblem } from '../shared/meals';
 import { PERIODS, PERIOD_LABELS } from '../shared/period';
 import type { Period } from '../shared/period';
+import { useDialogKeys } from './use-dialog-keys';
 
 interface AddMealDialogProps {
   // 開啟時預先勾選「目前正在看的時段」（PRD Q17）
@@ -27,8 +28,6 @@ const PROBLEM_REASONS: Readonly<Record<NameProblem, string>> = {
 };
 const DUPLICATE_REASON = '餐點已存在';
 const NO_PERIOD_REASON = '至少勾選一個時段';
-
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 // 新增餐點表單（Issue #12「表單呈現」、契約 §7.1.3、§7.7）。
 export function AddMealDialog({ initialPeriod, meals, onSubmit, onClose }: AddMealDialogProps) {
@@ -64,31 +63,8 @@ export function AddMealDialog({ initialPeriod, meals, onSubmit, onClose }: AddMe
     };
   }, []);
 
-  // Esc 等同取消；對話框開啟期間焦點限制在框內（Tab 在最後一個與第一個之間循環）。
-  // 用 document 層級監聽，焦點掉到 body 時也攔得到。輸入法組字中的 Esc 只用來取消組字，不關閉表單。
-  useEffect(() => {
-    // 監聽只在表單掛載期間存在，這時 ref 一定已指向對話框
-    const dialog = dialogRef.current as HTMLDivElement;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        if (event.isComposing) return;
-        event.preventDefault();
-        onClose();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const items = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
-      const first = items[0];
-      const last = items[items.length - 1];
-      const inside = dialog.contains(document.activeElement);
-      if (event.shiftKey ? !inside || document.activeElement === first : !inside || document.activeElement === last) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-      }
-    }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  // Esc 等同取消；對話框開啟期間焦點限制在框內（共用行為見 use-dialog-keys.ts）
+  useDialogKeys(dialogRef, onClose);
 
   // 中間內容可捲動時，底部按鈕列上方加 1px 分隔線（設計 §8.3「對話框」）。內容或視窗大小改變時重新量。
   useLayoutEffect(() => {
