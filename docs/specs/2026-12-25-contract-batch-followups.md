@@ -730,7 +730,7 @@
   - CI（windows-latest）實況（2026-12-31 push 後）：`delete-meal.spec.ts:911` 已通過；`edit-meal.spec.ts:1449` 紅，與 Q-38 (c) 相符。#16、#17 其餘 CI 紅項與 Q-38 完全一致。
 - [ ] **Q-40**（QA；共用 helper 時序缺陷，CI 不穩；Amber 2026-12-31 核准併入 Q-38 這輪修）：`launchApp` 偵測自動跳出的不足彈窗只等固定時間，慢機上彈窗晚出現，接著切分頁被 inert 擋住。
   - 現象：PR #67（純文件）的 CI run 52904307944 在 windows-latest 紅 `spin.spec.ts:517`「轉動中再按不會開始第二次轉動」，`locator.click: Timeout 30000ms exceeded`、`element is inert`；同一 commit 的 push run 52904261275 綠，重跑後也綠。
-  - 根因：`tests/acceptance/e2e/support/hunger-app.ts` 的 `launchApp` 只用 `dismissAnyPopup(page, skipped ? 300 : 600)` 等彈窗（約 :48），逾時就當沒有彈窗；之後 `selectTab`（:236-238）先點分頁再關彈窗。初始時段不足 3 個、且彈窗晚於等待時間才出現時，點分頁那一刻 `.app-shell` 已 inert。
+  - 根因：`tests/acceptance/e2e/support/hunger-app.ts` 的 `launchApp` 只用 `dismissAnyPopup(page, skipped ? 300 : 600)` 等彈窗（:177），逾時就當沒有彈窗；之後 `selectTab`（:236-238）先點分頁再關彈窗。初始時段不足 3 個、且彈窗晚於等待時間才出現時，點分頁那一刻 `.app-shell` 已 inert。
   - 影響：所有經 `launchApp` 指定 `tab`、初始時段不足 3 個的測試，在任何 PR 的 CI 都可能偶發失敗。
   - 修法方向（由 QA 決定，不放寬斷言）：以確定的「初始資料已載入」訊號取代固定等待時間再判斷彈窗；或 `selectTab` 點分頁前先處理已開啟的彈窗。修完在 Windows CI 至少連跑兩次確認穩定。
 - [ ] **S-23**（Spec；**做法 Amber 2026-12-31 已核准**，待補契約）：#21 完成引導時，若餐點庫檔不存在，main 先建空的 `hunger-meals.json`（`{ "version": 1, "meals": [] }`）再寫設定檔。原因：不建的話，驗收測試在沒新增餐點的情況下完成引導再重開，會撞到「引導已完成、餐點庫檔不存在」的「找不到餐點資料」錯誤畫面（#26）。
