@@ -103,7 +103,7 @@ async function reopenWith(userDataDir: string, tab: Label | undefined, size: Siz
     if (tab !== undefined) await selectTab(page, tab);
     await applySize(app, page, { kind: 'content', width: size.width, height: size.height });
   } catch (error) {
-    await app.close().catch(() => undefined);
+    await launched.app.close().catch(() => undefined);
     throw error;
   }
   return launched;
