@@ -220,20 +220,35 @@ export async function skipOnboardingIfShown(page: Page, timeoutMs: number): Prom
 
 const ANY_POPUP = /(早餐|午餐|晚餐|宵夜)(還不能轉盤|只剩 \d 個餐點)/;
 
-// 名稱符合 ANY_POPUP 的 dialog 若出現就按「稍後再說」；timeoutMs 內都沒出現視為沒有
+// 把已經開著的不足彈窗關掉；沒有就什麼都不做。立即判斷（只看當下 DOM），不等待、不靠逾時。
+// 彈窗開著時背景 .app-shell 是 inert，點不到分頁與任何按鈕，所以要在點擊之前先確認。
+async function dismissPopupIfOpen(page: Page): Promise<void> {
+  const popup = page.getByRole('dialog', { name: ANY_POPUP });
+  if ((await popup.count()) === 0) return;
+  await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
+  await expect(popup).toBeHidden();
+}
+
+// 名稱符合 ANY_POPUP 的 dialog 若出現就按「稍後再說」。
+// timeoutMs 只是「等它變成可見」的寬限時間，不是有沒有彈窗的判斷依據（followups Q-40）：
+// App 在餐點庫載入完成時才畫出主畫面（載入前整個畫面是空的），分頁與開啟時的不足彈窗在同一次畫面更新就出現，
+// 所以分頁出現之後彈窗要嘛已經在 DOM，要嘛不會出現。但慢機（Windows CI）上頁面主執行緒忙碌時，Playwright 連第一次
+// 可見性檢查都可能超過 300～600ms 才跑完，逾時並不代表沒有彈窗；若這時就當沒有，接下來點分頁會一路等到 30 秒逾時（element is inert）。
+// 所以逾時後改看當下 DOM：真的沒有彈窗才算沒有；已經在 DOM 就照常關掉。
 export async function dismissAnyPopup(page: Page, timeoutMs: number): Promise<void> {
   const popup = page.getByRole('dialog', { name: ANY_POPUP });
   try {
     await popup.waitFor({ state: 'visible', timeout: timeoutMs });
   } catch {
-    return;
+    // 逾時：不下結論，交給 dismissPopupIfOpen 看當下 DOM
   }
-  await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
-  await expect(popup).toBeHidden();
+  await dismissPopupIfOpen(page);
 }
 
-// 切到指定時段（§9.4 的「切到 tab」）；點分頁後可能跳不足彈窗，一併關掉
+// 切到指定時段（§9.4 的「切到 tab」）。點之前先關掉已經開著的不足彈窗（背景 inert 會讓點擊一路等到逾時）；
+// 點分頁後可能跳不足彈窗，一併關掉。
 export async function selectTab(page: Page, label: Label): Promise<void> {
+  await dismissPopupIfOpen(page);
   await page.locator('[role="tab"]').filter({ hasText: label }).click();
   await dismissAnyPopup(page, 500);
   await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
