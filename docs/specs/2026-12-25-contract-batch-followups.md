@@ -741,6 +741,10 @@
   - #17 `deleteMeal`：id 為空字串或不存在 → `not-found`；參數個數不是 1 或 id 非字串 → `invalid-input`。補進契約 B4。
   - #16 `editMeal` 錯誤判定順序：`locked` → `invalid-input` → `not-found` → `duplicate-name`。一併補進 B2。
 - [ ] **S-25**（Spec／Amber；非阻擋、待決）：App 沒有呼叫 `app.requestSingleInstanceLock()`，同時開兩個實例會互相覆蓋寫入（main 上既有行為，資安 #21 審查的非阻擋觀察）。是否限制單一實例，待 Spec 提案、Amber 決定。
+- [ ] **Q-41**（QA／Engineer；非阻擋；Amber 2026-12-31 要求記錄）：TypeScript 型別檢查沒有涵蓋 `tests/`。
+  - 現況：`tsconfig.json:15` 的 `include` 只有 `["src", "types"]`，`npm run build` 的 `tsc --noEmit` 與 CI 都不檢查 `tests/acceptance/**`；ESLint 也沒報這類錯誤。
+  - 實例：資安審查 Q-38 commit 時，以 `npx tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --moduleResolution nodenext --target es2022 --types node <spec 檔>` 手動檢查，抓到 `edit-meal.spec.ts(106,11)`、`delete-meal.spec.ts(101,11)` 的 `TS2304: Cannot find name 'app'`（`reopenWith` 的 `catch` 引用 `try` 內宣告的變數；失敗時原錯誤會被 `ReferenceError` 蓋掉、Electron 不會關）。
+  - 待決：是否新增涵蓋 `tests/` 的型別檢查（例如 `tests/tsconfig.json` 加一個 npm script 並接上 CI），以及既有測試檔是否會因此冒出一批型別錯誤要先修。屬設定變更，改前須 Amber 核准。
 
 Engineer 自行決定點（只記錄、不阻擋、不編號）：
 
