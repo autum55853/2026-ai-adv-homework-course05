@@ -733,6 +733,7 @@
   - 根因：`tests/acceptance/e2e/support/hunger-app.ts` 的 `launchApp` 只用 `dismissAnyPopup(page, skipped ? 300 : 600)` 等彈窗（:177），逾時就當沒有彈窗；之後 `selectTab`（:236-238）先點分頁再關彈窗。初始時段不足 3 個、且彈窗晚於等待時間才出現時，點分頁那一刻 `.app-shell` 已 inert。
   - 影響：所有經 `launchApp` 指定 `tab`、初始時段不足 3 個的測試，在任何 PR 的 CI 都可能偶發失敗。
   - 修法方向（由 QA 決定，不放寬斷言）：以確定的「初始資料已載入」訊號取代固定等待時間再判斷彈窗；或 `selectTab` 點分頁前先處理已開啟的彈窗。修完在 Windows CI 至少連跑兩次確認穩定。
+  - 實作摘要（QA，2026-12-31，分支 `qa/launchapp-popup-wait`，只改 `tests/acceptance/e2e/support/hunger-app.ts`）：查證後根因修正為「逾時被當成沒有彈窗」而非「彈窗晚出現」——`App.tsx` 在餐點庫載入完成前整個畫面是空的，分頁（`toHaveCount(4)`）與開啟時的不足彈窗在同一次畫面更新出現，所以 4 個分頁出現時彈窗已在 DOM（實測：TZ 模擬、CPU 壓力下 8/8 次 `dialog` 數量為 1、`.app-shell` 已 inert）。慢機上頁面主執行緒忙碌時，`waitFor({ state: 'visible', timeout: 300～600ms })` 連第一次檢查都跑不完就逾時，舊寫法 `catch { return }` 因此漏掉彈窗（實測：渲染程序忙碌 2.5s 時舊版漏關、新版關掉）。修法：新增內部 `dismissPopupIfOpen`（只看當下 DOM、不靠逾時）；`dismissAnyPopup` 逾時後不下結論，改呼叫它；`selectTab` 點分頁前先呼叫它。簽名、契約 §9.4／§9.5 的呼叫與參數（300／600）不變，不放寬任何斷言。
 - [ ] **S-23**（Spec；**做法 Amber 2026-12-31 已核准**，待補契約）：#21 完成引導時，若餐點庫檔不存在，main 先建空的 `hunger-meals.json`（`{ "version": 1, "meals": [] }`）再寫設定檔。原因：不建的話，驗收測試在沒新增餐點的情況下完成引導再重開，會撞到「引導已完成、餐點庫檔不存在」的「找不到餐點資料」錯誤畫面（#26）。
   - 補進契約 §2.3.3 與 §3.3 B5。
   - 確認 Issue #21 內文「引導已完成、餐點庫檔不存在」的敘述，以及 AC-4、AC-11「無餐點重開」的寫法與此做法一致。
@@ -740,6 +741,10 @@
   - #17 `deleteMeal`：id 為空字串或不存在 → `not-found`；參數個數不是 1 或 id 非字串 → `invalid-input`。補進契約 B4。
   - #16 `editMeal` 錯誤判定順序：`locked` → `invalid-input` → `not-found` → `duplicate-name`。一併補進 B2。
 - [ ] **S-25**（Spec／Amber；非阻擋、待決）：App 沒有呼叫 `app.requestSingleInstanceLock()`，同時開兩個實例會互相覆蓋寫入（main 上既有行為，資安 #21 審查的非阻擋觀察）。是否限制單一實例，待 Spec 提案、Amber 決定。
+- [ ] **Q-41**（QA／Engineer；非阻擋；Amber 2026-12-31 要求記錄）：TypeScript 型別檢查沒有涵蓋 `tests/`。
+  - 現況：`tsconfig.json:15` 的 `include` 只有 `["src", "types"]`，`npm run build` 的 `tsc --noEmit` 與 CI 都不檢查 `tests/acceptance/**`；ESLint 也沒報這類錯誤。
+  - 實例：資安審查 Q-38 commit 時，以 `npx tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --moduleResolution nodenext --target es2022 --types node <spec 檔>` 手動檢查，抓到 `edit-meal.spec.ts(106,11)`、`delete-meal.spec.ts(101,11)` 的 `TS2304: Cannot find name 'app'`（`reopenWith` 的 `catch` 引用 `try` 內宣告的變數；失敗時原錯誤會被 `ReferenceError` 蓋掉、Electron 不會關）。
+  - 待決：是否新增涵蓋 `tests/` 的型別檢查（例如 `tests/tsconfig.json` 加一個 npm script 並接上 CI），以及既有測試檔是否會因此冒出一批型別錯誤要先修。屬設定變更，改前須 Amber 核准。
 
 Engineer 自行決定點（只記錄、不阻擋、不編號）：
 
