@@ -32,7 +32,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, applySize, closeApp, dismissAnyPopup, forceNextResult, launchApp, skipOnboardingIfShown } from './support/hunger-app';
+import { LABELS, applySize, closeApp, dismissAnyPopup, forceNextResult, launchApp, selectTab, skipOnboardingIfShown } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -73,11 +73,6 @@ const LUNCH_SEED: readonly MealSeed[] = LUNCH.map((name) => ({ name, periods: ['
 
 function tabOf(page: Page, label: Label): Locator {
   return page.getByRole('tab').filter({ hasText: label });
-}
-
-async function selectTab(page: Page, label: Label): Promise<void> {
-  await tabOf(page, label).click();
-  await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
 }
 
 function dialogOf(page: Page): Locator {

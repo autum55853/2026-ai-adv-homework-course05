@@ -23,7 +23,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import { LABELS, closeApp, launchApp, selectTab } from './support/hunger-app';
 import type { Label } from './support/hunger-app';
 
 // Issue／設計稿 §3.1 規定的顏色，換算成瀏覽器 computed style 的格式
@@ -37,11 +37,6 @@ const ACUTE = '́'; // 組合重音符號
 
 function tabOf(page: Page, label: Label): Locator {
   return page.getByRole('tab').filter({ hasText: label });
-}
-
-async function selectTab(page: Page, label: Label): Promise<void> {
-  await tabOf(page, label).click();
-  await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
 }
 
 function triggerOf(page: Page): Locator {
