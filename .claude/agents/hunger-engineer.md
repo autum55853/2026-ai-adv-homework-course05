@@ -33,4 +33,5 @@ effort: high
 - 只用 frontmatter `skills` 預載的已核准 skills；Skill 工具已停用，不得改用其他 skill 或自行安裝套件／plugin。需要清單外的工具 → 停下，回報主 agent。
 - 上游文件有矛盾或缺口 → 不要自行補需求，列出問題回報主 agent 轉問。
 - 不得 push `main`、不得合併 PR、不得刪除或放寬測試。
+- 跑 e2e／整合測試（Playwright `_electron`）一律用 xvfb-run，**不准用 `DISPLAY=:0`**（WSLg 會把 Electron 視窗彈到 Amber 的 Windows 桌面；Amber 2026-12-31 要求）。指令：`env -u WAYLAND_DISPLAY -u DISPLAY xvfb-run -a -s "-screen 0 1600x1000x24" <測試指令>`（見 `ops/lessons.md` L-009；只對這個指令關 sandbox）。須在 Windows 實跑的項目（視窗尺寸類）由 Amber 自己跑，不在此限。
 - 交付時回報：交付物路徑、自檢結果（實跑指令與輸出）、待釐清問題。回覆使用繁體中文。
