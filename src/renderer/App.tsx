@@ -2,6 +2,7 @@ import { CircleHelp, UtensilsCrossed } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AddMealDialog } from './AddMealDialog';
+import { DeleteMealDialog } from './DeleteMealDialog';
 import { MealListPanel } from './MealListPanel';
 import { NotEnoughDialog } from './NotEnoughDialog';
 import { PeriodTabs } from './PeriodTabs';
@@ -10,7 +11,7 @@ import type { SpinPhase } from './ResultArea';
 import { Wheel } from './Wheel';
 import { useNotEnoughPopup } from './use-not-enough-popup';
 import type { Meal } from '../shared/hunger-api';
-import { PERIODS, PERIOD_LABELS, missingMeals, periodAt } from '../shared/period';
+import { MIN_MEALS_PER_PERIOD, PERIODS, PERIOD_LABELS, missingMeals, periodAt } from '../shared/period';
 import type { Period } from '../shared/period';
 import { pickIndex, spinDelta } from '../shared/wheel';
 
@@ -52,6 +53,14 @@ export function App() {
   const [adding, setAdding] = useState(false);
   // 表單開啟當下「目前正在看的時段」（PRD Q17）；表單開著時背景是 inert，不會被切換
   const closeDialog = useCallback(() => setAdding(false), []);
+  // 正在確認刪除的餐點（null＝沒有確認框）；確認框開著時背景是 inert
+  const [deleting, setDeleting] = useState<Meal | null>(null);
+  const closeDelete = useCallback(() => setDeleting(null), []);
+  // 每一列的「刪除」按鈕（以餐點 id 為鍵）與清單標題的「新增餐點」：刪除成功後焦點要移到相鄰列（契約 §7.8）
+  const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
+  const listAddRef = useRef<HTMLButtonElement>(null);
+  // 刪除成功後等著接手焦點的候選列 id（依序：原位置的下一列、上一列）；null＝沒有待處理的焦點
+  const deleteFocus = useRef<string[] | null>(null);
   const [wheel, setWheel] = useState<WheelState>(() => freshWheel(''));
   const spinButtonRef = useRef<HTMLButtonElement>(null);
   // 結果區的「新增〇〇餐點」（只在不足 3 個時存在）與選中的分頁，表單與彈窗關閉後的焦點用（契約 §7.6）
@@ -61,7 +70,7 @@ export function App() {
   const openedAt = useRef(selected);
   // 目前這張新增表單是從彈窗或結果區的「新增〇〇餐點」開的：關閉後焦點要到結果區（不足時是同一顆按鈕，補滿後是「轉盤！」）
   const refocusResult = useRef(false);
-  const { open: popupPeriod, arrive, dismiss } = useNotEnoughPopup();
+  const { open: popupPeriod, arrive, show, dismiss } = useNotEnoughPopup();
 
   // 轉完後（轉動結束或減少動畫直接顯示結果）把焦點留在轉盤按鈕：轉動中按鈕停用會讓焦點掉回 body，
   // 鍵盤使用者才不用重頭 Tab。焦點在別的控制項上時不搶。結果點擊區的焦點屬 #22。
@@ -78,6 +87,17 @@ export function App() {
     refocusResult.current = false;
     ((resultAddRef.current ?? spinButtonRef.current) as HTMLButtonElement).focus();
   }, [adding]);
+
+  // 刪除成功後的焦點（U-04，契約 §7.8）：第一個存在的——原位置的下一列「刪除」→ 上一列「刪除」→ 清單標題「新增餐點」。
+  // 刪除造成不足彈窗時，焦點先進彈窗（彈窗開著就先不動），彈窗關閉後再依同一順序（U-05，§7.6）；
+  // 彈窗自己關閉時會把焦點交還分頁，這個 effect 在它之後執行，所以最後落在這裡。
+  useEffect(() => {
+    const candidates = deleteFocus.current;
+    if (candidates === null || popupPeriod !== null) return;
+    deleteFocus.current = null;
+    const next = candidates.map((id) => deleteButtons.current.get(id)).find((button) => button !== undefined);
+    (next ?? (listAddRef.current as HTMLButtonElement)).focus();
+  }, [library, popupPeriod]);
 
   useEffect(() => {
     let active = true;
@@ -160,9 +180,26 @@ export function App() {
     return true;
   }
 
+  // 確認刪除（#17）。記憶體中的餐點庫只在 main 回報寫入成功後才更新（SEC-C #3）；失敗的畫面處理屬 #19，
+  // 這裡只讓確認框保持開啟。
+  async function deleteConfirmed(target: Meal): Promise<boolean> {
+    const result = await window.hunger.deleteMeal(target.id);
+    if (!result.ok) return false;
+    // 焦點候選：被刪那一列在目前清單中位置的下一列、上一列（slice 在界外時是空陣列，不用另外判斷）
+    const position = inPeriod.findIndex((meal) => meal.id === target.id);
+    deleteFocus.current = [position + 1, position - 1].flatMap((index) => inPeriod.slice(index, index + 1)).map((neighbour) => neighbour.id);
+    setLibrary({ status: 'ready', meals: meals.filter((meal) => meal.id !== target.id) });
+    setDeleting(null);
+    // 規則 2（設計 §4.4）：刪除讓「目前時段」從 ≥ 3 個變成 < 3 個才立即跳窗，不受「只跳一次」限制；
+    // 刪除前就不足的（例：宵夜只有 1 個並刪除它）不跳（P-08）。
+    const before = counts[selected];
+    if (before >= MIN_MEALS_PER_PERIOD && before - 1 < MIN_MEALS_PER_PERIOD) show(selected);
+    return true;
+  }
+
   return (
     <>
-      <div className="app-shell" inert={adding || popupPeriod !== null}>
+      <div className="app-shell" inert={adding || deleting !== null || popupPeriod !== null}>
         <header className="app-header">
           <div className="brand">
             <span className="brand-logo">
@@ -205,7 +242,16 @@ export function App() {
               addButtonRef={resultAddRef}
             />
           </div>
-          <MealListPanel period={selected} meals={inPeriod} onAdd={() => openAdd(false)} addDisabled={spinning} />
+          <MealListPanel
+            period={selected}
+            meals={inPeriod}
+            onAdd={() => openAdd(false)}
+            onDelete={setDeleting}
+            deleteButtons={deleteButtons}
+            addButtonRef={listAddRef}
+            addDisabled={spinning}
+            deleteDisabled={spinning}
+          />
         </main>
       </div>
       {popupPeriod !== null && (
@@ -214,11 +260,16 @@ export function App() {
           count={counts[popupPeriod]}
           onLater={dismiss}
           onAdd={() => {
+            // 刪除造成的彈窗改按「新增〇〇餐點」：焦點交給新增表單，不再移到刪除相鄰列
+            deleteFocus.current = null;
             dismiss();
             openAdd(true);
           }}
           fallbackFocusRef={selectedTabRef}
         />
+      )}
+      {deleting !== null && (
+        <DeleteMealDialog meal={deleting} counts={counts} onConfirm={() => deleteConfirmed(deleting)} onCancel={closeDelete} />
       )}
       {adding && <AddMealDialog initialPeriod={selected} meals={meals} onSubmit={addMeal} onClose={closeDialog} />}
     </>

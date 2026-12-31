@@ -13,6 +13,7 @@ const meal = (id: string, name: string, periods: Meal['periods']): Meal => ({ id
 // window.hunger 的假實作：getInitialState 回傳 state，addMeal 預設成功並回傳新餐點
 let state: ApiResult<{ meals: MealsState }>;
 let addMeal: HungerApi['addMeal'];
+let deleteMeal: HungerApi['deleteMeal'];
 // 系統是否設定減少動畫：jsdom 沒有 matchMedia，這裡以 reducedMotion 回答 `(prefers-reduced-motion: reduce)`
 let reducedMotion: boolean;
 let matchMedia: ReturnType<typeof vi.fn>;
@@ -22,7 +23,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   state = { ok: true, meals: { status: 'ok', meals: [] } };
   addMeal = vi.fn(async (name, periods) => ({ ok: true, meal: meal('new-1', name, periods) }));
-  window.hunger = { getInitialState: async () => state, addMeal: (name, periods) => addMeal(name, periods) };
+  deleteMeal = vi.fn(async () => ({ ok: true }) as const);
+  window.hunger = { getInitialState: async () => state, addMeal: (name, periods) => addMeal(name, periods), deleteMeal: (id) => deleteMeal(id) };
   reducedMotion = false;
   matchMedia = vi.fn((query: string) => ({ matches: reducedMotion && query === '(prefers-reduced-motion: reduce)' }));
   window.matchMedia = matchMedia as unknown as typeof window.matchMedia;

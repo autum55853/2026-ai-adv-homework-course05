@@ -688,11 +688,26 @@ body {
 
 .meal-row {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 8px 12px 8px 20px;
+}
+
+.meal-row-main {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  min-height: 56px;
-  padding: 8px 20px;
+  min-width: 0;
+}
+
+/* 列尾的動作按鈕（44×44 的圖示按鈕，設計稿 §4.7） */
+.meal-row-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
 }
 
 .meal-name {
@@ -794,6 +809,16 @@ body {
   background: transparent;
   color: var(--color-text);
   cursor: pointer;
+}
+
+/* 刪除圖示是錯誤紅（設計稿 §3.1 color-error）；停用時改灰，游標 not-allowed */
+.icon-button-danger {
+  color: var(--color-error);
+}
+
+.icon-button:disabled {
+  color: var(--color-disabled-fg);
+  cursor: not-allowed;
 }
 
 .icon-button:focus-visible,
@@ -987,7 +1012,8 @@ body {
   width: min(500px, 100%);
 }
 
-.dialog-popup .dialog-header {
+.dialog-popup .dialog-header,
+.dialog-confirm .dialog-header {
   justify-content: flex-start;
   gap: 16px;
 }
@@ -1042,6 +1068,86 @@ body {
   color: var(--color-text-muted);
   font-size: 14px;
   line-height: 20px;
+}
+
+/* 刪除確認（設計稿 22、50）：桌面寬 520（確認框 520–540），窄版沿用 min(桌面寬, W − 32) */
+.dialog-confirm {
+  width: min(520px, 100%);
+}
+
+.confirm-text,
+.confirm-note,
+.confirm-line {
+  margin: 0;
+}
+
+.confirm-text {
+  line-height: 26px;
+}
+
+/* 所屬時段標籤（設計稿 22：粗體、深色框線、淺橘底的膠囊） */
+.confirm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.confirm-tag {
+  padding: 0 12px;
+  border: 2px solid var(--color-text);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+/* 刪除後各時段的狀況。有時段會不足 3 個時整塊是錯誤框（紅框、錯誤底色），仍可轉的行也放在框內但維持一般字色 */
+.confirm-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-status-error {
+  padding: 12px 16px;
+  border: 2px solid var(--color-error);
+  border-radius: 12px;
+  background: var(--color-error-bg);
+}
+
+.confirm-line {
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.confirm-line-short {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--color-error);
+  font-weight: 700;
+}
+
+.confirm-line-short svg {
+  flex: none;
+  margin-top: 4px;
+}
+
+.confirm-note {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* 刪除的主要動作：錯誤紅底白字（設計稿 §4.7）。停用時沿用 .control:disabled 的樣式 */
+.control-danger {
+  background: var(--color-error);
+  color: var(--color-on-primary);
+}
+
+.control-danger:hover:not(:disabled) {
+  filter: brightness(0.88);
 }
 
 @media (max-width: 639.98px) {
