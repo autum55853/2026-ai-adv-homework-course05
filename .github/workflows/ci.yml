@@ -9,7 +9,49 @@ permissions:
   contents: read
 
 jobs:
+  # 判斷這次是否只改文件（docs/ 底下或 .md 檔）。只改文件時 test 會被跳過，
+  # 被 if 跳過的必要檢查在 GitHub 視為通過，PR 不會卡住（2026-12-31 Amber 要求）。
+  # 比對不出差異（新分支首次 push、找不到基準 commit）時一律當成改了程式。
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: filter
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            from="$PR_BASE"; range="$PR_BASE...$PR_HEAD"
+          else
+            from="$PUSH_BEFORE"; range="$PUSH_BEFORE..$GITHUB_SHA"
+          fi
+          code=true
+          if [ -n "$from" ] && [ "$from" != "0000000000000000000000000000000000000000" ] \
+             && git cat-file -e "$from^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "$range")"
+            printf '%s\n' "$files"
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -Evq '^docs/|\.md$'; then
+              code=false
+            fi
+          fi
+          echo "code=$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    # 只要不是明確判定「只改文件」就照跑；changes 失敗也照跑（fail-safe），只有取消時不跑
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     # 目標平台是 Windows 11，CI 只在 windows-latest 跑（Issue #10 AC-7）
     runs-on: windows-latest
     timeout-minutes: 20
