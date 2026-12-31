@@ -675,3 +675,30 @@
 - 寫入：`src/main/meals-file.ts:47` 以 `open(tempPath, 'wx')` 建立暫存檔，因為上層不是資料夾而失敗，丟出例外後回 `write-failed`（`src/shared/meal-service.ts:86-90`），記憶體狀態不變，**不會覆寫任何檔案**（包含那個擋在 userData 位置的檔案），也不會留下暫存檔。
 - 資安：無影響。路徑來自 `app.getPath('userData')`，任何 IPC 都不接受路徑參數（契約 §2.1.1），外部無法控制；這個情境只會在使用者或其他程式自己把 userData 換成檔案時發生。
 - 處理：只記錄，不改 Issue、不改契約、不加測試。#21／#26 加入「引導已完成但餐點庫不存在」之後，這個情境的畫面依 #26 規則判定；Chromium 本身在 userData 不可用時可能更早失敗，不在本專案範圍。
+
+## 10. #14 Engineer 交付後待回填（主 agent 記錄，2026-12-31）
+
+> 來源：`feat/14-spin-guard`（commit `8500cc8`、`824bd1c`、`bf0c52b`，已 push；尚未合併）、資安檢查通過（`docs/security/2026-12-30-pr-14-spin-guard.md`，在該分支上）。依 CLAUDE.md 規則 7：屬於 QA／Spec／Amber 的項目不由 Engineer 繞過關卡，記為待回填，換階段時一併交接。編號接續 §8（Q-35、S-21）：Q-36、Q-37、S-22。其餘為下游提醒與 Amber 事項，不編號。
+
+- [ ] **Q-36**（QA；#14 測試 19 項舊驗收測試不處理不足彈窗）
+  - 問題：這 19 項的本地 `selectTab` 只點分頁，不處理 #14 新增的「不足彈窗」。彈窗開啟時 `.app-shell` 為 inert，點擊報 `element is inert`。
+  - 位置（`tests/acceptance/e2e/`）：`add-meal.spec.ts` 10 項（`:232`、`:294`、`:344`、`:414`、`:450`、`:490`、`:550`、`:609`、`:654`、`:713`）、`period-tabs.spec.ts` 2 項（`:167`、`:260`）、`persistence.spec.ts` 4 項（`:238`、`:300`、`:371`、`:444`）、`spin.spec.ts` 2 項（`:430`、`:664`）；`add-meal.spec.ts:816` 另列（見 Q-37）。
+  - 建議：共用的 `support/hunger-app.ts` 已有 `dismissAnyPopup` 與會關彈窗的 `selectTab`（約 `:207`）。各 spec 改用共用版，或在本地 `selectTab` 後呼叫 `dismissAnyPopup`。
+  - 證據：Engineer 暫時關掉彈窗後，35 項中 34 項通過。
+  - 狀態：**待 Amber 決定是否退回 QA**（`ops/lessons.md` 規則：退回須寫明原因並記入 lessons）。Engineer 不得修改 `tests/acceptance/`。
+- [ ] **Q-37**（QA／Amber Windows 實跑；L-010 第 4 類）
+  - `not-enough.spec.ts:852`（AC-9）斷言視窗縮小後 renderer 寬度 < 480，Xvfb 沒有視窗管理員，得 480。
+  - `add-meal.spec.ts:816` 彈窗關閉後仍失敗（同檔 `:903` 有同樣斷言）；原因為**推測、未實證**。
+  - 需在 Windows 實跑確認。
+- [ ] **S-22**（Spec；請確認 Engineer 的解讀）：`show(period)` 會把該時段記為「這次開啟已跳過」，所以規則 2 跳窗後，同時段切換不會再因規則 1 重複跳出彈窗。請 Spec 確認是否符合契約意圖。
+
+下游提醒（交接給對應 Issue 的 Engineer／Spec，不需裁決）：
+
+- **#16／#17／#18**：呼叫 `show(period)` 觸發規則 2，焦點規則見契約 §7.6。
+- **#20**：「結果保留」情境的彈窗文案尚未做。
+- **#21**：資料載入後立刻 `arrive(openedAt)`；引導顯示中或剛結束時，需抑制開啟彈窗。
+- **#27**：窄窗下文件層級有水平溢出（與 §9.2、§9.3 的 #14 AC-8／AC-9 文件層級量測同源）。
+
+待 Amber：
+
+- [ ] Issue #14「平台驗證」列的 Windows 11 手動步驟。

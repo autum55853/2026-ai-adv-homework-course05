@@ -80,6 +80,11 @@ Context: #13 減少動畫重轉時，結果朗讀用的 `aria-live` 元素要「
 Pitfall: (1) 在 `act()` 內呼叫的 `flushSync` 不會立即提交（act 把工作延到結束），所以包在 `act` 裡的 `click` 觀察不到中間狀態，MutationObserver 一筆紀錄都沒有，測試紅在「沒變化」；(2) MutationObserver 的 callback 若是空函式，`await` 一讓出，紀錄就被 callback 消耗掉，之後 `takeRecords()` 拿到空陣列，會誤判成沒有變動
 Fix: 驗證 `flushSync` 的中間提交時，暫時把 `IS_REACT_ACT_ENVIRONMENT` 設成 false、直接 `element.click()`、`await setTimeout(0)` 讓第二次提交完成再還原旗標；observer 的 callback 自己把紀錄收進陣列，最後再合併 `takeRecords()`。除錯方式：寫一個最小元件重現，不要在整個 App 上猜。
 
+## L-019 2026-12-31 tags: qa, return, e2e, popup, regression
+Context: #14 Engineer 交付後 e2e 20 項紅，其中 19 項是早先 QA 寫的舊驗收測試（add-meal 10、period-tabs 2、persistence 4、spin 2，行號見 followups Q-36）；Amber 2026-12-31 核准退回 QA
+Pitfall: #14 新增「時段不足 3 個自動跳彈窗」，彈窗開啟時 `.app-shell` 為 inert。各 spec 自己定義的本地 `selectTab` 只點分頁、不處理彈窗，切到不足 3 個的時段後下一個 click 報 `element is inert`。共用 `support/hunger-app.ts` 早有 `dismissAnyPopup` 與會關彈窗的 `selectTab`，但本地版沒用。Engineer 暫時關掉彈窗後 35 項中 34 過，證明不是實作錯。新增「會改變全域互動狀態」的功能（彈窗、遮罩、inert）時，QA 時點一寫好的舊測試不會自己知道
+Fix: QA 讓各 spec 改用共用 `selectTab`，或本地版後呼叫 `dismissAnyPopup`；日後本地重複定義 helper 前先查 `support/hunger-app.ts`。新增跨畫面的彈窗／遮罩類 Issue 時，Spec 在 Issue 註記「影響哪些既有 spec 的 helper」，QA 時點一就同步處理。`not-enough.spec.ts:852`（AC-9）與 `add-meal.spec.ts:816` 屬 Xvfb 視窗差異（L-010 第 4 類），須 Amber 在 Windows 實跑，不在本次退回範圍的修法內。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
