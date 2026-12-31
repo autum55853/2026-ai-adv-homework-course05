@@ -1,5 +1,5 @@
-import { Plus, Soup } from 'lucide-react';
-import type { Ref } from 'react';
+import { Pencil, Plus, Soup } from 'lucide-react';
+import type { RefObject, Ref } from 'react';
 import type { Meal } from '../shared/hunger-api';
 import { PERIOD_LABELS, missingMeals } from '../shared/period';
 import type { Period } from '../shared/period';
@@ -9,15 +9,29 @@ interface MealListPanelProps {
   // 已經是勾選目前時段的餐點，依建立順序（先建立的在上，契約 §2.2.3）
   meals: readonly Meal[];
   onAdd: () => void;
+  // 按某一列的「編輯」圖示按鈕
+  onEdit: (meal: Meal) => void;
   addButtonRef?: Ref<HTMLButtonElement>;
+  // 各列「編輯」按鈕（餐點 id → 按鈕），編輯儲存後那一列離開清單時，呼叫端用它找相鄰列的按鈕放焦點
+  editButtonsRef?: RefObject<Map<string, HTMLButtonElement>>;
   // 轉盤轉動中「新增餐點」用原生 disabled 停用（契約 §7.1.2）
   addDisabled?: boolean;
+  // 轉盤轉動中各列「編輯」同樣用原生 disabled 停用
+  editDisabled?: boolean;
+}
+
+// 把按鈕登記到 id → 按鈕的對照表；元件卸載或重繪時 React 以 null 呼叫，就從表中移除
+function registerButton(registry: RefObject<Map<string, HTMLButtonElement>> | undefined, id: string, button: HTMLButtonElement | null) {
+  if (registry === undefined) return;
+  if (button === null) registry.current.delete(id);
+  else registry.current.set(id, button);
 }
 
 // 右側清單面板（設計稿 01、02、10，契約 §7.3）：標題「〇〇的餐點」、副標「N 個・依新增時間排序」、
-// 標題右側「新增餐點」按鈕、每列顯示名稱與它所屬全部時段的標籤；不足 3 個時另有虛線列與空狀態（#14）。
+// 標題右側「新增餐點」按鈕、每列顯示名稱與它所屬全部時段的標籤、右側「編輯」圖示按鈕（#16）；
+// 不足 3 個時另有虛線列與空狀態（#14）。「刪除」按鈕屬 #17。
 // 名稱一律以文字節點顯示（React 預設跳脫），不使用 innerHTML 類 API（SEC-A #3、SEC-D #9）。
-export function MealListPanel({ period, meals, onAdd, addButtonRef, addDisabled = false }: MealListPanelProps) {
+export function MealListPanel({ period, meals, onAdd, onEdit, addButtonRef, editButtonsRef, addDisabled = false, editDisabled = false }: MealListPanelProps) {
   return (
     <section className="meal-panel" aria-labelledby="meal-panel-title" data-testid="meal-list-panel">
       <div className="meal-panel-header">
@@ -43,14 +57,28 @@ export function MealListPanel({ period, meals, onAdd, addButtonRef, addDisabled 
           <ul className="meal-list">
             {meals.map((meal) => (
               <li key={meal.id} className="meal-row">
-                <span className="meal-name">{meal.name}</span>
-                <span className="meal-tags">
-                  {meal.periods.map((mealPeriod) => (
-                    <span key={mealPeriod} className="period-tag">
-                      {PERIOD_LABELS[mealPeriod]}
-                    </span>
-                  ))}
-                </span>
+                <div className="meal-row-text">
+                  <span className="meal-name">{meal.name}</span>
+                  <span className="meal-tags">
+                    {meal.periods.map((mealPeriod) => (
+                      <span key={mealPeriod} className="period-tag">
+                        {PERIOD_LABELS[mealPeriod]}
+                      </span>
+                    ))}
+                  </span>
+                </div>
+                <div className="meal-row-actions">
+                  <button
+                    ref={(button) => registerButton(editButtonsRef, meal.id, button)}
+                    type="button"
+                    className="icon-button"
+                    aria-label={`編輯 ${meal.name}`}
+                    disabled={editDisabled}
+                    onClick={() => onEdit(meal)}
+                  >
+                    <Pencil aria-hidden="true" size={20} strokeWidth={2} />
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
