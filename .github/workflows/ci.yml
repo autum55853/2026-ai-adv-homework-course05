@@ -11,7 +11,8 @@ permissions:
 jobs:
   # 判斷這次是否只改文件（docs/ 底下或 .md 檔）。只改文件時 test 會被跳過，
   # 被 if 跳過的必要檢查在 GitHub 視為通過，PR 不會卡住（2026-12-31 Amber 要求）。
-  # 比對不出差異（新分支首次 push、找不到基準 commit）時一律當成改了程式。
+  # 比對基準：PR 用 base...head；push 到 main 用 before..sha；push 到其他分支用 origin/main...sha（與 PR 一致）。
+  # 比對不出差異（找不到基準 commit）時一律當成改了程式。
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -33,15 +34,21 @@ jobs:
           set -euo pipefail
           if [ "$EVENT" = "pull_request" ]; then
             from="$PR_BASE"; range="$PR_BASE...$PR_HEAD"
-          else
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
             from="$PUSH_BEFORE"; range="$PUSH_BEFORE..$GITHUB_SHA"
+          else
+            from="$(git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' || true)"
+            range="$from...$GITHUB_SHA"
           fi
           code=true
           if [ -n "$from" ] && [ "$from" != "0000000000000000000000000000000000000000" ] \
              && git cat-file -e "$from^{commit}" 2>/dev/null; then
-            files="$(git diff --name-only "$range")"
+            # --no-renames：改名時同時列出舊路徑，避免把程式或測試改名成 .md 就繞過 CI
+            files="$(git diff --name-only --no-renames "$range")"
             printf '%s\n' "$files"
-            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -Evq '^docs/|\.md$'; then
+            # 不用 pipe＋grep -q（提早結束會觸發 SIGPIPE，pipefail＋! 會把它誤判成「只改文件」）
+            nondoc="$(grep -Ev '^docs/|\.md$' <<<"$files" || true)"
+            if [ -n "$files" ] && [ -z "$nondoc" ]; then
               code=false
             fi
           fi
