@@ -91,6 +91,11 @@ Context: #14 不足彈窗關閉時把焦點還給觸發元素；沒有觸發元�
 Pitfall: 在 effect 的清理函式裡讀 `fallbackFocusRef.current`：(1) 整個 App 一起卸載（測試的 `unmount()`、HMR）時，兄弟元件的 ref 已先被設成 null，`null.focus()` 拋 TypeError，而且是在不相干測試的 afterEach 才爆；(2) `react-hooks/exhaustive-deps` 對這種讀法給 warning（ref 值在清理時可能已變）
 Fix: 在 effect 一開始就把 `ref.current` 記到區域變數、清理時用區域變數（彈窗開著時背景 inert，選中的分頁不會變，所以開啟當下記下來就是正確目標）；整個畫面卸載時目標已脫離文件，`focus()` 是空操作，不會出錯。單元測試要涵蓋「目標已脫離文件」這條路徑。
 
+## L-019 2026-12-31 tags: qa, return, e2e, popup, regression
+Context: #14 Engineer 交付後 e2e 20 項紅，其中 19 項是早先 QA 寫的舊驗收測試（add-meal 10、period-tabs 2、persistence 4、spin 2，行號見 followups Q-36）；Amber 2026-12-31 核准退回 QA
+Pitfall: #14 新增「時段不足 3 個自動跳彈窗」，彈窗開啟時 `.app-shell` 為 inert。各 spec 自己定義的本地 `selectTab` 只點分頁、不處理彈窗，切到不足 3 個的時段後下一個 click 報 `element is inert`。共用 `support/hunger-app.ts` 早有 `dismissAnyPopup` 與會關彈窗的 `selectTab`，但本地版沒用。Engineer 暫時關掉彈窗後 35 項中 34 過，證明不是實作錯。新增「會改變全域互動狀態」的功能（彈窗、遮罩、inert）時，QA 時點一寫好的舊測試不會自己知道
+Fix: QA 讓各 spec 改用共用 `selectTab`，或本地版後呼叫 `dismissAnyPopup`；日後本地重複定義 helper 前先查 `support/hunger-app.ts`。新增跨畫面的彈窗／遮罩類 Issue 時，Spec 在 Issue 註記「影響哪些既有 spec 的 helper」，QA 時點一就同步處理。`not-enough.spec.ts:852`（AC-9）與 `add-meal.spec.ts:816` 屬 Xvfb 視窗差異（L-010 第 4 類），須 Amber 在 Windows 實跑，不在本次退回範圍的修法內。
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
