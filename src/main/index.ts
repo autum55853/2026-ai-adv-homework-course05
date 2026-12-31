@@ -8,6 +8,7 @@ import { createMealService } from '../shared/meal-service';
 import { formatTimestamp } from '../shared/meals';
 import { testOverrides } from '../shared/test-overrides';
 import { createMealsFile } from './meals-file';
+import { createSettingsFile } from './settings-file';
 
 // 測試用覆寫：判斷集中在 testOverrides，這裡只傳入 app.isPackaged 與 process.env，依回傳值行動。
 // 必須在 app ready 之前設定 userData。
@@ -50,6 +51,7 @@ function createMainWindow(): BrowserWindow {
 function registerIpc(win: BrowserWindow): void {
   const service = createMealService({
     file: createMealsFile(app.getPath('userData')),
+    settings: createSettingsFile(app.getPath('userData')),
     newId: randomUUID,
     now: () => {
       const now = new Date();
@@ -64,6 +66,9 @@ function registerIpc(win: BrowserWindow): void {
   );
   ipcMain.handle(IPC_CHANNELS.addMeal, (event, args: unknown) =>
     trusted(event) ? service.addMeal(args) : { ok: false, error: 'invalid-input' },
+  );
+  ipcMain.handle(IPC_CHANNELS.completeOnboarding, (event, args: unknown) =>
+    trusted(event) ? service.completeOnboarding(args) : { ok: false, error: 'invalid-input' },
   );
 }
 

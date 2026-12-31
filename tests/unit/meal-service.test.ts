@@ -2,64 +2,257 @@ import { describe, expect, test, vi } from 'vitest';
 import { createMealService } from '../../src/shared/meal-service';
 import type { MealsFilePort, ReadOutcome } from '../../src/shared/meal-service';
 import { serializeMeals } from '../../src/shared/meals';
+import { serializeSettings } from '../../src/shared/settings';
 import type { Meal } from '../../src/shared/hunger-api';
 
 const SUBWAY: Meal = { id: 'm-0001', name: 'Subway', periods: ['lunch'], createdAt: '2026-12-25T12:00:00+08:00' };
 
-function setup(outcome: ReadOutcome, options: { writeError?: Error } = {}) {
+interface SetupOptions {
+  writeError?: Error;
+  // 設定檔的讀取結果；預設「不存在」＝引導未完成
+  settings?: ReadOutcome;
+  settingsWriteError?: Error;
+}
+
+function setup(outcome: ReadOutcome, options: SetupOptions = {}) {
   const writes: string[] = [];
+  const settingsWrites: string[] = [];
+  // 兩個檔案寫入的先後順序
+  const order: string[] = [];
   const file: MealsFilePort = {
     read: vi.fn(async () => outcome),
     write: vi.fn(async (content: string) => {
       if (options.writeError) throw options.writeError;
+      order.push('meals');
       writes.push(content);
+    }),
+  };
+  const settings: MealsFilePort = {
+    read: vi.fn(async () => options.settings ?? MISSING),
+    write: vi.fn(async (content: string) => {
+      if (options.settingsWriteError) throw options.settingsWriteError;
+      order.push('settings');
+      settingsWrites.push(content);
     }),
   };
   let counter = 0;
   const service = createMealService({
     file,
+    settings,
     newId: () => `id-${(counter += 1)}`,
     now: () => `2026-12-29T10:00:0${counter}+08:00`,
   });
-  return { service, file, writes };
+  return { service, file, settings, writes, settingsWrites, order };
 }
 
 const MISSING: ReadOutcome = { kind: 'missing' };
 const withMeals = (...meals: Meal[]): ReadOutcome => ({ kind: 'content', text: serializeMeals(meals) });
+const COMPLETED: ReadOutcome = { kind: 'content', text: serializeSettings({ onboardingCompleted: true }) };
+// 設定檔不存在、不會被寫入的假設定檔（不關心設定檔的測試用）
+const NO_SETTINGS: MealsFilePort = { read: async () => MISSING, write: async () => undefined };
+const NOT_COMPLETED: ReadOutcome ={ kind: 'content', text: serializeSettings({ onboardingCompleted: false }) };
 
 describe('getInitialState', () => {
-  test('檔案不存在（ENOENT）：以空餐點庫開啟，不寫檔', async () => {
-    const { service, writes } = setup(MISSING);
-    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [] } });
+  test('檔案不存在（ENOENT）且引導未完成：視為第一次使用，以空餐點庫開啟，不寫檔', async () => {
+    const { service, writes, settingsWrites } = setup(MISSING);
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [] }, onboardingCompleted: false });
     expect(writes).toEqual([]);
+    expect(settingsWrites).toEqual([]);
   });
 
   test('合法的檔案：回傳依檔案順序的餐點', async () => {
     const { service } = setup(withMeals(SUBWAY));
-    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] } });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] }, onboardingCompleted: false });
   });
 
   test('其他讀檔錯誤：unreadable，不當成不存在', async () => {
     const { service } = setup({ kind: 'error' });
-    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' } });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' }, onboardingCompleted: false });
   });
 
   test('內容損毀（非 JSON）：unreadable', async () => {
     const { service } = setup({ kind: 'content', text: '這不是 JSON' });
-    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' } });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' }, onboardingCompleted: false });
   });
 
   test('任一筆不符 schema：unreadable', async () => {
     const text = JSON.stringify({ version: 1, meals: [{ ...SUBWAY, periods: ['brunch'] }] });
     const { service } = setup({ kind: 'content', text });
-    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' } });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' }, onboardingCompleted: false });
   });
 
   test('只在啟動時讀一次檔案', async () => {
-    const { service, file } = setup(MISSING);
+    const { service, file, settings } = setup(MISSING);
     await service.getInitialState();
     await service.getInitialState();
     expect(file.read).toHaveBeenCalledTimes(1);
+    expect(settings.read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('第一次使用的判斷（只依引導是否已完成，Issue #21、SEC-D #6）', () => {
+  test('設定檔記為已完成、餐點庫檔存在：回傳 onboardingCompleted true', async () => {
+    const { service } = setup(withMeals(SUBWAY), { settings: COMPLETED });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] }, onboardingCompleted: true });
+  });
+
+  test('設定檔記為未完成：onboardingCompleted false', async () => {
+    const { service } = setup(withMeals(SUBWAY), { settings: NOT_COMPLETED });
+    expect(await service.getInitialState()).toMatchObject({ ok: true, onboardingCompleted: false });
+  });
+
+  test.each([
+    ['非 JSON', { kind: 'content', text: '{"onboardingCompleted": tru' } as ReadOutcome],
+    ['合法 JSON 但不是物件', { kind: 'content', text: '[]' } as ReadOutcome],
+    ['不符 schema', { kind: 'content', text: '{"version":1,"onboardingCompleted":"yes"}' } as ReadOutcome],
+    ['讀檔錯誤（例如同名資料夾）', { kind: 'error' } as ReadOutcome],
+  ])('設定檔%s：視為引導未完成；餐點庫檔不存在時仍是第一次使用', async (_title, settings) => {
+    const { service } = setup(MISSING, { settings });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [] }, onboardingCompleted: false });
+  });
+
+  test('設定檔損毀、餐點庫正常：不影響餐點庫', async () => {
+    const { service, writes, settingsWrites } = setup(withMeals(SUBWAY), { settings: { kind: 'content', text: '{{{' } });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] }, onboardingCompleted: false });
+    expect(writes).toEqual([]);
+    expect(settingsWrites).toEqual([]);
+  });
+
+  test('引導已完成、餐點庫檔不存在（ENOENT）：missing，不以空餐點庫開啟', async () => {
+    const { service, writes, settingsWrites } = setup(MISSING, { settings: COMPLETED });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'missing' }, onboardingCompleted: true });
+    expect(writes).toEqual([]);
+    expect(settingsWrites).toEqual([]);
+  });
+
+  test('設定檔損毀、餐點庫讀不到（非 ENOENT）：unreadable，不當成第一次使用', async () => {
+    const { service } = setup({ kind: 'error' }, { settings: { kind: 'content', text: '{{{' } });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' }, onboardingCompleted: false });
+  });
+
+  test('引導已完成、餐點庫讀不到：unreadable', async () => {
+    const { service } = setup({ kind: 'error' }, { settings: COMPLETED });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' }, onboardingCompleted: true });
+  });
+});
+
+describe('completeOnboarding', () => {
+  test('餐點庫檔已存在（引導未完成）：只寫設定檔 { version: 1, onboardingCompleted: true }，不動餐點庫檔', async () => {
+    const { service, writes, settingsWrites } = setup(withMeals(), { settings: { kind: 'content', text: '[]' } });
+    expect(await service.completeOnboarding([])).toEqual({ ok: true });
+    expect(writes).toEqual([]);
+    expect(settingsWrites).toHaveLength(1);
+    expect(JSON.parse(settingsWrites[0])).toEqual({ version: 1, onboardingCompleted: true });
+    expect(await service.getInitialState()).toMatchObject({ ok: true, onboardingCompleted: true });
+  });
+
+  test('第一次使用、餐點庫檔還不存在：先建立空餐點庫檔、再寫設定檔，重開後不會變成「找不到餐點資料」', async () => {
+    const { service, writes, settingsWrites, order } = setup(MISSING);
+    expect(await service.completeOnboarding([])).toEqual({ ok: true });
+    expect(order).toEqual(['meals', 'settings']);
+    expect(JSON.parse(writes[0])).toEqual({ version: 1, meals: [] });
+    expect(JSON.parse(settingsWrites[0])).toEqual({ version: 1, onboardingCompleted: true });
+  });
+
+  test('空餐點庫檔只建立一次：完成後再新增餐點，照常寫入', async () => {
+    const { service, writes } = setup(MISSING);
+    await service.completeOnboarding([]);
+    expect((await service.addMeal(['牛肉麵', ['lunch']])).ok).toBe(true);
+    expect(writes).toHaveLength(2);
+    expect(JSON.parse(writes[1]).meals).toHaveLength(1);
+  });
+
+  test('已經是完成狀態：不重寫任何檔案', async () => {
+    const { service, writes, settingsWrites } = setup(withMeals(SUBWAY), { settings: COMPLETED });
+    expect(await service.completeOnboarding([])).toEqual({ ok: true });
+    expect(writes).toEqual([]);
+    expect(settingsWrites).toEqual([]);
+  });
+
+  test('連按兩次：第二次不重寫', async () => {
+    const { service, settingsWrites } = setup(withMeals(SUBWAY));
+    await Promise.all([service.completeOnboarding([]), service.completeOnboarding([])]);
+    expect(settingsWrites).toHaveLength(1);
+  });
+
+  test('第一次使用時新增了餐點：餐點庫檔已建立，完成引導不再重建（不覆蓋餐點）', async () => {
+    const { service, writes } = setup(MISSING);
+    await service.addMeal(['牛肉麵', ['lunch']]);
+    await service.completeOnboarding([]);
+    expect(writes).toHaveLength(1);
+  });
+
+  test.each([
+    ['有一個參數', ['x']],
+    ['參數不是陣列', undefined],
+    ['參數是物件', {}],
+  ])('%s：invalid-input，不寫檔', async (_title, args) => {
+    const { service, writes, settingsWrites } = setup(MISSING);
+    expect(await service.completeOnboarding(args)).toEqual({ ok: false, error: 'invalid-input' });
+    expect(writes).toEqual([]);
+    expect(settingsWrites).toEqual([]);
+  });
+
+  test.each([
+    ['unreadable', { kind: 'error' } as ReadOutcome, undefined],
+    ['missing（引導已完成、餐點庫檔不存在）', MISSING, COMPLETED],
+  ])('讀取失敗狀態（%s）：locked，不寫任何檔案；locked 最優先、不解析參數', async (_title, outcome, settings) => {
+    const { service, writes, settingsWrites } = setup(outcome, { settings });
+    expect(await service.completeOnboarding([])).toEqual({ ok: false, error: 'locked' });
+    expect(await service.completeOnboarding(['x'])).toEqual({ ok: false, error: 'locked' });
+    expect(writes).toEqual([]);
+    expect(settingsWrites).toEqual([]);
+  });
+
+  test('設定檔寫入失敗：write-failed，不洩漏錯誤訊息，狀態維持未完成，可以再試一次', async () => {
+    let fail = true;
+    const settingsWrites: string[] = [];
+    const service = createMealService({
+      file: { read: async () => withMeals(), write: async () => undefined },
+      settings: {
+        read: async () => MISSING,
+        write: async (content) => {
+          if (fail) throw new Error('EPERM: C:\\secret\\path');
+          settingsWrites.push(content);
+        },
+      },
+      newId: () => 'id-x',
+      now: () => '2026-12-29T10:00:00+08:00',
+    });
+    const failed = await service.completeOnboarding([]);
+    expect(failed).toEqual({ ok: false, error: 'write-failed' });
+    expect(JSON.stringify(failed)).not.toContain('EPERM');
+    expect(await service.getInitialState()).toMatchObject({ onboardingCompleted: false });
+    fail = false;
+    expect(await service.completeOnboarding([])).toEqual({ ok: true });
+    expect(settingsWrites).toHaveLength(1);
+  });
+
+  test('建立空餐點庫檔失敗：write-failed，不寫設定檔（不會變成「已完成卻沒有餐點庫」）', async () => {
+    const { service, settingsWrites } = setup(MISSING, { writeError: new Error('disk full') });
+    expect(await service.completeOnboarding([])).toEqual({ ok: false, error: 'write-failed' });
+    expect(settingsWrites).toEqual([]);
+    expect(await service.getInitialState()).toMatchObject({ meals: { status: 'ok', meals: [] }, onboardingCompleted: false });
+  });
+
+  test('建立空餐點庫檔成功、設定檔寫入失敗：之後重試不會再重建餐點庫檔', async () => {
+    let fail = true;
+    const mealWrites: string[] = [];
+    const service = createMealService({
+      file: { read: async () => MISSING, write: async (content) => void mealWrites.push(content) },
+      settings: {
+        read: async () => MISSING,
+        write: async () => {
+          if (fail) throw new Error('rename failed');
+        },
+      },
+      newId: () => 'id-x',
+      now: () => '2026-12-29T10:00:00+08:00',
+    });
+    expect(await service.completeOnboarding([])).toEqual({ ok: false, error: 'write-failed' });
+    fail = false;
+    expect(await service.completeOnboarding([])).toEqual({ ok: true });
+    expect(mealWrites).toHaveLength(1);
   });
 });
 
@@ -152,7 +345,7 @@ describe('讀取失敗狀態（locked）', () => {
     const { service, writes } = setup(outcome);
     expect(await service.addMeal(['牛肉麵', ['lunch']])).toEqual({ ok: false, error: 'locked' });
     expect(writes).toEqual([]);
-    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' } });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' }, onboardingCompleted: false });
   });
 
   test('locked 最優先：不合法的參數也回傳 locked，不解析參數', async () => {
@@ -169,7 +362,7 @@ describe('寫入失敗', () => {
     const result = await service.addMeal(['牛肉麵', ['lunch']]);
     expect(result).toEqual({ ok: false, error: 'write-failed' });
     expect(JSON.stringify(result)).not.toContain('EPERM');
-    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] } });
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] }, onboardingCompleted: false });
   });
 
   test('失敗之後下一個新增照常處理（佇列不被卡住）', async () => {
@@ -181,7 +374,7 @@ describe('寫入失敗', () => {
         if (fail) throw new Error('rename failed');
       },
     };
-    const service = createMealService({ file, newId: () => 'id-x', now: () => '2026-12-29T10:00:00+08:00' });
+    const service = createMealService({ file, settings: NO_SETTINGS, newId: () => 'id-x', now: () => '2026-12-29T10:00:00+08:00' });
     expect(await service.addMeal(['牛肉麵', ['lunch']])).toEqual({ ok: false, error: 'write-failed' });
     fail = false;
     expect((await service.addMeal(['牛肉麵', ['lunch']])).ok).toBe(true);
@@ -193,6 +386,7 @@ test('處理中途出現非預期的例外：該次請求失敗，後面排隊�
   let broken = true;
   const service = createMealService({
     file,
+    settings: NO_SETTINGS,
     newId: () => {
       if (broken) throw new Error('id generator failed');
       return 'id-ok';
