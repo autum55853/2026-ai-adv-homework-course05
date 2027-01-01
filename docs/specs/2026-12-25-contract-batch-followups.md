@@ -755,6 +755,14 @@
   - App 端程式路徑（已讀，無法單憑程式碼定案）：`AddMealDialog.submit` → `App.addMeal` 等 `window.hunger.addMeal` 回 `ok: true` 才 `setAdding(false)`；main 端 `meal-service.addMeal` 寫檔失敗回 `write-failed`（不關表單，失敗畫面屬 #19 尚未實作，所以畫面沒有任何提示）。兩個能解釋現象的候選：(a) Windows runner 上原子寫入（`data-file.ts` 暫存檔 → fsync → `rename`）暫時失敗（例如 `EPERM`／`EBUSY`，防毒或索引程式短暫鎖住目標檔），main 回 `write-failed`，表單保持開啟；(b) 寫入／fsync 極慢，超過 5 秒才回。兩者要靠「檔案裡有沒有新餐點」區分。另有 (c) 點擊沒有送出，可能性低（`:1025` 已等到按鈕可按）。
   - 目前**不修 App**：(a) 要修是在 `data-file.ts` 對 `EPERM`／`EBUSY` 的 rename 加有限次重試（與契約 §2.6「失敗刪暫存檔、保留原檔」、Issue #10 的 write-failure 行為有取捨，屬設計決定，須 Spec／Amber 核准），沒有證據前不動；(b) 則是測試逾時設定問題。
   - 建議 QA（不放寬斷言、不加長等待掩蓋）：`addThirdDinnerAndExpectSpinFocused` 的 `:1027` 逾時時加診斷，再請 Windows CI 連跑觀察——讀出該 `userDataDir` 的 `hunger-meals.json`，附上「檔案是否已含第 3 個晚餐餐點」、`dialog` 的 `innerText`（是否有錯誤訊息）與 `userDataDir` 內殘留的 `*.tmp` 檔名；檔案已含餐點 → 問題在 renderer 更新或 IPC 回傳，退 Engineer；檔案不含且無殘留暫存檔 → main 端寫入失敗，交 Spec 決定 rename 重試。重跑失敗的 CI 前，先用 `gh run download` 取走 artifact（重跑會讓上一次的 artifact 消失）。
+- [ ] **Q-44**（QA；測試缺陷退回，非 App 行為；來源 `ops/lessons.md` L-026，Amber 2027-01-01 核准退回 QA）：Engineer 實作 #15（`222a896`）、#18（`4cc5f00`）後，驗收測試共 5 項紅，Engineer 以等價測試驗過 App 行為正確，判定為測試缺陷。三類根因：
+  - (a) 重開 App 傳 `meals: undefined`，撞 `support/hunger-app.ts:134` 防呆（與 L-020(a) 同型）：`add-duplicate.spec.ts` 的「儲存時段不改寫既有名稱」（`:903`）、`:1225`、`:1505`。根源是同檔 `launchWithMeals`（`:99-101`）沿用 `userDataDir` 重開時把 `meals` 設成 `undefined`。
+  - (b) 定位器綁死對話框標題：`add-meal.spec.ts:708`（AC-17「全形英文與全形數字符號視為同名，進入修改既有餐點而不建立第二筆」）的 `dialogOf`（`:46-47`，`name: '新增餐點'`）；#18 撞名時標題變成「修改既有餐點」，`:724`、`:734`（`addButton` 落空時 `toHaveCount(0)` 空轉）、`:736`、`:744-745`、`:766-770`（`dinnerDialog`）全部落空。
+  - (c) 舊 spec 讀整列文字的 helper 被後來 Issue 新增的標籤污染：#15 的 `delete-meal.spec.ts:694`（「轉動中無法刪除」，失敗在 `:748`），`rowNames`（`:313-315`）讀整列 `textContent`、只去掉時段名，#15 依契約 §7.3 在結果列加的「本次結果」標籤混進名稱。這項在 main 上是綠的，#15 合併後才會紅。
+  - 處理：
+    - (a)(b) 屬 #18，於 `feat/18-duplicate-name` 修（QA，2027-01-01）：(a) 新增 `reopenApp(userDataDir)`（`launchApp({ userDataDir, mainScreen: false })` ＋ §9.4 等待就緒步驟，範例 `persistence.spec.ts:59`）取代三處 `launchWithMeals({ meals: [], userDataDir })`，並移除 `launchWithMeals` 的 `userDataDir` 分支；(b) AC-17 進入「修改既有餐點」後的斷言改用 `modifyDialog`，名稱欄用同時符合兩種標題的定位。
+    - (c) 屬 #15，於 `feat/15-sector-overflow` 修（另一位 QA）。
+  - 防再犯（L-026）：Spec 開 Issue 時，若會在既有元件加文字或改標題，在 Issue 註明「可能影響哪些既有 spec 的 helper」；QA 時點一寫完 spec 後，至少 merge 一次 main 跑到「重開」與讀列文字的步驟。不放寬斷言。視窗寬度 `< 480` 類紅項屬 Q-39，不在退回範圍。
 
 Engineer 自行決定點（只記錄、不阻擋、不編號）：
 

@@ -8,7 +8,7 @@
 //   launchWithMeals() 把依建立順序排列的 { name, periods }[] 當成種子（§9.3，建立順序＝建立時間順序＝清單順序），
 //   交給共用模組 support/hunger-app.ts 的 launchApp(plan) 啟動（引導已完成、開啟時的不足彈窗與時段切換都由共用模組處理）。
 //   本檔驗收的是撞名，餐點的前置狀態不再經畫面新增；撞名的操作本身（開表單、輸入、儲存時段）仍走畫面。
-//   重開 App（驗證重開後資料仍在）也走同一個函式：傳入 userDataDir 且 meals 為空＝沿用該目錄、不重寫餐點庫（§9.2）。
+//   重開 App（驗證重開後資料仍在）走 reopenApp(userDataDir)：launchApp({ userDataDir, mainScreen: false }) 不重寫餐點庫（§9.2.1），再補 §9.4 的等待就緒步驟。
 //   meals 是依建立順序排列的 { name, periods }[]（一個餐點可勾多個時段），與 #16、#17 的 launchWithMeals 同形。
 //   selectTab() 內仍以 dismissNotEnoughPopup() 處理切換時段時的「〇〇還不能轉盤」彈窗。
 //
@@ -41,7 +41,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, appFiles, closeApp, launchApp } from './support/hunger-app';
+import { LABELS, appFiles, applySize, closeApp, dismissAnyPopup, launchApp, skipOnboardingIfShown } from './support/hunger-app';
 import type { Label, Launched, MealSeed } from './support/hunger-app';
 
 const SPIN = '轉盤！';
@@ -83,24 +83,20 @@ const LUNCH_FILLER: readonly MealSeed[] = [
 // ---------- 啟動與準備初始狀態（唯一入口） ----------
 
 interface LaunchPlan {
-  // 依建立順序排列的餐點（建立時間順序＝清單順序）；沿用 userDataDir 重開時給空陣列＝不重寫餐點庫
+  // 依建立順序排列的餐點（建立時間順序＝清單順序）。重開 App 不走這裡，改用 reopenApp()
   meals: readonly MealSeed[];
   // 視窗內容區尺寸；預設 1280×800
   size?: Size;
   // 啟動完成後停在哪個時段；預設為第一個餐點的第一個時段（沒有餐點、也沒指定時不切換）
   tab?: Label;
-  // 沿用既有的 userData 目錄（重開 App 用）；不指定就建立全新的暫存目錄
-  userDataDir?: string;
 }
 
 // 啟動 App 並準備初始狀態：餐點以種子寫入，經共用 launchApp(plan) 啟動。
 async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
   const size = plan.size ?? WIDE;
   return launchApp({
-    // 重開（沿用目錄、meals 為空）不能重寫餐點庫：不給 meals 就是「沿用現有檔案」
-    meals: plan.userDataDir !== undefined && plan.meals.length === 0 ? undefined : plan.meals,
+    meals: plan.meals,
     tab: plan.tab,
-    userDataDir: plan.userDataDir,
     size: { kind: 'content', width: size.width, height: size.height },
   });
 }
@@ -108,6 +104,25 @@ async function launchWithMeals(plan: LaunchPlan): Promise<Launched> {
 // 只關閉 App，不刪目錄（需要重開的測試用）
 async function closeOnly({ app }: Launched): Promise<void> {
   await app.close().catch(() => undefined);
+}
+
+// 重開 App：沿用既有 userData 目錄、不重寫餐點庫（契約 §9.2.1：meals 未給 ＝ 不寫 hunger-meals.json，
+// 此時 launchApp 要求搭配 mainScreen: false，所以 launchApp 不會替我們等主畫面、關彈窗、切分頁）。
+// 這裡自己補上等價步驟（對照 launchApp 的 §9.4，範例見 persistence.spec.ts 的 reopenApp）：
+// 等四個分頁、調成預設內容區 1280×800、略過引導（若有）、關掉開啟時的不足彈窗（若有）。
+// 不傳 meals 是重點：傳了會重寫種子、蓋掉 App 剛存的資料，就測不到「重開後資料還在」。
+async function reopenApp(userDataDir: string): Promise<Launched> {
+  const launched = await launchApp({ userDataDir, mainScreen: false });
+  try {
+    await expect(launched.page.getByRole('tab')).toHaveCount(4);
+    await applySize(launched.app, launched.page, { kind: 'content', width: WIDE.width, height: WIDE.height });
+    const skipped = await skipOnboardingIfShown(launched.page, 1500);
+    await dismissAnyPopup(launched.page, skipped ? 300 : 600);
+  } catch (error) {
+    await closeOnly(launched);
+    throw error;
+  }
+  return launched;
 }
 
 // ---------- #14 的不足彈窗 ----------
@@ -938,7 +953,7 @@ test('儲存時段不改寫既有名稱', async () => {
 
     // 重開後仍是「Subway」、午餐與晚餐都有
     await closeOnly(first);
-    const second = await launchWithMeals({ meals: [], userDataDir });
+    const second = await reopenApp(userDataDir);
     current = second;
     expect(await badgeCounts(second.page)).toEqual({ 早餐: 0, 午餐: 4, 晚餐: 1, 宵夜: 0 });
     await selectTab(second.page, '午餐');
@@ -1301,7 +1316,7 @@ test('main 端儲存時段只更新時段不改名稱', async () => {
 
     // 重開後：Subway（午餐、宵夜）、漢堡王（午餐）、鍋貼（晚餐），名稱都沒被改
     await closeOnly(first);
-    const second = await launchWithMeals({ meals: [], userDataDir });
+    const second = await reopenApp(userDataDir);
     current = second;
     expect(await badgeCounts(second.page)).toEqual({ 早餐: 0, 午餐: 2, 晚餐: 1, 宵夜: 1 });
     const strings = collectStrings(readMealsJson(userDataDir));
@@ -1570,7 +1585,7 @@ test('main 端拒絕不合規的儲存時段請求', async () => {
 
     // 重開後：鍋貼（晚餐、宵夜）、Subway 與漢堡王（午餐）沒被動到
     await closeOnly(first);
-    const second = await launchWithMeals({ meals: [], userDataDir });
+    const second = await reopenApp(userDataDir);
     current = second;
     expect(await badgeCounts(second.page)).toEqual({ 早餐: 0, 午餐: 2, 晚餐: 1, 宵夜: 1 });
     expect(collectStrings(readMealsJson(userDataDir))).toEqual(expect.arrayContaining(['Subway', '漢堡王', '鍋貼']));
