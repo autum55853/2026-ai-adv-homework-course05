@@ -745,6 +745,9 @@
   - 現況：`tsconfig.json:15` 的 `include` 只有 `["src", "types"]`，`npm run build` 的 `tsc --noEmit` 與 CI 都不檢查 `tests/acceptance/**`；ESLint 也沒報這類錯誤。
   - 實例：資安審查 Q-38 commit 時，以 `npx tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --moduleResolution nodenext --target es2022 --types node <spec 檔>` 手動檢查，抓到 `edit-meal.spec.ts(106,11)`、`delete-meal.spec.ts(101,11)` 的 `TS2304: Cannot find name 'app'`（`reopenWith` 的 `catch` 引用 `try` 內宣告的變數；失敗時原錯誤會被 `ReferenceError` 蓋掉、Electron 不會關）。
   - 待決：是否新增涵蓋 `tests/` 的型別檢查（例如 `tests/tsconfig.json` 加一個 npm script 並接上 CI），以及既有測試檔是否會因此冒出一批型別錯誤要先修。屬設定變更，改前須 Amber 核准。
+- [ ] **Q-42**（QA；非阻擋；資安 2026-12-31 備註，Amber 2026-12-31 要求記錄）：`edit-meal.spec.ts:12`、`delete-meal.spec.ts:11` 檔頭註解仍寫「selectTab() 內仍以 dismissNotEnoughPopup() 處理…」，已過時。
+  - 起因：QA 把兩檔本地 `selectTab` 刪掉、改用共用 `support/hunger-app.ts` 的 `selectTab`（#16 `883ee95`、#17 `9835162`），檔頭註解沒有跟著改。資安紀錄 `docs/security/2026-12-31-pr-16-shared-selecttab.md`、`-pr-17-shared-selecttab.md`（#16 `a5b5b04`、#17 `09163f1`）。
+  - 修法：只改註解，說明改用共用 `selectTab`（點分頁前先關彈窗、點後 `dismissAnyPopup(page, 500)`）；不動測試程式。下次 QA 動這兩個檔時一併處理。
 
 Engineer 自行決定點（只記錄、不阻擋、不編號）：
 
