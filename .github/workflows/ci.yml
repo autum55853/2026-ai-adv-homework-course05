@@ -2,8 +2,8 @@ name: CI
 
 on:
   pull_request:
+  # 所有分支的 push 都跑，含 PR 合併進 main 後的 merge commit（2026-12-31 Amber 要求）
   push:
-    branches-ignore: [main]
 
 permissions:
   contents: read
