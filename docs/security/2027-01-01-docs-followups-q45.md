@@ -21,3 +21,28 @@
 
 - 條目記錄了之後要做的修法：「只收 App 自己的 `hunger-` 檔名」，或改用明確的排除清單。等 QA 真的去改時，請把過濾條件再送一次資安檢查，確認它沒有漏掉 App 真正會寫進 userData 的檔案。漏掉的話，這條「不寫入任何紀錄」的驗收就會變成永遠通過。這是測試有效性的問題，不是這次的發現。
 - 審查者唯讀，沒有跑 lint、unit、build、integration。這次只改文件，CI 也會跳過 test。
+
+## 補查：9dcc8ac（L-027）
+
+- 日期：2027-01-01
+- 結論：**通過**，沒有發現，也沒有未修項目
+- 審查者：hunger-security（唯讀；本節由主 agent 依其報告寫入）
+- 範圍：只審 commit `9dcc8ac`（parent `910665e`）。前兩個 commit（`942aa50`、`910665e`）已在上面各節通過，這次不重審。分支目前是 main（`58f17f9`，等於 origin/main）往後 3 個 commit
+- 方法：security-review（只看這個 commit 新增的內容）
+- 時序註記：Amber 在補查結果出來前已 push `9dcc8ac`；補查結果為通過，事後無須撤回
+
+| 項目 | 結果 | 依據 |
+|---|---|---|
+| 改了哪些檔 | 只有 1 個檔，+5 / -0 | `git show --name-status 9dcc8ac` 只列出 `M ops/lessons.md`；`git diff --numstat 910665e 9dcc8ac` 的結果是 `5 0 ops/lessons.md`。改動是新增的 L-027 條目，放在 `## Archived` 之前 |
+| 備份檔有沒有混進來 | 沒有 | `git ls-tree -r --name-only 9dcc8ac` 找不到 `.bak`。`git check-ignore -v ops/lessons.md.bak-20270101-q45` 顯示它被 `.gitignore:26` 的 `*.bak-*` 蓋到；`ops/` 下 8 個 `lessons.md.bak-*` 都是 ignored 狀態 |
+| token、secret、私人網址 | 沒有 | 用 `https?://`、`ghp_`、`gho_`、`github_pat_`、`opg_`、`sk-`、`token`、`password`、`secret`、email 樣式搜 diff，沒有結果 |
+| 本機敏感路徑 | 沒有 | 用 `/home/`、`/tmp/`、`/mnt/`、Windows 磁碟路徑搜 diff，沒有結果。內文只有 repo 內相對路徑與備份檔名樣式 |
+| 個資 | 沒有新增 | 沒有人名、email、電話或地址；角色只寫「主 agent」「Engineer」 |
+| commit 作者與 committer 的信箱 | 都是 noreply | 兩者都是 GitHub noreply 信箱 |
+| 內容正確性（和資安有關的部分） | 一致 | L-027 引用的 `.gitignore:26` 目前確實是 `*.bak-*`；條目只記流程教訓，沒有放寬任何測試或檢查 |
+| CI | 屬預期 | 唯一改動檔是 `.md`，`changes` job 篩掉後 `test` job 跳過（同 942aa50 節）；workflow 檔未改 |
+
+### 備註（補查，不阻擋）
+
+- `ops/` 底下已累積 8 個 lessons 備份。之後若有人 `git add -f` 或改動 `.gitignore`，可能被帶進 commit。建議照 L-027 的做法，定期 `ls <檔>.bak-*` 後逐一用確切檔名清掉。屬衛生問題，不是這次的發現。
+- 審查者唯讀，沒有跑 lint、unit、build、integration；這次只改文件。
