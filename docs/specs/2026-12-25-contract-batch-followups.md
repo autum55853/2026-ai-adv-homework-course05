@@ -763,6 +763,11 @@
     - (a)(b) 屬 #18，於 `feat/18-duplicate-name` 修（QA，2027-01-01）：(a) 新增 `reopenApp(userDataDir)`（`launchApp({ userDataDir, mainScreen: false })` ＋ §9.4 等待就緒步驟，範例 `persistence.spec.ts:59`）取代三處 `launchWithMeals({ meals: [], userDataDir })`，並移除 `launchWithMeals` 的 `userDataDir` 分支；(b) AC-17 進入「修改既有餐點」後的斷言改用 `modifyDialog`，名稱欄用同時符合兩種標題的定位。
     - (c) 屬 #15，於 `feat/15-sector-overflow` 修（另一位 QA）。
   - 防再犯（L-026）：Spec 開 Issue 時，若會在既有元件加文字或改標題，在 Issue 註明「可能影響哪些既有 spec 的 helper」；QA 時點一寫完 spec 後，至少 merge 一次 main 跑到「重開」與讀列文字的步驟。不放寬斷言。視窗寬度 `< 480` 類紅項屬 Q-39，不在退回範圍。
+- [ ] **Q-45**（QA；Windows CI 偶發紅，非 #15 改動造成，main 上也有；Amber 2027-01-01 核准記錄）：`tests/acceptance/e2e/spin.spec.ts:659`「轉盤與重轉不寫入任何紀錄」的快照函式 `rootAppFiles` 會把 Chromium 自己寫的檔案算進去，Chromium 在轉盤期間改寫該檔就讓 `:693` 的比對失敗。
+  - **排程（Amber 2027-01-01 決定）：偶發問題，先記錄，之後再修（比照 Q-43，開發完畢後處理）。** 目前不修測試。期間 Windows CI 若再遇到這條紅，**重跑前先 `gh run download` 取走 artifact**（L-025），並把 run／attempt 記到本條。
+  - 現象：run 53099781456 attempt 1（head `ea2614a`，`feat/15-sector-overflow`，windows-latest）紅 1 條：`tests/acceptance/e2e/spin.spec.ts:659`「轉盤與重轉不寫入任何紀錄」；同 commit attempt 2 全綠（103 項）。之後 run 53115442293（`ae991f6`）attempt 1、2 都沒有再出現。
+  - 根因（主 agent 依 CI 證據判讀）：`rootAppFiles`（函式在 `spin.spec.ts:363`，篩選用的 `APP_FILE_PATTERN` 在 `:361`，斷言在 `:693`）依副檔名（`json|jsonl|ndjson|log|txt|csv|sqlite|db|tmp|bak|old`）把 userData 根目錄下 Chromium 自產的 `declarative_performance_observer.db` 算進快照，Chromium 在轉盤期間改寫它，hash 改變。App 沒有寫入紀錄。artifact 當時下載在本機 `/tmp/claude-1000/win-ci-53099781456-a1`（暫存，可能已清掉）。
+  - 之後的修法（屆時由 QA 做）：快照排除 Chromium 自產檔，例如以明確清單或「只收 App 自己的 `hunger-` 檔名」過濾，不放寬斷言。修之前先讀 `spin.spec.ts:361` 與契約 §2.7 的檔名規則，確認過濾條件不會漏掉 App 真的寫入的檔。
 
 Engineer 自行決定點（只記錄、不阻擋、不編號）：
 
