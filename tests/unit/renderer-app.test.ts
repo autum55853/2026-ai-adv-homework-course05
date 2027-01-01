@@ -299,14 +299,15 @@ test('新增成功：呼叫 addMeal（名稱、時段 id），清單與計數即
   expect(rows(container)).toEqual([]);
 });
 
-test('同名的新增在表單內就被擋下（比對整個餐點庫，不分時段）', async () => {
+test('同名的新增改為修改既有餐點（比對整個餐點庫，不分時段；不會新增第二筆，整合行為見 renderer-app-duplicate.test.ts）', async () => {
   state = { ok: true, meals: { status: 'ok', meals: [meal('1', 'Subway', ['dinner'])] } };
   const { container } = await openAt(12, 0); // 午餐，清單看不到 Subway
   await click(addButton(container));
   const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
   await type(dialog.querySelector('input[type="text"]') as HTMLInputElement, 'ＳＵＢＷＡＹ');
-  expect((dialog.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(true);
-  expect(dialog.textContent).toContain('餐點已存在');
+  expect(dialog.querySelector('h2')?.textContent).toBe('修改既有餐點');
+  expect(dialog.textContent).toContain('已有類似名稱：Subway');
+  expect(addMeal).not.toHaveBeenCalled();
 });
 
 test('main 回報失敗：不更新清單與計數，表單保持開啟並保留輸入', async () => {

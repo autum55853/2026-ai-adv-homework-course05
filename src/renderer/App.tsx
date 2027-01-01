@@ -66,6 +66,8 @@ export function App() {
   // 正在確認刪除的餐點（null＝沒有確認框）；確認框開著時背景是 inert
   const [deleting, setDeleting] = useState<Meal | null>(null);
   const closeDelete = useCallback(() => setDeleting(null), []);
+  // 撞名表單的「帶我去看」要高亮的餐點 id（清單標示「你剛才輸入的」）；維持到使用者下一次操作清單或切換時段（Issue #18，暫定值）
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const [wheel, setWheel] = useState<WheelState>(() => freshWheel(''));
   const spinButtonRef = useRef<HTMLButtonElement>(null);
   // 結果區的「新增〇〇餐點」（只在不足 3 個時存在）與選中的分頁，表單與彈窗關閉後的焦點用（契約 §7.6）
@@ -78,7 +80,8 @@ export function App() {
   const deleteButtons = useRef(new Map<string, HTMLButtonElement>());
   // 刪除成功後等著接手焦點的候選列 id（依序：原位置的下一列、上一列）；null＝沒有待處理的焦點
   const deleteFocus = useRef<string[] | null>(null);
-  // 目前這個不足彈窗是編輯儲存造成時，被編輯那一列原本的相鄰列；null＝不是（焦點回選中的分頁）
+  // 目前這個不足彈窗是編輯儲存或撞名儲存造成時，被儲存那一列原本的相鄰列；null＝不是（焦點回選中的分頁）。
+  // 撞名儲存造成時兩邊都是 null（該列沒有離開清單的位置可接），焦點直接落到清單標題「新增餐點」
   const popupNeighbors = useRef<Neighbors | null>(null);
   // 這次開啟時預選的時段：餐點庫載入完成、主畫面第一次出現時，用它判斷要不要跳窗
   const openedAt = useRef(selected);
@@ -92,7 +95,8 @@ export function App() {
     dismiss();
   }, [dismiss]);
   // 彈窗開啟當下觸發的元素已經不在時，關閉後焦點去哪：編輯儲存造成 → 原位置的下一列「編輯」→ 上一列「編輯」→
-  // 清單標題「新增餐點」；其餘（開啟 App 時自動跳出等）→ 選中的分頁（設計 §4.10、契約 §7.6）。
+  // 清單標題「新增餐點」；撞名儲存造成 → 清單標題「新增餐點」（開啟那張表單的按鈕，缺口 (a)）；
+  // 其餘（開啟 App 時自動跳出等）→ 選中的分頁（設計 §4.10、契約 §7.6）。
   const popupFallback = useCallback((): HTMLElement => {
     const neighbors = popupNeighbors.current;
     if (neighbors === null) return selectedTabRef.current as HTMLElement;
@@ -199,14 +203,22 @@ export function App() {
 
   // 切換時段：這次開啟第一次切到、且當下不足 3 個的時段才跳窗（規則 1）；已經跳過或足夠的只看頁內提示
   function selectPeriod(period: Period) {
+    setHighlightId(null);
     setSelected(period);
     arrive(period, counts[period]);
   }
 
   // fromResult：從彈窗或結果區的按鈕開的表單，關閉後焦點到結果區；從清單標題開的不是
   function openAdd(fromResult: boolean) {
+    setHighlightId(null);
     refocusResult.current = fromResult;
     setAdding(true);
+  }
+
+  // 「帶我去看」：關閉表單、不儲存任何變更，清單捲到那一筆並高亮（設計稿 19）
+  function showExisting(target: Meal) {
+    setAdding(false);
+    setHighlightId(target.id);
   }
 
   // 結束引導（略過、Esc、開始新增餐點都算完成，Issue #21）：等 main 回報「記錄完成」才關引導，
@@ -232,6 +244,23 @@ export function App() {
     if (!result.ok) return false;
     setLibrary({ status: 'ready', meals: [...meals, result.meal] });
     setAdding(false);
+    return true;
+  }
+
+  // 撞名表單的「儲存時段」：只把既有餐點 id 與時段交給 main（名稱不送，SEC-D #10）；main 回報寫入成功後才更新記憶體中的餐點庫（SEC-C #3），
+  // 失敗的畫面處理屬 #19。規則 2（設計 §4.4）同編輯：儲存前目前時段 ≥ 3 個、儲存後 < 3 個才立即跳窗（C2）；儲存前就不足的不跳。
+  // 關閉彈窗後的焦點：觸發元素是開啟這張表單的「新增餐點」，落在清單標題（缺口 (a)，popupNeighbors 兩邊都是 null）。
+  async function savePeriods(id: string, periods: Period[]): Promise<boolean> {
+    const result = await window.hunger.updateMealPeriods(id, periods);
+    if (!result.ok) return false;
+    const updated = meals.map((meal) => (meal.id === result.meal.id ? result.meal : meal));
+    setLibrary({ status: 'ready', meals: updated });
+    setAdding(false);
+    const after = updated.filter((meal) => meal.periods.includes(selected)).length;
+    if (inPeriod.length >= MIN_MEALS_PER_PERIOD && after < MIN_MEALS_PER_PERIOD) {
+      popupNeighbors.current = { next: null, prev: null };
+      show(selected);
+    }
     return true;
   }
 
@@ -321,8 +350,15 @@ export function App() {
             period={selected}
             meals={inPeriod}
             onAdd={() => openAdd(false)}
-            onEdit={setEditing}
-            onDelete={setDeleting}
+            onEdit={(target) => {
+              setHighlightId(null);
+              setEditing(target);
+            }}
+            onDelete={(target) => {
+              setHighlightId(null);
+              setDeleting(target);
+            }}
+            highlightedId={highlightId}
             addButtonRef={listAddRef}
             editButtonsRef={editButtonsRef}
             deleteButtons={deleteButtons}
@@ -350,7 +386,16 @@ export function App() {
       {deleting !== null && (
         <DeleteMealDialog meal={deleting} counts={counts} onConfirm={() => deleteConfirmed(deleting)} onCancel={closeDelete} />
       )}
-      {adding && <AddMealDialog initialPeriod={selected} meals={meals} onSubmit={addMeal} onClose={closeDialog} />}
+      {adding && (
+        <AddMealDialog
+          initialPeriod={selected}
+          meals={meals}
+          onSubmit={addMeal}
+          onSavePeriods={savePeriods}
+          onShowExisting={showExisting}
+          onClose={closeDialog}
+        />
+      )}
       {editing !== null && (
         <EditMealDialog
           key={editing.id}
