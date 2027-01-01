@@ -7,6 +7,8 @@ import { createRoot } from 'react-dom/client';
 
 export interface Mounted {
   container: HTMLElement;
+  // 用新的元素重新繪製同一個根（模擬 props 改變）
+  rerender: (element: ReactElement) => void;
   unmount: () => Promise<void>;
 }
 
@@ -20,6 +22,7 @@ export async function mount(element: ReactElement): Promise<Mounted> {
   });
   return {
     container,
+    rerender: (next) => root.render(next),
     unmount: async () => {
       await act(async () => {
         root.unmount();
@@ -42,6 +45,14 @@ export async function keydown(element: Element, key: string, init: KeyboardEvent
     element.dispatchEvent(event);
   });
   return !event.defaultPrevented;
+}
+
+// 觸發 CSS transition 結束（會冒泡）。jsdom 沒有 TransitionEvent，所以在一般事件上補 propertyName
+export async function endTransition(target: Element, propertyName = 'transform'): Promise<void> {
+  const event = Object.assign(new Event('transitionend', { bubbles: true }), { propertyName });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
 }
 
 // 模擬使用者在文字欄位輸入：透過原生 setter 改值再送出 input 事件，React 的 onChange 才會被觸發

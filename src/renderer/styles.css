@@ -15,6 +15,8 @@
   --color-disabled-bg: #e7e5e4;
   --color-disabled-fg: #78716c;
   --color-scrim-dialog: #1c191773;
+  --color-scrim-coach: #1c19178c;
+  --color-secondary: #0f766e;
   --font-sans: 'Noto Sans TC Variable', 'Microsoft JhengHei UI', 'Microsoft JhengHei', sans-serif;
 }
 
@@ -180,9 +182,418 @@ body {
 .app-main {
   display: grid;
   grid-template-columns: 1fr 388px;
+  column-gap: 24px;
   flex: 1;
   min-height: 0;
   padding: 24px;
+}
+
+/* 轉盤舞台（設計稿 01、04）：上面轉盤置中，下面結果區撐滿舞台寬度 */
+.stage {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage-wheel {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 480px;
+}
+
+/* 轉盤（設計稿 §3.3、§4.2）：Frame 邊長 D 由 inline style 給；圓盤內縮 10，外圈 5px，陰影是位移 6px 的實心圓 */
+.wheel {
+  position: relative;
+  flex: none;
+}
+
+.wheel-shadow,
+.wheel-disc,
+.wheel-empty {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.wheel-shadow {
+  top: 16px;
+  left: 16px;
+  background: var(--color-text);
+}
+
+.wheel-disc {
+  top: 10px;
+  left: 10px;
+  border: 5px solid var(--color-text);
+  background: var(--color-surface);
+  overflow: hidden;
+  will-change: transform;
+}
+
+/* 只有轉動中才有補間（總長 3.0 秒、單一段、easeOutCubic）；其餘時候角度變動立即生效（含減少動畫） */
+.wheel-disc-spinning {
+  transition: transform 3000ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.wheel-sectors {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.wheel-sector {
+  stroke: var(--color-text);
+  stroke-linejoin: round;
+  transition: fill 200ms ease-out;
+}
+
+/* 結果扇區加粗框 2→5px（疊在原本的扇區上面，才不會被相鄰扇區的框線蓋住） */
+.wheel-sector-highlight {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  animation: wheel-highlight-in 200ms ease-out;
+}
+
+@keyframes wheel-highlight-in {
+  from {
+    stroke-width: 2px;
+  }
+
+  to {
+    stroke-width: 5px;
+  }
+}
+
+/* 扇區名稱（DOM 文字節點）：方塊寬度固定，所以方塊中心永遠在中心線的半徑中點；左右對齊讓文字靠近中心軸端 */
+.wheel-label {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 50%;
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  text-align: left;
+  transform-origin: 0 50%;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.wheel-label-flipped {
+  text-align: right;
+}
+
+/* 不足 3 個時的虛線圓形佔位（設計稿 10、12）：停用色的陰影、指針與中心軸，中央餐具圖示，下方「〇〇目前 K 個餐點」 */
+.wheel-empty {
+  top: 10px;
+  left: 10px;
+  border: 3px dashed var(--color-disabled-fg);
+  background: #f5f5f4;
+}
+
+.wheel-shadow-muted {
+  background: var(--color-disabled-bg);
+}
+
+.wheel-empty-text {
+  position: absolute;
+  top: calc(50% + 48px);
+  right: 0;
+  left: 0;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+}
+
+.wheel-pointer {
+  position: absolute;
+  overflow: visible;
+  fill: var(--color-primary);
+  stroke: var(--color-text);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.wheel-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--color-text);
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  transform: translate(-50%, -50%);
+}
+
+.wheel-pointer-muted {
+  fill: var(--color-disabled-fg);
+}
+
+.wheel-hub-muted {
+  border-color: var(--color-disabled-fg);
+  background: #f5f5f4;
+  color: var(--color-disabled-fg);
+}
+
+/* 結果區（設計稿 §3.3「結果區（v2）」、§8.3）：寬版高 112、精簡版高 104。
+   版型依「結果區本身的寬度」切換：外層 .result-slot 是 container，寬度 < 700 用精簡版。 */
+.result-slot {
+  position: relative;
+  flex: none;
+  container-type: inline-size;
+}
+
+.result-area {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 112px;
+  padding: 0 20px 0 24px;
+  border: 2px dashed var(--color-text-muted);
+  border-radius: 16px;
+}
+
+.result-area-card,
+.result-area-not-enough {
+  border-style: solid;
+  border-color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow: 4px 4px 0 var(--color-text);
+}
+
+.result-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.result-main p {
+  margin: 0;
+}
+
+.result-placeholder-title {
+  color: var(--color-text-muted);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.result-placeholder-title-strong {
+  color: var(--color-text);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 32px;
+}
+
+.result-placeholder-hint {
+  font-size: 18px;
+  line-height: 28px;
+}
+
+.result-placeholder-hint-small {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.result-caption {
+  color: var(--color-text-muted);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.result-name {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 42px;
+  white-space: nowrap;
+}
+
+.result-divider {
+  flex: none;
+  width: 2px;
+  height: 72px;
+  background: var(--color-border-subtle);
+}
+
+/* 結果卡淡入 200ms（G6，減少動畫時也一樣） */
+.result-fade-in {
+  animation: result-fade-in 200ms ease-out;
+}
+
+@keyframes result-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* 不足 3 個的提示卡（設計稿 12）：左側警示＋「至少需要 3 個餐點才能轉盤」與 26px「還差 N 個」，
+   中間「新增〇〇餐點」，分隔線，右側停用的轉盤按鈕，按鈕正下方 4px 是 14px 原因文字 */
+.not-enough-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.not-enough-icon {
+  flex: none;
+  color: var(--color-primary-hover);
+}
+
+.not-enough-text {
+  min-width: 0;
+}
+
+.not-enough-text p {
+  margin: 0;
+}
+
+.not-enough-title {
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.not-enough-need {
+  color: var(--color-primary-hover);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 34px;
+}
+
+.not-enough-add {
+  flex: none;
+}
+
+.spin-column {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.spin-reason {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* 轉盤按鈕（64 高，20px）：「轉盤！」「轉動中…」「再轉一次」寬度相同，原地變換不跳動 */
+.spin-button {
+  flex: none;
+  justify-content: center;
+  width: 166px;
+  height: 64px;
+  padding: 0 12px;
+  font-size: 20px;
+}
+
+@container (max-width: 699.98px) {
+  .result-area {
+    height: 104px;
+    padding: 0 16px 0 20px;
+  }
+
+  .result-name {
+    font-size: 26px;
+    line-height: 34px;
+  }
+
+  .result-divider {
+    height: 64px;
+  }
+
+  .result-placeholder-title {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .result-placeholder-hint {
+    font-size: 15px;
+    line-height: 22px;
+  }
+
+  /* 精簡版不足提示（設計稿 44）：高 120；左側兩列（警示＋「還差 N 個」24px、「新增〇〇餐點」），分隔線 2×88，右側轉盤按鈕與原因 */
+  .result-area-not-enough {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    grid-template-rows: auto auto;
+    align-content: center;
+    gap: 8px 16px;
+    height: 120px;
+  }
+
+  .not-enough-main {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 12px;
+  }
+
+  .not-enough-title {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .not-enough-need {
+    font-size: 24px;
+    line-height: 32px;
+  }
+
+  .not-enough-add {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .result-area-not-enough .result-divider {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    height: 88px;
+  }
+
+  .spin-column {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+}
+
+/* 只給螢幕閱讀器的內容（結果朗讀用的 aria-live 元素） */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .meal-panel {
@@ -248,22 +659,63 @@ body {
 }
 
 /* 清單列（設計稿 02）：名稱與所屬全部時段的標籤。清單過長時在面板內捲動（捲動提示屬 #15） */
-.meal-list {
+.meal-list-body {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+}
+
+.meal-list {
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
 }
 
+/* 不足 3 個時，既有餐點之後的虛線列「還需要第 k 個餐點」（設計稿 12） */
+.meal-row-pending {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin: 8px 8px 0;
+  border: 2px dashed var(--color-disabled-fg);
+  border-radius: 12px;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.meal-row-pending:last-child {
+  margin-bottom: 8px;
+}
+
+/* 一列：左邊名稱與時段標籤，右邊是圖示按鈕（44×44：「編輯」與「刪除」） */
 .meal-row {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 56px;
+  padding: 8px 12px 8px 20px;
+}
+
+.meal-row-text {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  min-height: 56px;
-  padding: 8px 20px;
+  min-width: 0;
+}
+
+/* 列尾的動作按鈕（44×44 的圖示按鈕，設計稿 §4.7） */
+.meal-row-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.meal-row-actions .icon-button:hover:not(:disabled) {
+  background: var(--color-surface-muted);
 }
 
 .meal-name {
@@ -365,6 +817,16 @@ body {
   background: transparent;
   color: var(--color-text);
   cursor: pointer;
+}
+
+/* 刪除圖示是錯誤紅（設計稿 §3.1 color-error）；停用時改灰，游標 not-allowed */
+.icon-button-danger {
+  color: var(--color-error);
+}
+
+.icon-button:disabled {
+  color: var(--color-disabled-fg);
+  cursor: not-allowed;
 }
 
 .icon-button:focus-visible,
@@ -553,6 +1015,149 @@ body {
   gap: 12px;
 }
 
+/* 不足 3 個的彈跳視窗（設計稿 11、46）：桌面寬 500，窄版沿用 min(桌面寬, W − 32) */
+.dialog-popup {
+  width: min(500px, 100%);
+}
+
+.dialog-popup .dialog-header,
+.dialog-confirm .dialog-header {
+  justify-content: flex-start;
+  gap: 16px;
+}
+
+.popup-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--color-text);
+  border-radius: 50%;
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.popup-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.popup-text {
+  margin: 0;
+  line-height: 26px;
+}
+
+.shortfall-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 12px 16px;
+  border: 2px solid var(--color-text);
+  border-radius: 16px;
+  background: var(--color-surface-muted);
+}
+
+.shortfall-need,
+.shortfall-hint {
+  margin: 0;
+}
+
+.shortfall-need {
+  color: var(--color-primary-hover);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 34px;
+}
+
+.shortfall-hint {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* 刪除確認（設計稿 22、50）：桌面寬 520（確認框 520–540），窄版沿用 min(桌面寬, W − 32) */
+.dialog-confirm {
+  width: min(520px, 100%);
+}
+
+.confirm-text,
+.confirm-note,
+.confirm-line {
+  margin: 0;
+}
+
+.confirm-text {
+  line-height: 26px;
+}
+
+/* 所屬時段標籤（設計稿 22：粗體、深色框線、淺橘底的膠囊） */
+.confirm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.confirm-tag {
+  padding: 0 12px;
+  border: 2px solid var(--color-text);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+/* 刪除後各時段的狀況。有時段會不足 3 個時整塊是錯誤框（紅框、錯誤底色），仍可轉的行也放在框內但維持一般字色 */
+.confirm-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.confirm-status-error {
+  padding: 12px 16px;
+  border: 2px solid var(--color-error);
+  border-radius: 12px;
+  background: var(--color-error-bg);
+}
+
+.confirm-line {
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.confirm-line-short {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--color-error);
+  font-weight: 700;
+}
+
+.confirm-line-short svg {
+  flex: none;
+  margin-top: 4px;
+}
+
+.confirm-note {
+  color: var(--color-text-muted);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+/* 刪除的主要動作：錯誤紅底白字（設計稿 §4.7）。停用時沿用 .control:disabled 的樣式 */
+.control-danger {
+  background: var(--color-error);
+  color: var(--color-on-primary);
+}
+
+.control-danger:hover:not(:disabled) {
+  filter: brightness(0.88);
+}
+
 @media (max-width: 639.98px) {
   .dialog {
     --dialog-pad: 20px;
@@ -561,4 +1166,141 @@ body {
   .dialog-title {
     font-size: 20px;
   }
+
+  /* 窄版：「還差 N 個」與預先勾選說明上下排（設計稿 46） */
+  .shortfall-box {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+}
+
+/* 首次使用引導（設計稿 07–09，docs/design/README.md §4.5、§8.3；Issue #21）。
+   聚光區以四塊 55% 遮罩圍出，外加 3px 白色外框；位置與大小由 OnboardingGuide 依目標量測後以行內樣式設定。
+   整層蓋住視窗（也擋住聚光處的點擊；背景另有 inert）。沒有轉場動畫：減少動畫與一般動畫都一樣穩定。 */
+.guide-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  width: 100%;
+  height: 100%;
+}
+
+.guide-mask {
+  position: absolute;
+  background: var(--color-scrim-coach);
+}
+
+.guide-spot {
+  position: absolute;
+  outline: 3px solid var(--color-surface);
+  pointer-events: none;
+}
+
+.guide-card {
+  position: absolute;
+  padding: 20px;
+  border: 2px solid var(--color-text);
+  border-radius: 16px;
+  background: var(--color-surface);
+  box-shadow: 4px 4px 0 var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+/* 箭頭指向聚光目標：外層三角是框線色，內層白色三角蓋住說明卡的框線 */
+.guide-card::before,
+.guide-card::after {
+  content: '';
+  position: absolute;
+  left: var(--arrow-left);
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-color: transparent;
+  transform: translateX(-50%);
+}
+
+.guide-card[data-placement='below']::before {
+  bottom: calc(100% + 2px);
+  border-width: 0 12px 12px;
+  border-bottom-color: var(--color-text);
+}
+
+.guide-card[data-placement='below']::after {
+  bottom: 100%;
+  border-width: 0 11px 11px;
+  border-bottom-color: var(--color-surface);
+}
+
+.guide-card[data-placement='above']::before {
+  top: calc(100% + 2px);
+  border-width: 12px 12px 0;
+  border-top-color: var(--color-text);
+}
+
+.guide-card[data-placement='above']::after {
+  top: 100%;
+  border-width: 11px 11px 0;
+  border-top-color: var(--color-surface);
+}
+
+.guide-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 步驟膠囊「n／3」：secondary 色底、白字（設計 §3.1，白字 5.47:1） */
+.guide-pill {
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--color-secondary);
+  color: var(--color-on-primary);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.guide-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+}
+
+.guide-body {
+  margin: 12px 0 16px;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.guide-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.guide-actions {
+  display: flex;
+  gap: 12px;
+}
+
+/* 「略過引導」：文字按鈕，底線表示可按；點擊區高 44 */
+.guide-skip {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.guide-skip:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
 }

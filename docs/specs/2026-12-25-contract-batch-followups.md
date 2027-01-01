@@ -4,6 +4,7 @@
 > 回填：2026-12-28（Spec Creator 第二輪）：Q-01～Q-09、Q-11～Q-23 依各 feature branch 的 commit 實測勾選（每項附 SHA）；Q-10 未完成；UX-01～UX-09 對照 PR #33 勾選。第二輪新增的待決事項與交 QA 待辦見第 4 節。
 > 回填：2026-12-28（Spec Creator 第三輪）：4.3 的 Q-24～Q-30 依 `git log origin/main..origin/feat/<N>`、PR #46（已合併）實測勾選（每項附 SHA）；資安檢查通過（`docs/security/2026-12-28-qa-q24-q30.md`）。Q-10 以 `gh issue view` 重查仍未完成。
 > 回填：2026-12-29（Spec Creator 第四輪）：5.3 的 Q-31 與 5.4 的 S-31a～S-31c、S-01～S-12 全部勾選（已處理者附查證依據）；契約升 v3.8（Amber 2026-12-29 核准，已隨 PR #50 合併）；新增交 QA 待辦 Q-32，見第 6 節。
+> 回填：2026-12-30（Spec Creator，#12 合併後）：第 9 節回填 §8.3、§8.4 與 #12 資安殘餘風險：AC-19 水平捲軸歸屬（Amber 已裁決，契約升 v3.11 §6.2.7，已核准（Amber 2026-12-30））、Engineer 自行決定的 5 點（S-19）、同類捲軸措辭要不要比照（S-20）、名稱的零寬／bidi 字元（S-21），三項皆已裁決（Amber 2026-12-30：S-19 全部照現況、S-20 只做 #12／#13 不擴大、S-21 不收緊記為已知限制）、Windows 上 userData 路徑是檔案的行為紀錄。
 
 ## 使用方式
 
@@ -599,3 +600,163 @@
   - 沒動：所有斷言（`getSize` 等於 `[480, 600]`、`innerWidth < 480`、`> 400`、`innerHeight < 600`、`horizontalOverflow`、trial click、boxes）；測試標題與數量不變（add-meal 11、persistence 6、meal-name 5）；`src/`、`support/hunger-app.ts` 未動。
   - WSL 實跑（Xvfb，sandbox 外）：`npm run lint` 無問題、`npm run build` 成功、`npm run test:unit` 16 檔 202 項全過；`npm run test:integration` 28 項 27 過、1 紅。紅的仍是 AC-19，位置 `:901`（`innerWidth` 在 Xvfb 讀到 480，L-010 (4) 環境差異），新增的狀態輪詢、外框輪詢與 `expect(size).toEqual([480, 600])` 都通過，紅燈沒有提前到新前置動作。
   - **仍待 Amber 在 Windows 重跑**：WSL 無法驗證「最大化／貼齊狀態下縮窗」的實際效果，也無法驗證新輪詢在真實視窗管理員下的時序。若 Windows 外框輪詢逾時，失敗 message 會列出設定前外框與目標，請貼回該段，據此判斷是否需在 helper 的 `launchApp` 加視窗狀態重設（共用檔，需主 agent 核准）。
+
+## 9. #12 合併後回填（Spec Creator，2026-12-30）
+
+> 來源：PR #58（#12，已合併 `ccc0ae9`）、本檔 §8.3、§8.4、`docs/security/2026-12-30-pr-12-add-meal.md`「殘餘風險（不阻擋）」第 2 點。依停損線（`ops/lessons.md` L-014）分類：只有 9.2 的歸屬會讓測試無法判定對錯，所以只有它寫進契約（v3.11 §6.2.7，已核准（Amber 2026-12-30））；9.1、9.3、9.4 只列在本節，不改契約正文（Amber 2026-12-30 已裁決 S-19～S-21，皆不需改契約正文）。
+> Amber 2026-12-30 已裁決、本節不處理：「helper 防呆是否放行 `userDataDir` 已有餐點庫檔的重開」不處理。#12 已選擇不改 helper（§8.1 D-2，本檔區域函式 `reopenApp`），#13 用同樣的測試端改法處理（QA 進行中），`support/hunger-app.ts` 的防呆（契約 §9.2.1、P-06）不變。
+
+### 9.1 Engineer 自行決定的 5 點：對照契約（接續 §8.4）
+
+以 main（`22ab1fc`）的實作逐項對照契約 v3.10 正文。5 點都沒有和契約衝突，也都不改變驗收測試能否判定對錯（§8.4 已查證）。
+
+| # | Engineer 的決定 | 實作位置 | 契約有沒有寫 | 衝突 | Spec 推薦 |
+|---|---|---|---|---|---|
+| a | 新增時，時段陣列有重複值就回 `invalid-input` | `src/shared/meals.ts:36-45` `parsePeriods`（重複即回 null）、`src/shared/meal-service.ts:48-54`、`:80` | 部分有寫：§2.2.2 規定**資料檔**的 `periods`「不重複」；§3.1.2 規定 `invalid-input`＝「參數型別或規則不合」。**IPC 參數**有重複值時要拒絕還是去重，契約與 #12 都沒寫明（#12 只寫「四個固定值、至少一個」） | 無 | **A：照現況（拒絕，回 `invalid-input`）**。理由：正常畫面不會送出重複值（`AddMealDialog.tsx:113` 依固定順序過濾後才送出），只有直接呼叫 IPC 才會遇到；拒絕和「資料檔不重複」一致，也符合 SEC-C #6「main 重新驗證」的方向。建議 #16 `editMeal`、#18 `updateMealPeriods` 套用同一規則，等契約之後因其他原因升版時，再把一句「`periods` 參數有重複值＝`invalid-input`」併入 §3.1.2，本輪不升版 |
+| b | 讀取失敗畫面只做最小版（完整版屬 #25） | `src/renderer/App.tsx:42-50`（只有 `<h2>`「讀不到你的餐點資料」與一行「Hunger 沒有清除任何資料。」，沒有分頁和「操作引導」） | 有寫：#12「讀取」段寫明「錯誤畫面與重試、重新開始屬 #25」，只要求不以可寫入的空餐點庫運作；§7.13 的完整版型歸 #25、#26 | 無 | **A：照現況**。標題與「沒有分頁、沒有操作引導」已經符合 §7.13；第二行是暫時文字（設計稿的完整文字是「Hunger 沒有清除任何資料，也沒有自動建立空白的餐點庫。」，#25 AC-1），由 #25 依 #25 規則換成完整卡片，#25 的驗收測試會斷言完整文案 |
+| c | `addMeal` 失敗時表單保持開啟、沒有錯誤提示（屬 #19） | `src/renderer/App.tsx:55-62`（`ok: false` 就回 false、不更新清單）、`src/renderer/AddMealDialog.tsx:108-116`（恢復按鈕可按） | 有寫：#12「本機保存」寫明「失敗時的畫面處理屬 #19；本 Issue 至少要保證原檔不被破壞、記憶體狀態不變」；#19 AC-1、AC-7 規定錯誤框、「重試」「取消」 | 無 | **A：照現況**，由 #19 補上 `write-failed` 的錯誤框。另記：`duplicate-name`、`locked`、`invalid-input` 只有在畫面狀態和 main 不一致（例如直接呼叫 IPC）時才會回到畫面，#19 沒有規定這些情況的畫面；目前「表單保持開啟、不顯示錯誤」不會造成資料錯誤，**不擋、不另立需求**，若 QA 或使用者實測遇到再提 |
+| d | `getInitialState()` 目前只回 `meals` | `src/shared/hunger-api.ts:20`、`:24`；`src/shared/meal-service.ts:69-72`（`status` 只有 `ok`／`unreadable`） | 有寫：§3.3 表 A1「建立於」欄寫「#12（`onboardingCompleted` #21、`mapLogPaused` #24 補欄位）」；`status: 'missing'` 依 #12「檔案不存在一律以空餐點庫開啟」，由 #21／#26 加入 | 無 | **A：照現況，不改契約**。A1 表格列的是完成後的完整形狀，「建立於」欄已寫明分批補欄位；#21、#24、#26 實作時各自補上 |
+| e | 資料檔有多餘的鍵就整份視為損毀；讀取後依固定順序重排 | 多餘鍵：`src/shared/meals.ts:29-33` `hasExactKeys`（頂層 `:68`、每筆 `:48`）。重排：`:44`（讀進來的 `periods` 依 §3.2 固定順序排列）、`:84-90`（寫出時鍵依 `id`、`name`、`periods`、`createdAt` 的順序）。「依固定順序重排」以這兩處理解，原句沒有說明指哪一個，Spec 依程式碼判讀 | 有寫：§2.1.4「出現本文件沒列的鍵……就整份不合規」、§2.2.1、§2.2.2；§2.2.2「`periods` 順序不限，App 寫出時依 §3.2 的固定順序」；§2.1.2「鍵的順序不在契約內」 | 無 | **A：照現況**。多餘鍵視為損毀是契約原文；時段重排只是把合法、順序不同的時段改成固定順序，不是 §2.2.4 禁止的「修正壞掉的筆數」（順序不同本來就合法），也不會在讀取時寫檔，下次寫入成功時才以固定順序寫出 |
+
+- [x] **S-19 已裁決（Amber 2026-12-30）：a～e 全部照現況**，不改程式、不改契約正文。#16 `editMeal`、#18 `updateMealPeriods` 沿用 a 的「時段參數有重複值就拒絕，回 `invalid-input`」；等契約下次因別的原因升版時，再把這一句補進 §3.1.2。
+
+### 9.2 AC-19 水平捲軸歸屬（Amber 2026-12-30 已裁決，回填 §8.3）
+
+- [x] 裁決：主畫面窄版的水平捲軸屬 #27；#12 與 #13 的測試只量各自的區塊（#12：新增表單；#13：轉盤與結果區），不量文件層級。
+- [x] 寫進契約：`docs/specs/test-contract.md` v3.11 §6.2.7（含量測判定，**已核准（Amber 2026-12-30）**，契約標頭改為定稿）、修訂紀錄 v3.11。#12、#13、#27 在 §10 都已引用 §6，§10 不變。
+- 現況查證：
+  - #12（main `22ab1fc`）`tests/acceptance/e2e/add-meal.spec.ts:797-812` `horizontalOverflow(dialog)` 只量對話框，`:919-920` 斷言對話框左緣 ≥ 0、右緣 ≤ `innerWidth`，已符合 §6.2.7，**不用改測試**；只差 Issue 文字。
+  - #13（`origin/feat/13-spin` `dba8903`）`tests/acceptance/e2e/spin.spec.ts:328` 的 `pageOverflowsX` 量的是 `document.documentElement` 與 `body`（文件層級），`:944` 斷言它為 false。依 §6.2.7 要改成只量轉盤與結果區，見下方交 QA 待辦。
+  - #27（`origin/feat/27-narrow-layout` `8eb7aa0`）AC-3、AC-10 本來就量文件層級，不用改。
+- [ ] **交 QA 待辦（可開工：契約 v3.11 已核准，Amber 2026-12-30）**（Spec 不改 `tests/`；不編 Q 號，避免與同時進行的 QA session 撞號，由主 agent 指派）：`feat/13-spin` 的 `spin.spec.ts` › `結果區寬度小於 700 時改用精簡版`（AC-13），把 `:328` 的文件層級 `pageOverflowsX` 換成 §6.2.7 的區塊量法（轉盤根元素 `[aria-roledescription="轉盤"]` 與 `[data-testid="result-area"]`，各含子孫：沒有 `scrollWidth > clientWidth + 1`，左緣 ≥ 0、右緣不大於 `innerWidth` 或 `documentElement.clientWidth`）。測試標題、數量不變，其他斷言不放寬。可以和 QA 正在做的 #13 測試修正（AC-7 重開 App）放在同一輪。
+- [x] **Issue 需同步的文字**（契約 v3.11 已核准（Amber 2026-12-30）；**待本分支合併後由 Spec 執行**，以 `gh issue edit` 更新，改前先備份線上內文）：
+  - **已完成（2026-12-31 查證）**：PR #60 合併後 Spec 已同步。`gh issue view` 線上內文：#12 第 31、139 行，#13 第 34、108 行，#27 第 50 行皆已是下表「改成」的文字。
+
+| Issue | 位置（以 2026-12-30 線上內文的行號為準） | 現在 | 改成 |
+|---|---|---|---|
+| #12 | 「規則或規格」測試契約段第 31 行 | 「AC-19 的 480×600 為外框（契約 §6.2.4）；測試先在寬版開啟表單再縮小視窗，主畫面窄版屬 #27。」 | 句末補：「AC-19 的『只出現垂直捲軸』只量新增表單本身，不量文件層級（契約 §6.2.7）。」 |
+| #12 | AC-19（第 139 行） | 「……名稱欄與「取消」「＋ 新增」都看得到也按得到，只出現垂直捲軸（US-08 AC7 新增表單部分）。」 | 「……都看得到也按得到，表單內只出現垂直捲軸、沒有水平溢位（只量新增表單；主畫面窄版的水平捲軸屬 #27，契約 §6.2.7）（US-08 AC7 新增表單部分）。」驗收測試名稱不變 |
+| #13 | 「規則或規格」測試契約段第 34 行 | 「……AC-13 的「內容寬 1024」以 `setContentSize(1024, 720)` 設定（§6.2.4）。」 | 句末補：「AC-13 的『頁面沒有水平捲軸』只量轉盤與結果區，不量文件層級；主畫面的文件層級水平捲軸屬 #27（契約 §6.2.7）。」 |
+| #13 | AC-13（第 108 行） | 「……「再轉一次」與名稱不重疊，頁面沒有水平捲軸（`docs/design/README.md` §8.3）。」 | 「……「再轉一次」與名稱不重疊，轉盤與結果區沒有水平溢位（只量這兩個區塊，契約 §6.2.7）（`docs/design/README.md` §8.3）。」驗收測試名稱不變 |
+| #27 | 「窄版主畫面」第 50 行 | 「根容器 `overflow-x: hidden`……任何寬度只出現垂直捲軸。」 | 句末補：「主畫面文件層級的水平捲軸由本 Issue 負責；#12 AC-19、#13 AC-13 只量各自區塊（契約 §6.2.7）。」AC-3、AC-10 不變 |
+
+### 9.3 同類措辭（Amber 2026-12-30 裁決 S-20：不比照，維持現況）
+
+依全域規則「修正某處時一併檢查類似內容」，以線上 Issue 內文與各分支測試查到下列同類寫法。依 S-20 裁決只留紀錄，Issue 與測試都不改。
+
+| Issue | AC 與措辭 | 測試現況（分支 SHA） | 不比照的後果 |
+|---|---|---|---|
+| #14 | AC-8（內容寬 1024，精簡版不足提示）「頁面沒有水平捲軸」；AC-9（外框 480×600 不足彈窗）「只出現垂直捲軸」 | `origin/feat/14-spin-guard` `412ddac`：`not-enough.spec.ts:254` 文件層級 `pageOverflowsX`、`:827` 斷言（AC-8）；AC-9 的 `horizontalOverflow(dialog)`（`:426-430`）只量對話框 | AC-8 的文件層級斷言在 #27 實作前，若中寬主畫面有水平溢位就會紅，紅燈不是 #14 的問題 |
+| #20 | AC-11（內容寬 1024，結果保留但不足的精簡版） | `origin/feat/20-result-per-period` `a8134fb`：`result-lifecycle.spec.ts:560` 文件層級 `pageOverflowsX`、`:1223` 斷言 | 同上 |
+| #16 AC-14、#17 AC-8、#18 AC-14、#19 AC-6 | 外框 480×600 的對話框「只出現垂直捲軸」或「頁面只出現垂直捲軸」 | 各分支測試沒查到文件層級的 `scrollWidth` 斷言（`git grep` `documentElement.scrollWidth`／`root.scrollWidth`／`body.scrollWidth`／`pageOverflowsX`），`documentElement.clientWidth` 只用來算寬度 | 測試現在不會因主畫面紅；只是 Issue 措辭（尤其 #18、#19 的「頁面」）可能被讀成文件層級 |
+| #25 AC-9／AC-19、#26 AC-6／AC-11 | 錯誤畫面 | 文件層級（`load-error.spec.ts:780-782`、`data-missing.spec.ts:708-710`）。錯誤畫面沒有主畫面的頁首與分頁（§7.13），整頁就是受測畫面 | 不受影響，不需要比照 |
+| #28 AC-2 | 窄版總驗收（含主畫面） | 文件層級 | 屬總驗收，排在 #27 之後，不需要比照 |
+
+- [x] **S-20 已裁決（Amber 2026-12-30）：不擴大，只做 #12、#13**（含 §6.2.7 已寫的 #27 歸屬句）。上表 #14、#16、#17、#18、#19、#20 不比照，Issue 措辭與測試維持現況；Spec 原本推薦的擴大版，以及 #14 AC-8（`not-enough.spec.ts:254`、`:827`）、#20 AC-11（`result-lifecycle.spec.ts:560`、`:1223`）的測試調整一律不做。等 Engineer 做到這些 Issue 時若因主畫面的文件層級水平捲軸紅燈，再走退回流程處理。
+  - 當時的選項（保留紀錄）：A 擴大（Spec 原推薦）；B 不擴大，紅燈時再處理（**採用**）。
+
+### 9.4 名稱允許零寬字元與 bidi 控制字元（回填 #12 資安殘餘風險第 2 點）
+
+- 出處（`git grep -n -E '零寬|bidi|U\+200B'`）：
+  - `docs/security/2026-12-30-pr-12-add-meal.md:50`（「殘餘風險（不阻擋）」第 2 點）：「名稱允許零寬字元、bidi 控制字元（例如 U+200B、U+202E），可能造成畫面上看起來同名或顯示錯亂。單機單人使用，無跨使用者攻擊面，屬 UX 議題，是否收緊由 Spec 決定。」
+  - `tests/acceptance/unit/meal-name.test.ts:44-45`（main，#12 的 QA 驗收測試）：斷言 `normalizeName` 保留 U+200B（「trim() 不認的字元（零寬空格 U+200B）不是空白，必須保留」）。這條只斷言 trim 的行為，不斷言名稱能不能新增。
+  - 本檔在本節以前沒有這一項；其他 `docs/security/*.md` 命中的「零寬／bidi」都是文件本身的隱藏字元掃描，和名稱規則無關。
+- 現況（以 `src/shared/meal-name.ts` 同樣的 `trim()` 與 `Intl.Segmenter` 在 Node 實測）：只有一個 U+200B 的名稱不算空白、算 1 個字，可以新增，清單上會看起來是空白列；「牛肉麵」後面接 U+200B 算 4 個字，`nameKey` 和「牛肉麵」不同，可以新增成看起來同名的第二筆；U+202E 開頭的名稱可以新增；依 Unicode 雙向演算法，可能讓同一段落裡排在它後面的文字反向顯示（沒有在 App 畫面上實測）。U+FEFF 會被 `trim()` 去掉，不受影響。
+- 影響：PRD「附錄：自檢紀錄（red-team-prd）」R2 寫「名稱不可空白、不可同名，所以每個時段的 3 個一定是 3 個不同的餐點」。用貼上的方式輸入不可見字元時，可能出現「看起來同名的 3 個」也能轉盤。這類字元通常要貼上才會輸入（沒有在 Windows 輸入法上實測）；資料只存在本機、只有使用者自己看得到，沒有跨使用者的攻擊面。
+- 不能直接整類禁止的原因：組合 emoji 需要 U+200D（ZWJ，例如家庭 emoji 是 U+1F468、U+200D、U+1F469、U+200D、U+1F467 組成，#12 AC-7），部分旗幟 emoji 需要 U+E0020–U+E007F（tag 字元），它們和零寬、bidi 控制字元同屬 Unicode Cf（格式字元）類別。收緊規則必須逐一列出要禁止的字元。
+- [x] **S-21 已裁決（Amber 2026-12-30）：不收緊，記為已知限制**（採下方 A）。名稱規則、PRD、#12／#16／#18 都不改；B、C 保留為日後選項，Launch 前 QA 若實測發現影響使用再另案提出。當時的選項如下（保留紀錄）：
+  - **A：不收緊，維持現況**（Spec 推薦，**採用**），記為已知限制。理由：不會改變現有 App 行為，也不影響測試判定（停損線以下）；收緊等於修改 PRD §6 的名稱規則，要走 PM → UI/UX（新的停用原因文字與優先序）→ Spec，並且要改已合併的 #12 與 #16、#18 的規則和測試；風險只影響使用者自己。Launch 前的 QA 若實測發現影響使用，再另案提出。
+  - B（日後選項）：只做顯示隔離，不改名稱規則（名稱改用 `<bdi>` 或 CSS `unicode-bidi: isolate` 呈現，讓 bidi 字元只影響名稱本身）。這是新的呈現需求，要 UI/UX 確認，並且要指定由哪張 Issue 負責。
+  - C（日後選項）：收緊名稱規則（例如拒絕 U+200B、U+200C、U+2060、U+200E、U+200F、U+202A–U+202E、U+2066–U+2069，以及只由不可見字元組成的名稱；保留 ZWJ 與 tag 字元）。要改 PRD，並決定停用原因文字，影響 #12（已合併）、#16、#18。
+
+### 9.5 紀錄：Windows 上 userData 路徑是一個檔案時（無資安影響，不需要裁決）
+
+- 情境：`app.getPath('userData')` 指到的位置是一個**檔案**而不是資料夾。
+- 讀取：`src/main/meals-file.ts:32-39` 讀 `<userData>/hunger-meals.json`。Windows 回 `ENOENT`，判成 `missing`，#12 依規則以空餐點庫開啟（Linux 回 `ENOTDIR`，判成讀取失敗；平台不同但兩種結果都安全，對照 `ops/lessons.md` L-013）。
+- 寫入：`src/main/meals-file.ts:47` 以 `open(tempPath, 'wx')` 建立暫存檔，因為上層不是資料夾而失敗，丟出例外後回 `write-failed`（`src/shared/meal-service.ts:86-90`），記憶體狀態不變，**不會覆寫任何檔案**（包含那個擋在 userData 位置的檔案），也不會留下暫存檔。
+- 資安：無影響。路徑來自 `app.getPath('userData')`，任何 IPC 都不接受路徑參數（契約 §2.1.1），外部無法控制；這個情境只會在使用者或其他程式自己把 userData 換成檔案時發生。
+- 處理：只記錄，不改 Issue、不改契約、不加測試。#21／#26 加入「引導已完成但餐點庫不存在」之後，這個情境的畫面依 #26 規則判定；Chromium 本身在 userData 不可用時可能更早失敗，不在本專案範圍。
+
+## 10. #14 Engineer 交付後待回填（主 agent 記錄，2026-12-31）
+
+> 來源：`feat/14-spin-guard`（commit `8500cc8`、`824bd1c`、`bf0c52b`，已 push；尚未合併）、資安檢查通過（`docs/security/2026-12-30-pr-14-spin-guard.md`，在該分支上）。依 CLAUDE.md 規則 7：屬於 QA／Spec／Amber 的項目不由 Engineer 繞過關卡，記為待回填，換階段時一併交接。編號接續 §8（Q-35、S-21）：Q-36、Q-37、S-22。其餘為下游提醒與 Amber 事項，不編號。
+
+- [x] **Q-36**（QA；#14 測試 19 項舊驗收測試不處理不足彈窗）
+  - **結案（2026-12-31，`cbc671b`）**：Amber 核准退回 QA（L-019）。QA export 共用 `selectTab`，add-meal／persistence／spin 改用共用版；period-tabs 兩項與 persistence「main 端拒絕」（reload 後彈窗已在）補 `dismissAnyPopup`；未刪改斷言、未 skip。xvfb 實跑 52 項過 50 項，剩 2 紅為 Q-37。「19 項」實為下列 18 項加 `add-meal.spec.ts:816`（屬 Q-37）。資安紀錄 `docs/security/2026-12-31-pr-14-spin-guard-q36.md`。
+  - 問題：這 19 項的本地 `selectTab` 只點分頁，不處理 #14 新增的「不足彈窗」。彈窗開啟時 `.app-shell` 為 inert，點擊報 `element is inert`。
+  - 位置（`tests/acceptance/e2e/`）：`add-meal.spec.ts` 10 項（`:232`、`:294`、`:344`、`:414`、`:450`、`:490`、`:550`、`:609`、`:654`、`:713`）、`period-tabs.spec.ts` 2 項（`:167`、`:260`）、`persistence.spec.ts` 4 項（`:238`、`:300`、`:371`、`:444`）、`spin.spec.ts` 2 項（`:430`、`:664`）；`add-meal.spec.ts:816` 另列（見 Q-37）。
+  - 建議：共用的 `support/hunger-app.ts` 已 export `dismissAnyPopup`（`:224`）；會關彈窗的 `selectTab`（`:236`）**沒有 export**，要改用共用版得先 export。各 spec 也可在本地 `selectTab` 後呼叫 `dismissAnyPopup`。
+  - 證據：Engineer 暫時關掉彈窗後，35 項中 34 項通過。
+  - 狀態：~~待 Amber 決定是否退回 QA~~ → Amber 2026-12-31 核准退回（L-019），QA 已修（見上方結案）。Engineer 不得修改 `tests/acceptance/`。
+- [x] **Q-37**（QA／Amber Windows 實跑；L-010 第 4 類）
+  - **結案（2026-12-31）**：Amber 在 Windows 實跑 `add-meal.spec.ts:811`（原 `:816`）與 `not-enough.spec.ts:834`（測試宣告行；失敗斷言在 `:852`，該檔未改過）兩項皆通過；Xvfb 紅燈確認為環境差異。注意：Windows 實跑前須重新 `npm run build`（Playwright 跑 `out/`，首次因舊 build 全紅）。
+  - `not-enough.spec.ts:852`（AC-9）斷言視窗縮小後 renderer 寬度 < 480，Xvfb 沒有視窗管理員，得 480。
+  - `add-meal.spec.ts:816` 彈窗關閉後仍失敗（同檔 `:903` 有同樣斷言）；原因為**推測、未實證**。
+  - 需在 Windows 實跑確認。
+- [x] **S-22**（Spec；請確認 Engineer 的解讀）：`show(period)` 會把該時段記為「這次開啟已跳過」，所以規則 2 跳窗後，同時段切換不會再因規則 1 重複跳出彈窗。請 Spec 確認是否符合契約意圖。
+  - **結案（2026-12-31）**：Spec 確認符合契約意圖。依據：README §4.4 第 1 點「同一時段只跳一次」、05 規則 1 以「尚未跳過窗」判斷、PRD 不要每次切換都打斷使用者；規則 2「不受只跳一次限制」只管規則 2 本身。已在 `issues/05-not-enough-guidance.md` 規則 2 補一句明文，程式與 `renderer-use-not-enough-popup.test.ts:80` 不需改。
+
+下游提醒（交接給對應 Issue 的 Engineer／Spec，不需裁決）：
+
+- **#16／#17／#18**：呼叫 `show(period)` 觸發規則 2，焦點規則見契約 §7.6。
+- **#20**：「結果保留」情境的彈窗文案尚未做。
+- **#21**：資料載入後立刻 `arrive(openedAt)`；引導顯示中或剛結束時，需抑制開啟彈窗。
+- **#27**：窄窗下文件層級有水平溢出（與 §9.2、§9.3 的 #14 AC-8／AC-9 文件層級量測同源）。
+
+待 Amber：
+
+- [ ] Issue #14「平台驗證」列的 Windows 11 手動步驟。
+
+## 11. #16／#17／#21 Engineer 交付後待回填（主 agent 記錄，2026-12-31）
+
+> 來源：Engineer #16（編輯餐點）、#17（刪除餐點）、#21（首次引導）交付回報與資安 #21 審查。Amber 2026-12-31 裁決：#16／#17 的 7 項紅燈退回 QA（`ops/lessons.md` L-020）；#21 空餐點庫檔做法接受、請 Spec 補契約；#17 空字串 id 與單一實例問題都記進 followups。依 CLAUDE.md 規則 7 記為待回填，換階段時一併交接。編號接續 §10（Q-37、S-22）：Q-38、Q-39、S-23～S-25。其餘為 Engineer 自行決定點，不編號。
+
+- [ ] **Q-38**（QA；**阻擋 #16、#17 PR**；Amber 2026-12-31 核准退回，L-020）：修下列 3 類共 7 項測試缺陷，不刪改斷言、不 skip。
+  - (a) 重開 App 傳 `meals: undefined`，被 `support/hunger-app.ts:134` 防呆（契約 §9.2.1，P-06）throw，沒碰到 App（5 項）：`edit-meal.spec.ts:842`（AC-6）、`:967`（AC-8）；`delete-meal.spec.ts:493`（AC-2）、`:568`（AC-3）、`:1052`（AC-9）。根源是 `delete-meal.spec.ts:76-85` 的 `launchWithMeals` 沿用 `userDataDir` 重開。改法：重開用 `launchApp({ userDataDir, mainScreen: false })` 自己等分頁（範例 `persistence.spec.ts` 的 `reopenApp`）。
+  - (b) `page.evaluate` 傳含函式的物件不可序列化（1 項）：`edit-meal.spec.ts:1150` `{ toString: () => '牛肉麵' }`。
+  - (c) `click({ trial: true })` 對停用按鈕等到逾時（1 項）：`edit-meal.spec.ts:1533-1544` 的 `reachable()` 在 AC-14（`:1449`）初始「沒有可儲存的變更」狀態測「儲存」。
+  - 修完後在 Issue #16、#17、#21 補留言最新 QA SHA 與測試數。三張 Issue 上的 QA 留言 SHA 都已過期：
+
+    | Issue | Issue 留言的 SHA | 分支上 QA 最後一個 commit |
+    |---|---|---|
+    | #16 | `67a038e` | `83a5eda` |
+    | #17 | `a750bcf` | `e9d7462` |
+    | #21 | `5e73297` | `d1dd1a2` |
+
+- [ ] **Q-39**（Amber Windows 實跑；非 QA 修改；L-010 第 4 類、L-017、L-019）：Xvfb 無視窗管理員，視窗寬度 `< 480` 類斷言在 WSL 無法判定。
+  - `edit-meal.spec.ts:1449`（AC-14，須等 Q-38 (c) 修完再跑；`:1484` 為寬度斷言）、`delete-meal.spec.ts:911`（AC-8，`:946` 為寬度斷言）。
+  - 以及 #16、#17、#21 各 Issue「平台驗證」列的 Windows 11 手動步驟。
+  - 注意：Windows 實跑前須重新 `npm run build`（見 Q-37）。
+  - CI（windows-latest）實況（2026-12-31 push 後）：`delete-meal.spec.ts:911` 已通過；`edit-meal.spec.ts:1449` 紅，與 Q-38 (c) 相符。#16、#17 其餘 CI 紅項與 Q-38 完全一致。
+- [ ] **Q-40**（QA；共用 helper 時序缺陷，CI 不穩；Amber 2026-12-31 核准併入 Q-38 這輪修）：`launchApp` 偵測自動跳出的不足彈窗只等固定時間，慢機上彈窗晚出現，接著切分頁被 inert 擋住。
+  - 現象：PR #67（純文件）的 CI run 52904307944 在 windows-latest 紅 `spin.spec.ts:517`「轉動中再按不會開始第二次轉動」，`locator.click: Timeout 30000ms exceeded`、`element is inert`；同一 commit 的 push run 52904261275 綠，重跑後也綠。
+  - 根因：`tests/acceptance/e2e/support/hunger-app.ts` 的 `launchApp` 只用 `dismissAnyPopup(page, skipped ? 300 : 600)` 等彈窗（:177），逾時就當沒有彈窗；之後 `selectTab`（:236-238）先點分頁再關彈窗。初始時段不足 3 個、且彈窗晚於等待時間才出現時，點分頁那一刻 `.app-shell` 已 inert。
+  - 影響：所有經 `launchApp` 指定 `tab`、初始時段不足 3 個的測試，在任何 PR 的 CI 都可能偶發失敗。
+  - 修法方向（由 QA 決定，不放寬斷言）：以確定的「初始資料已載入」訊號取代固定等待時間再判斷彈窗；或 `selectTab` 點分頁前先處理已開啟的彈窗。修完在 Windows CI 至少連跑兩次確認穩定。
+  - 實作摘要（QA，2026-12-31，分支 `qa/launchapp-popup-wait`，只改 `tests/acceptance/e2e/support/hunger-app.ts`）：查證後根因修正為「逾時被當成沒有彈窗」而非「彈窗晚出現」——`App.tsx` 在餐點庫載入完成前整個畫面是空的，分頁（`toHaveCount(4)`）與開啟時的不足彈窗在同一次畫面更新出現，所以 4 個分頁出現時彈窗已在 DOM（實測：TZ 模擬、CPU 壓力下 8/8 次 `dialog` 數量為 1、`.app-shell` 已 inert）。慢機上頁面主執行緒忙碌時，`waitFor({ state: 'visible', timeout: 300～600ms })` 連第一次檢查都跑不完就逾時，舊寫法 `catch { return }` 因此漏掉彈窗（實測：渲染程序忙碌 2.5s 時舊版漏關、新版關掉）。修法：新增內部 `dismissPopupIfOpen`（只看當下 DOM、不靠逾時）；`dismissAnyPopup` 逾時後不下結論，改呼叫它；`selectTab` 點分頁前先呼叫它。簽名、契約 §9.4／§9.5 的呼叫與參數（300／600）不變，不放寬任何斷言。
+- [ ] **S-23**（Spec；**做法 Amber 2026-12-31 已核准**，待補契約）：#21 完成引導時，若餐點庫檔不存在，main 先建空的 `hunger-meals.json`（`{ "version": 1, "meals": [] }`）再寫設定檔。原因：不建的話，驗收測試在沒新增餐點的情況下完成引導再重開，會撞到「引導已完成、餐點庫檔不存在」的「找不到餐點資料」錯誤畫面（#26）。
+  - 補進契約 §2.3.3 與 §3.3 B5。
+  - 確認 Issue #21 內文「引導已完成、餐點庫檔不存在」的敘述，以及 AC-4、AC-11「無餐點重開」的寫法與此做法一致。
+- [ ] **S-24**（Spec；**Amber 2026-12-31 已核准照現況**，待補契約明文）：
+  - #17 `deleteMeal`：id 為空字串或不存在 → `not-found`；參數個數不是 1 或 id 非字串 → `invalid-input`。補進契約 B4。
+  - #16 `editMeal` 錯誤判定順序：`locked` → `invalid-input` → `not-found` → `duplicate-name`。一併補進 B2。
+- [ ] **S-25**（Spec／Amber；非阻擋、待決）：App 沒有呼叫 `app.requestSingleInstanceLock()`，同時開兩個實例會互相覆蓋寫入（main 上既有行為，資安 #21 審查的非阻擋觀察）。是否限制單一實例，待 Spec 提案、Amber 決定。
+- [ ] **Q-41**（QA／Engineer；非阻擋；Amber 2026-12-31 要求記錄）：TypeScript 型別檢查沒有涵蓋 `tests/`。
+  - 現況：`tsconfig.json:15` 的 `include` 只有 `["src", "types"]`，`npm run build` 的 `tsc --noEmit` 與 CI 都不檢查 `tests/acceptance/**`；ESLint 也沒報這類錯誤。
+  - 實例：資安審查 Q-38 commit 時，以 `npx tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --moduleResolution nodenext --target es2022 --types node <spec 檔>` 手動檢查，抓到 `edit-meal.spec.ts(106,11)`、`delete-meal.spec.ts(101,11)` 的 `TS2304: Cannot find name 'app'`（`reopenWith` 的 `catch` 引用 `try` 內宣告的變數；失敗時原錯誤會被 `ReferenceError` 蓋掉、Electron 不會關）。
+  - 待決：是否新增涵蓋 `tests/` 的型別檢查（例如 `tests/tsconfig.json` 加一個 npm script 並接上 CI），以及既有測試檔是否會因此冒出一批型別錯誤要先修。屬設定變更，改前須 Amber 核准。
+- [ ] **Q-42**（QA；非阻擋；資安 2026-12-31 備註，Amber 2026-12-31 要求記錄）：`edit-meal.spec.ts:12`、`delete-meal.spec.ts:11` 檔頭註解仍寫「selectTab() 內仍以 dismissNotEnoughPopup() 處理…」，已過時。
+  - 起因：QA 把兩檔本地 `selectTab` 刪掉、改用共用 `support/hunger-app.ts` 的 `selectTab`（#16 `883ee95`、#17 `9835162`），檔頭註解沒有跟著改。資安紀錄 `docs/security/2026-12-31-pr-16-shared-selecttab.md`、`-pr-17-shared-selecttab.md`（#16 `a5b5b04`、#17 `09163f1`）。
+  - 修法：只改註解，說明改用共用 `selectTab`（點分頁前先關彈窗、點後 `dismissAnyPopup(page, 500)`）；不動測試程式。下次 QA 動這兩個檔時一併處理。
+- [ ] **Q-43**（QA；Windows CI 偶發紅，**根因待判定**；Engineer 2027-01-01 診斷，證據不足）：`not-enough.spec.ts:1038`「補到第三個後焦點移到轉盤按鈕」入口二（結果區按鈕，`:1071`）新增第 3 個晚餐餐點後，`:1027` 的 `expect(dialog).toBeHidden()` 5 秒內沒成立。
+  - **排程（Amber 2027-01-01 決定）：延後，開發完畢後再處理。** 目前不加診斷、不修；期間 Windows CI 若再遇到這條紅，**重跑前先 `gh run download` 取走 artifact**（重跑會清掉前一次的 artifact），並把 run／attempt 記到本條。
+  - 現象：run 53080860308 attempt 1（head `5669b51`，windows-latest）失敗：`getByRole('dialog', { name: '新增餐點' })` Expected hidden、Received visible，Timeout 5000ms，期間輪詢 14 次都是 visible；同一 commit attempt 2 全綠（attempt 1 的 95 項只有這 1 項紅；入口一在同一測試內先通過）。`playwright.config.ts` `retries: 0`。不是 Q-39（與視窗寬度無關）。
+  - 證據缺口：attempt 1 上傳的 `test-artifacts`（artifact id 18378166824，含 trace.zip、`test-failed-1/2.png`、`error-context.md`）在 attempt 2 重跑後已不存在（`gh api .../artifacts/18378166824` 回 404，run 53080860308 的 artifacts 清單為空），只剩 job log。所以只能確定「dialog 在 click 後 5 秒仍在」，無法判斷 main 回了什麼。
+  - App 端程式路徑（已讀，無法單憑程式碼定案）：`AddMealDialog.submit` → `App.addMeal` 等 `window.hunger.addMeal` 回 `ok: true` 才 `setAdding(false)`；main 端 `meal-service.addMeal` 寫檔失敗回 `write-failed`（不關表單，失敗畫面屬 #19 尚未實作，所以畫面沒有任何提示）。兩個能解釋現象的候選：(a) Windows runner 上原子寫入（`data-file.ts` 暫存檔 → fsync → `rename`）暫時失敗（例如 `EPERM`／`EBUSY`，防毒或索引程式短暫鎖住目標檔），main 回 `write-failed`，表單保持開啟；(b) 寫入／fsync 極慢，超過 5 秒才回。兩者要靠「檔案裡有沒有新餐點」區分。另有 (c) 點擊沒有送出，可能性低（`:1025` 已等到按鈕可按）。
+  - 目前**不修 App**：(a) 要修是在 `data-file.ts` 對 `EPERM`／`EBUSY` 的 rename 加有限次重試（與契約 §2.6「失敗刪暫存檔、保留原檔」、Issue #10 的 write-failure 行為有取捨，屬設計決定，須 Spec／Amber 核准），沒有證據前不動；(b) 則是測試逾時設定問題。
+  - 建議 QA（不放寬斷言、不加長等待掩蓋）：`addThirdDinnerAndExpectSpinFocused` 的 `:1027` 逾時時加診斷，再請 Windows CI 連跑觀察——讀出該 `userDataDir` 的 `hunger-meals.json`，附上「檔案是否已含第 3 個晚餐餐點」、`dialog` 的 `innerText`（是否有錯誤訊息）與 `userDataDir` 內殘留的 `*.tmp` 檔名；檔案已含餐點 → 問題在 renderer 更新或 IPC 回傳，退 Engineer；檔案不含且無殘留暫存檔 → main 端寫入失敗，交 Spec 決定 rename 重試。重跑失敗的 CI 前，先用 `gh run download` 取走 artifact（重跑會讓上一次的 artifact 消失）。
+
+Engineer 自行決定點（只記錄、不阻擋、不編號）：
+
+- **#16**：編輯後該列因時段變更離開目前時段、但目前時段仍 ≥ 3 個時，焦點落到 `body`（規格未定；與契約 §7.6 的焦點規則一併檢視）。
+- **#17**：停用的刪除按鈕沒有加 `aria-describedby`（契約 §7.1.2），與現有「新增」按鈕的做法一致。

@@ -41,6 +41,7 @@ graph LR
 | ⑤ | QA | 驗證功能是否符合 PRD／User Story 和設計稿，並考量 Edge case；每張 Issue 開工前先寫驗收測試 | 建議：`pm-execution:test-scenarios`（從 Story 產生測試情境）、Playwright（Electron 整合測試）、`run`（實際啟動 App） | 開工前：`tests/acceptance/`（Issue 的 feature branch）；合併後：`tests/integration/`、`docs/qa/report.md` |
 | ⑥ | 資安檢查員 | 確保 Engineer 交付的程式碼安全 | 建議：`security-review`（每個 PR 前檢查 diff）、`security-audit`（Launch 前全庫一次）、subagent `security-auditor` | `docs/security/<PR或日期>.md`，結果是「通過／退回」。Launch 稽核：agent 回傳三份報告，由主 agent 寫入 `docs/security/<日期>-audit/`，並跑 `validate-findings.cjs` 驗證。資安 agent 不派子 agent，改由主 agent 平行派 security-auditor，資安 agent 負責彙整與驗證。未修發現放 `docs/security/private/`（gitignore），修好才進版控（2026-12-14 核准） |
 | ⑦ | Launcher | 打包前先由主 agent 檢查功能完整性，再打包發佈 | `pm-execution:release-notes`、GitHub Actions、electron-builder | GitHub Release（Windows 安裝檔）加 release notes |
+| 輔 | Windows 測試員（`hunger-windows-ci`，2026-12-31 Amber 核准新增） | 分支 push 後盯 `windows-latest` CI，整理失敗條目並判定 Xvfb 無法判定的測試（Q-39 等）；需要時 `gh run rerun` 重跑（L-021 連過兩次） | 不用 skill；`gh` CLI（run list／view／rerun／download）。只用 GitHub Actions，不用本機 Windows interop。只跑與回報：不改檔、不 commit／push、不留言、不改 workflow | 回報給主 agent，由主 agent 寫入 followups、Issue、`docs/` |
 
 主 agent（Leader）本身不新增 skill，只負責調度、審核關卡、通知 Amber，以及 Launch 前的完整性檢查。
 

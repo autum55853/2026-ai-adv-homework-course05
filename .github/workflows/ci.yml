@@ -2,14 +2,63 @@ name: CI
 
 on:
   pull_request:
+  # 所有分支的 push 都跑，含 PR 合併進 main 後的 merge commit（2026-12-31 Amber 要求）
   push:
-    branches-ignore: [main]
 
 permissions:
   contents: read
 
 jobs:
+  # 判斷這次是否只改文件（docs/ 底下或 .md 檔）。只改文件時 test 會被跳過，
+  # 被 if 跳過的必要檢查在 GitHub 視為通過，PR 不會卡住（2026-12-31 Amber 要求）。
+  # 比對基準：PR 用 base...head；push 到 main 用 before..sha；push 到其他分支用 origin/main...sha（與 PR 一致）。
+  # 比對不出差異（找不到基準 commit）時一律當成改了程式。
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: filter
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            from="$PR_BASE"; range="$PR_BASE...$PR_HEAD"
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            from="$PUSH_BEFORE"; range="$PUSH_BEFORE..$GITHUB_SHA"
+          else
+            from="$(git rev-parse -q --verify 'refs/remotes/origin/main^{commit}' || true)"
+            range="$from...$GITHUB_SHA"
+          fi
+          code=true
+          if [ -n "$from" ] && [ "$from" != "0000000000000000000000000000000000000000" ] \
+             && git cat-file -e "$from^{commit}" 2>/dev/null; then
+            # --no-renames：改名時同時列出舊路徑，避免把程式或測試改名成 .md 就繞過 CI
+            files="$(git diff --name-only --no-renames "$range")"
+            printf '%s\n' "$files"
+            # 不用 pipe＋grep -q（提早結束會觸發 SIGPIPE，pipefail＋! 會把它誤判成「只改文件」）
+            nondoc="$(grep -Ev '^docs/|\.md$' <<<"$files" || true)"
+            if [ -n "$files" ] && [ -z "$nondoc" ]; then
+              code=false
+            fi
+          fi
+          echo "code=$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    # 只要不是明確判定「只改文件」就照跑；changes 失敗也照跑（fail-safe），只有取消時不跑
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     # 目標平台是 Windows 11，CI 只在 windows-latest 跑（Issue #10 AC-7）
     runs-on: windows-latest
     timeout-minutes: 20

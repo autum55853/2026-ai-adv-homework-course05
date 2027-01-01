@@ -6,8 +6,10 @@ import { devServerUrl } from '../shared/dev-server-url';
 import { IPC_CHANNELS } from '../shared/hunger-api';
 import { createMealService } from '../shared/meal-service';
 import { formatTimestamp } from '../shared/meals';
+import { createQuitGate } from '../shared/quit-gate';
 import { testOverrides } from '../shared/test-overrides';
 import { createMealsFile } from './meals-file';
+import { createSettingsFile } from './settings-file';
 
 // 測試用覆寫：判斷集中在 testOverrides，這裡只傳入 app.isPackaged 與 process.env，依回傳值行動。
 // 必須在 app ready 之前設定 userData。
@@ -50,6 +52,7 @@ function createMainWindow(): BrowserWindow {
 function registerIpc(win: BrowserWindow): void {
   const service = createMealService({
     file: createMealsFile(app.getPath('userData')),
+    settings: createSettingsFile(app.getPath('userData')),
     newId: randomUUID,
     now: () => {
       const now = new Date();
@@ -65,6 +68,19 @@ function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC_CHANNELS.addMeal, (event, args: unknown) =>
     trusted(event) ? service.addMeal(args) : { ok: false, error: 'invalid-input' },
   );
+  ipcMain.handle(IPC_CHANNELS.editMeal, (event, args: unknown) =>
+    trusted(event) ? service.editMeal(args) : { ok: false, error: 'invalid-input' },
+  );
+  ipcMain.handle(IPC_CHANNELS.deleteMeal, (event, args: unknown) =>
+    trusted(event) ? service.deleteMeal(args) : { ok: false, error: 'invalid-input' },
+  );
+  ipcMain.handle(IPC_CHANNELS.completeOnboarding, (event, args: unknown) =>
+    trusted(event) ? service.completeOnboarding(args) : { ok: false, error: 'invalid-input' },
+  );
+
+  // 結束 App 之前（視窗關閉後的 window-all-closed、app.quit、系統關機都會先送 before-quit）等進行中的寫入完成，
+  // 否則「引導已完成」旗標這類沒有畫面等待的寫入，會在 Windows 寫檔較慢時隨 App 關閉而遺失（L-023）。
+  app.on('before-quit', createQuitGate(() => service.whenIdle(), () => app.quit()));
 }
 
 void app.whenReady().then(() => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
+import { createElement, createRef } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { PeriodTabs } from '../../src/renderer/PeriodTabs';
 import type { Mounted } from './support/render';
@@ -76,4 +76,30 @@ test('其他按鍵不移動焦點、也不攔截', async () => {
   expect(await keydown(tabs[1], 'a')).toBe(true);
   expect(document.activeElement).toBe(tabs[1]);
   expect(onSelect).not.toHaveBeenCalled();
+});
+
+test('預設可以操作；disabled 時四個分頁都是原生 disabled，點擊不會選取', async () => {
+  const enabled = await mountTabs('lunch');
+  expect(enabled.tabs.map((tab) => tab.disabled)).toEqual([false, false, false, false]);
+  await mounted?.unmount();
+
+  const onSelect = vi.fn();
+  mounted = await mount(createElement(PeriodTabs, { selected: 'lunch', counts: COUNTS, onSelect, disabled: true }));
+  const tabs = Array.from(mounted.container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  expect(tabs.map((tab) => tab.hasAttribute('disabled'))).toEqual([true, true, true, true]);
+  await click(tabs[3]);
+  expect(onSelect).not.toHaveBeenCalled();
+  // 停用不改變選中狀態與 roving tabindex
+  expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false']);
+  expect(tabs.map((tab) => tab.getAttribute('tabindex'))).toEqual(['-1', '0', '-1', '-1']);
+});
+
+test('selectedTabRef 永遠指到目前選中的分頁（彈窗關閉後的焦點用）', async () => {
+  const selectedTabRef = createRef<HTMLButtonElement>();
+  mounted = await mount(createElement(PeriodTabs, { selected: 'dinner', counts: COUNTS, onSelect: vi.fn(), selectedTabRef }));
+  const tabs = Array.from(mounted.container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  expect(selectedTabRef.current).toBe(tabs[2]);
+  await mounted.unmount();
+  mounted = await mount(createElement(PeriodTabs, { selected: 'breakfast', counts: COUNTS, onSelect: vi.fn(), selectedTabRef }));
+  expect(selectedTabRef.current).toBe(mounted.container.querySelector('[role="tab"]'));
 });

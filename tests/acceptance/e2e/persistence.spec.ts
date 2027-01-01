@@ -25,7 +25,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { LABELS, appFiles, applySize, dismissAnyPopup, launchApp, skipOnboardingIfShown } from './support/hunger-app';
+import { LABELS, appFiles, applySize, dismissAnyPopup, launchApp, selectTab, skipOnboardingIfShown } from './support/hunger-app';
 import type { Label, Launched } from './support/hunger-app';
 
 const MEALS_FILE = 'hunger-meals.json';
@@ -89,11 +89,6 @@ function tabOf(page: Page, label: Label): Locator {
 
 async function waitReady(page: Page): Promise<void> {
   await expect(page.getByRole('tab')).toHaveCount(4);
-}
-
-async function selectTab(page: Page, label: Label): Promise<void> {
-  await tabOf(page, label).click();
-  await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
 }
 
 function triggerOf(page: Page): Locator {
@@ -495,6 +490,7 @@ test('main 端拒絕不合規的新增請求', async () => {
     await page.reload();
     await page.waitForLoadState('load');
     await waitReady(page);
+    await dismissAnyPopup(page, 600); // 重新載入後預選時段若不足三個會自動跳窗（#14），背景 inert 會擋住後面的點擊
     expect(await badgeCount(page, '早餐')).toBe(0);
     expect(await badgeCount(page, '午餐')).toBe(1);
     expect(await badgeCount(page, '晚餐')).toBe(0);

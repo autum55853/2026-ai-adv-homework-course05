@@ -23,7 +23,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { LABELS, closeApp, launchApp } from './support/hunger-app';
+import { LABELS, closeApp, launchApp, selectTab } from './support/hunger-app';
 import type { Label } from './support/hunger-app';
 
 // Issue／設計稿 §3.1 規定的顏色，換算成瀏覽器 computed style 的格式
@@ -37,11 +37,6 @@ const ACUTE = '́'; // 組合重音符號
 
 function tabOf(page: Page, label: Label): Locator {
   return page.getByRole('tab').filter({ hasText: label });
-}
-
-async function selectTab(page: Page, label: Label): Promise<void> {
-  await tabOf(page, label).click();
-  await expect(page.getByText(`${label}的餐點`, { exact: true })).toBeVisible();
 }
 
 function triggerOf(page: Page): Locator {
@@ -851,6 +846,8 @@ test('窄版新增表單完整顯示且無水平捲軸', async () => {
     // 貼齊（Snap）的視窗 isMaximized() 常為 false，狀態輪詢不能證明已脫離貼齊，所以設定前先記下外框（before），
     // 設定後再輪詢 getBounds 的寬高真的變成目標，才當作「已脫離貼齊且縮窗生效」的證據。
     const before = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+    // 前提斷言：縮窗前外框寬度必須大於目標 480，否則「縮窗後等於 480」可能只是原本就是 480，測不到「真的改了」
+    expect(before.width, '縮窗前外框應大於目標，否則測不到「改了」').toBeGreaterThan(480);
     await app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];
       win.setFullScreen(false);
@@ -912,6 +909,8 @@ test('窄版新增表單完整顯示且無水平捲軸', async () => {
     await expect.poll(() => page.evaluate(() => window.innerWidth), { message: '視窗縮小後 renderer 的寬度應小於 480' }).toBeLessThan(480);
     const innerWidth = await page.evaluate(() => window.innerWidth);
     const innerHeight = await page.evaluate(() => window.innerHeight);
+    // 前後對照：縮窗後 renderer 內容寬度必須明顯小於縮窗前（桌面基準），證明視窗真的被縮小而非原本就是窄的
+    expect(innerWidth, `縮窗後內容寬度 ${innerWidth} 應小於縮窗前 ${desktop.inner}`).toBeLessThan(desktop.inner);
     // 「視窗內容寬度」：有垂直捲軸時 documentElement.clientWidth 比 innerWidth 小，兩種算法都接受
     const clientWidth = await page.evaluate(() => document.documentElement.clientWidth);
     expect(innerWidth).toBeGreaterThan(400);
@@ -927,6 +926,8 @@ test('窄版新增表單完整顯示且無水平捲軸', async () => {
       Math.min(Math.abs(narrow.width - (innerWidth - 32)), Math.abs(narrow.width - (clientWidth - 32))),
       `對話框寬 ${narrow.width}，內容寬 ${innerWidth}（扣除捲軸 ${clientWidth}）`,
     ).toBeLessThanOrEqual(2);
+    // 前後對照：縮窗後對話框要比桌面寬度（600）明顯窄，證明版面確實隨視窗縮小而重排
+    expect(narrow.width, `縮窗後對話框寬 ${narrow.width} 應明顯小於桌面寬度 ${desktop.width}（至少窄 100）`).toBeLessThan(desktop.width - 100);
     expect(narrow.x).toBeGreaterThanOrEqual(0);
     expect(narrow.right).toBeLessThanOrEqual(innerWidth);
     expect(narrow.height).toBeLessThanOrEqual(innerHeight - 32 + 1);
