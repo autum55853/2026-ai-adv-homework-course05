@@ -10,6 +10,7 @@ beforeEach(() => {
   window.hunger = {
     getInitialState: async () => ({ ok: true, meals: { status: 'ok', meals: [] }, onboardingCompleted: true }),
     addMeal: async () => ({ ok: false, error: 'invalid-input' }),
+    deleteMeal: async () => ({ ok: false, error: 'invalid-input' }),
     completeOnboarding: async () => ({ ok: true }),
   };
 });

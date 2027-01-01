@@ -116,6 +116,11 @@ Context: L-022 退 QA 診斷後確認根因不在 Q-40 helper，而在 App。Amb
 Pitfall: `src/renderer/App.tsx` `finishGuide()` 先 `setGuiding(false)` 關引導，再 `void window.hunger.completeOnboarding()`（不 await）；`src/shared/meal-service.ts` `completeOnboarding` 在餐點庫檔不存在時要先原子寫 `hunger-meals.json`，再原子寫 `hunger-settings.json`。畫面上引導消失 ≠ 旗標已落地；使用者略過／Esc 後立刻關 App，Windows 寫檔較慢時旗標遺失，下次開啟引導又出現。`onboarding.spec.ts:678`（乙段：略過後立刻關）與 `:1012`（Esc）在 Windows CI 紅；本機 Xvfb 寫檔快所以綠。QA 在 build 產物的 `settings.write` 前插 400ms 延遲，本機重現同樣錯誤（Expected 0、Received 1）。`34be12a` 那次綠是時序運氣（推論，該 run 的 log 取不回）
 Fix: 「記為已完成」要等持久化完成：renderer 先 await `completeOnboarding` 再結束引導，或 main 在 `before-quit` 前等寫入佇列清空（Engineer 決定，需有單元測試覆蓋）。不改測試斷言、不靠測試端等待掩蓋。凡是「UI 結束即視為已記錄」的持久化動作，都要檢查關 App 時是否會丟寫入；驗證以 Windows CI 為準。
 
+## L-024 2026-12-31 tags: ci, security, return, github-actions, shell, docs-skip
+Context: Amber 要求「只改文件的 PR 不跑 Windows CI」（main 已設必要檢查 `test`）。主 agent 在 `chore/ci-skip-docs` 新增 `changes` job 判斷改動範圍，被 `if` 跳過的 `test` 在 GitHub 視為通過。資安 push 前檢查退回（Amber 2026-12-31 核准），兩項 Medium
+Pitfall: (1) `! printf '%s\n' "$files" | grep -Evq '^docs/|\.md$'` 搭配 `set -o pipefail`：`grep -q` 讀到第一個非文件行就結束，清單超過 pipe 緩衝（約 64 KB）時 `printf` 收到 SIGPIPE（141），pipefail 讓 pipeline 回 141、`!` 反轉成成功 → 誤判「只改文件」，改程式再塞約 1500 個 .md 墊檔就能讓 CI 假綠。(2) `git diff --name-only` 預設開 rename 偵測，只列新路徑；把 `*.spec.ts` 改名成 `.md` 或把 `src/` 檔移進 `docs/` 就被判成只改文件（等於刪測試卻顯示綠燈）。另：push 與 pull_request 兩個 run 比較基準不同（before..sha vs base...head），同一 SHA 可能一個跳過一個照跑
+Fix: 判斷「全部符合」時不用會提早結束的 pipe：先 `nondoc="$(grep -Ev ... <<<"$files" || true)"` 再判斷是否為空；`git diff` 加 `--no-renames`；push 到非 main 分支改用 `origin/main...sha` 與 PR 一致；`hunger-windows-ci` 遇 `test` skipped 回報「未判定」不算通過。凡「跳過＝通過」的 CI 閘門，判斷式要 fail-safe（任何異常都照跑），並用大量檔名、改名、空 diff、缺基準等情境實測
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)

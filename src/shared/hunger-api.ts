@@ -10,8 +10,8 @@ export interface Meal {
   createdAt: string;
 }
 
-// 錯誤代碼（契約 §3.1.2）；本 Issue 只會用到前四個，其餘由各自的 Issue 加入。
-export type ApiError = 'invalid-input' | 'duplicate-name' | 'write-failed' | 'locked';
+// 錯誤代碼（契約 §3.1.2）；目前用到前五個，其餘（open-failed）由各自的 Issue 加入。
+export type ApiError = 'invalid-input' | 'duplicate-name' | 'not-found' | 'write-failed' | 'locked';
 
 // 不以 reject 表示業務失敗：成功 resolve { ok: true, ... }，失敗 resolve { ok: false, error }。
 export type ApiResult<T extends object = object> = ({ ok: true } & T) | { ok: false; error: ApiError };
@@ -25,6 +25,10 @@ export interface HungerApi {
   getInitialState(): Promise<ApiResult<{ meals: MealsState; onboardingCompleted: boolean }>>;
   // B1：名稱字串與時段 id 陣列。
   addMeal(name: string, periods: Period[]): Promise<ApiResult<{ meal: Meal }>>;
+  // B2：餐點 id、名稱字串與時段 id 陣列（位置參數）。回傳更新後的餐點，id 與建立時間不變。
+  editMeal(id: string, name: string, periods: Period[]): Promise<ApiResult<{ meal: Meal }>>;
+  // B4：只有餐點 id；從整個餐點庫刪除（所有時段一起）。id 不存在回傳 'not-found'。
+  deleteMeal(id: string): Promise<ApiResult>;
   // B5：記錄首次使用引導已完成（寫 hunger-settings.json，契約 §2.3.3）。
   completeOnboarding(): Promise<ApiResult>;
 }
@@ -33,5 +37,7 @@ export interface HungerApi {
 export const IPC_CHANNELS = {
   getInitialState: 'hunger:get-initial-state',
   addMeal: 'hunger:add-meal',
+  editMeal: 'hunger:edit-meal',
+  deleteMeal: 'hunger:delete-meal',
   completeOnboarding: 'hunger:complete-onboarding',
 } as const;
