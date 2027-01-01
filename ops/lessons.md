@@ -131,6 +131,11 @@ Context: Engineer #15（`222a896`）、#18（`4cc5f00`）實作後，驗收測�
 Pitfall: 三類測試缺陷，都不是 App 行為：(a) 重開 App 傳 `meals: undefined` 撞 `support/hunger-app.ts:134` 防呆（L-020(a) 同型，再次重犯）：`add-duplicate.spec.ts:903`、`:1225`、`:1505`，根源是同檔 `:99-101` 的 `launchWithMeals`；(b) 定位器綁死對話框標題，功能改變標題後找不到元素：`add-meal.spec.ts:708`（AC-17）的 `dialogOf`（`:46-47`，`name: '新增餐點'`），#18 撞名時標題變「修改既有餐點」，`:724`／`:734`／`:736`／`:744-745`／`:766-770` 全部落空；(c) 舊 spec 讀列文字的 helper 不知道後來的 Issue 會在列內加標籤：`delete-meal.spec.ts:748`（`:694`「轉動中無法刪除」）的 `rowNames`（`:313-315`，只去掉時段名），#15 依契約 §7.3 在結果列加「本次結果」後多出文字。(c) 在 main 上是綠的，要到 #15 合併才會紅——QA 分支落後 main 越多（本輪 159／234 commit），越容易出現這種「各自綠、合起來紅」
 Fix: (a) 重開一律用 `reopenApp` 寫法（`launchApp({ userDataDir, mainScreen: false })` 加等待就緒，範例 `persistence.spec.ts:59`）；(b) 對話框定位器依 AC 描述的狀態選對應名稱（撞名後用 `modifyDialog`），不要全檔共用一個綁標題的 helper；(c) 讀列內名稱改讀名稱元素（如 `.meal-name`）或明確排除已知標籤，不讀整列 textContent。Spec 開 Issue 時，若會在既有元件加文字／改標題，在 Issue 註明「可能影響哪些既有 spec 的 helper」；QA 時點一寫完 spec 後，至少 merge 一次 main 跑到「重開」與讀列文字的步驟。不放寬斷言。視窗寬度 `< 480` 類紅項屬 Q-39，不在退回範圍
 
+## L-027 2027-01-01 tags: main-agent, dispatch, backup, engineer, docs
+Context: 主 agent 派 Engineer 在 `docs/followups-q45` 寫 followups Q-45，派工指示寫「先 `cp <檔> <檔>.bak-$(date +%Y%m%d)` 備份，.bak 不得 commit，寫完後刪掉」
+Pitfall: Engineer 用 `rm docs/specs/2026-12-25-contract-batch-followups.md.bak-*` 清備份，萬用字元連同先前留下的歷史備份（`.bak-20261225-3` 等）一起刪掉。`*.bak-*` 被 `.gitignore:26` 忽略、從沒進 git，無法還原；只有 commit 過的版本能從 `git log -- <檔>` 找回，未 commit 的中間草稿永久消失。根因是派工指示只說「刪掉」，沒限定「只刪本次建立的那一個」，而同名前綴的舊備份早就存在
+Fix: 派工要求備份時，給一個本次專用、不會與舊檔撞名的確切檔名（例如 `<檔>.bak-<日期>-<任務代號>`），並寫明「只刪這個確切檔名，禁止用萬用字元刪 .bak」；或直接讓備份留著（已被 ignore，不會進 commit）。清理前先 `ls <檔>.bak-*` 看有哪些，只動自己建的
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
