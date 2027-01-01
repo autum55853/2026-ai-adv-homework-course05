@@ -25,6 +25,7 @@ interface PanelProps {
   onDelete?: (meal: Meal) => void;
   editDisabled?: boolean;
   deleteDisabled?: boolean;
+  highlightedId?: string | null;
   editButtonsRef?: RefObject<Map<string, HTMLButtonElement>>;
   deleteButtons?: RefObject<Map<string, HTMLButtonElement>>;
   resultId?: string | null;
@@ -39,6 +40,7 @@ function panelElement(props: PanelProps) {
     onDelete: props.onDelete ?? (() => undefined),
     editDisabled: props.editDisabled,
     deleteDisabled: props.deleteDisabled,
+    highlightedId: props.highlightedId,
     editButtonsRef: props.editButtonsRef,
     deleteButtons: props.deleteButtons ?? { current: new Map<string, HTMLButtonElement>() },
     resultId: props.resultId,
@@ -426,4 +428,117 @@ test('同一個結果重轉：resultId 先回 null 再出現，使用者捲走�
     mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: 'm10' }));
   });
   expect(layout.scrollTop).toBe(501);
+});
+
+// ---------- 「帶我去看」的高亮（#18，契約 §7.3、設計稿 19） ----------
+
+// jsdom 沒有 scrollIntoView：補一個記錄呼叫的假實作，並記下是哪個元素被捲動
+function stubScrollIntoView() {
+  const scrolled: Element[] = [];
+  const spy = vi.fn(function (this: Element) {
+    scrolled.push(this);
+  });
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: spy });
+  return { scrolled, spy, restore: () => Reflect.deleteProperty(Element.prototype, 'scrollIntoView') };
+}
+
+test('highlightedId 指到的那一列：aria-current="true"、列內有只含「你剛才輸入的」的標籤、外觀加高亮樣式；其他列都沒有', async () => {
+  const stub = stubScrollIntoView();
+  try {
+    const container = await mountPanel({
+      meals: [meal('1', '滷肉飯', ['lunch', 'dinner']), meal('2', '水餃', ['lunch']), meal('3', '牛排', ['lunch'])],
+      highlightedId: '2',
+    });
+    const rows = Array.from(container.querySelectorAll('ul > li'));
+    expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual([null, 'true', null]);
+    expect(rows.map((row) => row.classList.contains('meal-row-highlight'))).toEqual([false, true, false]);
+    const tags = Array.from(container.querySelectorAll('.meal-badge'));
+    expect(tags.map((tag) => tag.textContent)).toEqual(['你剛才輸入的']);
+    expect(tags[0].closest('li')).toBe(rows[1]);
+    expect(rows[1].querySelector('.meal-name')?.textContent).toBe('水餃'); // 名稱文字節點不受標籤影響
+    expect(rows.map((row) => row.textContent)).toEqual(['滷肉飯午餐晚餐', '水餃你剛才輸入的午餐', '牛排午餐']);
+  } finally {
+    stub.restore();
+  }
+});
+
+test('高亮時清單捲到那一列（最小捲動量，底部不留空）；換一列高亮再捲一次，沒有高亮時不捲', async () => {
+  const stub = stubScrollIntoView();
+  try {
+    const meals = [meal('1', '滷肉飯', ['lunch']), meal('2', '水餃', ['lunch'])];
+    mounted = await mount(panelElement({ meals }));
+    expect(stub.spy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      mounted?.rerender(panelElement({ meals, highlightedId: '2' }));
+    });
+    expect(stub.spy).toHaveBeenCalledTimes(1);
+    expect(stub.spy).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(stub.scrolled[0].querySelector('.meal-name')?.textContent).toBe('水餃');
+
+    await act(async () => {
+      mounted?.rerender(panelElement({ meals, highlightedId: '1' }));
+    });
+    expect(stub.scrolled[1].querySelector('.meal-name')?.textContent).toBe('滷肉飯');
+
+    await act(async () => {
+      mounted?.rerender(panelElement({ meals, highlightedId: null }));
+    });
+    expect(stub.spy).toHaveBeenCalledTimes(2);
+    expect(mounted.container.querySelector('[aria-current]')).toBeNull();
+    expect(mounted.container.querySelector('.meal-badge')).toBeNull();
+  } finally {
+    stub.restore();
+  }
+});
+
+test('highlightedId 不在目前清單裡：沒有任何列高亮，也不會捲動或出錯', async () => {
+  const stub = stubScrollIntoView();
+  try {
+    const container = await mountPanel({ meals: [meal('1', '滷肉飯', ['lunch'])], highlightedId: 'no-such-id' });
+    expect(container.querySelector('[aria-current]')).toBeNull();
+    expect(container.querySelector('.meal-badge')).toBeNull();
+    expect(stub.spy).not.toHaveBeenCalled();
+  } finally {
+    stub.restore();
+  }
+});
+
+// ---------- 「本次結果」與「你剛才輸入的」並存（#15 × #18 合併） ----------
+
+test('結果列與高亮列是不同列時，兩個標籤各在自己那一列；自動捲到的是結果列，不是高亮列', async () => {
+  const stub = stubScrollIntoView();
+  try {
+    const container = await mountPanel({ meals: twelveMeals() });
+    const layout = fakeLayout(container, { clientHeight: 300 });
+    await act(async () => {
+      mounted?.rerender(panelElement({ meals: twelveMeals(), highlightedId: 'm0', resultId: 'm10' }));
+    });
+    const rows = Array.from(container.querySelectorAll('li'));
+    expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual(rows.map((_, i) => (i === 0 || i === 10 ? 'true' : null)));
+    expect(rows[0].querySelector('.meal-badge')?.textContent).toBe('你剛才輸入的');
+    expect(rows[0].querySelector('.result-badge')).toBeNull();
+    expect(rows[10].querySelector('.result-badge')?.textContent).toBe('本次結果');
+    expect(rows[10].querySelector('.meal-badge')).toBeNull();
+    expect(layout.scrollTop).toBe(501); // 620 − (300 − 62) ÷ 2：捲到結果列 m10，不是第一個 aria-current 的高亮列 m0
+  } finally {
+    stub.restore();
+  }
+});
+
+test('同一列既是結果又是高亮：兩個標籤都在，名稱後依序是「本次結果」「你剛才輸入的」', async () => {
+  const stub = stubScrollIntoView();
+  try {
+    const container = await mountPanel({ meals: twelveMeals().slice(0, 3), highlightedId: 'm1', resultId: 'm1' });
+    const row = container.querySelectorAll('li')[1];
+    expect(row.getAttribute('aria-current')).toBe('true');
+    expect(row.className).toBe('meal-row meal-row-result meal-row-highlight');
+    expect(Array.from(row.querySelector('.meal-name-line')?.children ?? []).map((child) => child.textContent)).toEqual([
+      '餐點02',
+      '本次結果',
+      '你剛才輸入的',
+    ]);
+  } finally {
+    stub.restore();
+  }
 });

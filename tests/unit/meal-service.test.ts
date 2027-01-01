@@ -701,3 +701,99 @@ describe('editMeal 在讀取失敗狀態與寫入失敗', () => {
     expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] }, onboardingCompleted: false });
   });
 });
+
+// ---------- updateMealPeriods（#18，契約 §3.3 B3；SEC-C #6、SEC-D #10） ----------
+
+describe('updateMealPeriods 成功', () => {
+  test('只改時段：名稱、id、建立時間與陣列位置不變，時段依固定順序', async () => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER, DUMPLING));
+    const result = await service.updateMealPeriods([BURGER.id, ['latenight', 'breakfast']]);
+    const updated = { ...BURGER, periods: ['breakfast', 'latenight'] };
+    expect(result).toEqual({ ok: true, meal: updated });
+    expect(writes).toHaveLength(1);
+    expect(JSON.parse(writes[0]).meals).toEqual([SUBWAY, updated, DUMPLING]);
+  });
+
+  test('第 3 個以後的參數一律忽略，名稱不變（SEC-D #10）', async () => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER));
+    for (const extra of [['偷改的名稱'], [{ name: '偷改的名稱' }], ['偷改的名稱', '偷改的名稱'], [null, undefined]]) {
+      const result = await service.updateMealPeriods([SUBWAY.id, ['lunch', 'dinner'], ...extra]);
+      expect(result).toEqual({ ok: true, meal: { ...SUBWAY, periods: ['lunch', 'dinner'] } });
+    }
+    expect(writes).toHaveLength(4);
+    for (const written of writes) expect(written).not.toContain('偷改的名稱');
+  });
+
+  test('寫入成功後，下一次 getInitialState 看得到更新後的餐點', async () => {
+    const { service } = setup(withMeals(SUBWAY, BURGER));
+    await service.updateMealPeriods([SUBWAY.id, ['dinner']]);
+    expect(await service.getInitialState()).toMatchObject({
+      ok: true,
+      meals: { status: 'ok', meals: [{ ...SUBWAY, periods: ['dinner'] }, BURGER] },
+    });
+  });
+
+  test('同時送出兩個請求：依序處理，不互相覆蓋', async () => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER));
+    const [a, b] = await Promise.all([service.updateMealPeriods([SUBWAY.id, ['dinner']]), service.updateMealPeriods([BURGER.id, ['lunch']])]);
+    expect(a.ok && b.ok).toBe(true);
+    expect(JSON.parse(writes[1]).meals.map((meal: Meal) => meal.periods)).toEqual([['dinner'], ['lunch']]);
+  });
+});
+
+describe('updateMealPeriods 拒絕（main 端重新驗證，不寫檔）', () => {
+  test.each([
+    ['空時段陣列', [BURGER.id, []]],
+    ['未知時段值', [BURGER.id, ['brunch']]],
+    ['已知與未知時段混合', [BURGER.id, ['lunch', 'brunch']]],
+    ['重複時段', [BURGER.id, ['lunch', 'lunch']]],
+    ['時段不是陣列', [BURGER.id, 'lunch']],
+    ['時段為 null', [BURGER.id, null]],
+    ['時段為 undefined', [BURGER.id, undefined]],
+    ['時段含非字串', [BURGER.id, [1, 2]]],
+    ['id 為 null', [null, ['lunch']]],
+    ['id 為 undefined', [undefined, ['lunch']]],
+    ['id 為數字', [2, ['lunch']]],
+    ['id 為物件', [{ id: BURGER.id }, ['lunch']]],
+    ['id 為陣列', [[BURGER.id], ['lunch']]],
+    ['單一物件參數（id、name、periods）', [{ id: BURGER.id, name: '偷改', periods: ['lunch'] }]],
+    ['少一個參數', [BURGER.id]],
+    ['沒有參數', []],
+    ['參數不是陣列', BURGER.id],
+    ['參數是 undefined', undefined],
+  ])('%s：invalid-input', async (_title, args) => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER));
+    expect(await service.updateMealPeriods(args)).toEqual({ ok: false, error: 'invalid-input' });
+    expect(writes).toEqual([]);
+  });
+
+  test.each([['空字串', ''], ['不存在的 id', 'no-such-meal-id'], ['既有 id 加字尾', `${BURGER.id}-x`]])('%s：not-found', async (_title, id) => {
+    const { service, writes } = setup(withMeals(SUBWAY, BURGER));
+    expect(await service.updateMealPeriods([id, ['lunch']])).toEqual({ ok: false, error: 'not-found' });
+    expect(writes).toEqual([]);
+  });
+
+  test('參數不合規優先於 id 不存在', async () => {
+    const { service } = setup(withMeals(SUBWAY));
+    expect(await service.updateMealPeriods(['no-such-meal-id', []])).toEqual({ ok: false, error: 'invalid-input' });
+  });
+});
+
+describe('updateMealPeriods 在讀取失敗狀態與寫入失敗', () => {
+  test('locked 最優先：不論參數與 id，不寫檔，狀態維持 unreadable', async () => {
+    const { service, writes } = setup({ kind: 'error' });
+    expect(await service.updateMealPeriods([SUBWAY.id, ['lunch']])).toEqual({ ok: false, error: 'locked' });
+    expect(await service.updateMealPeriods(undefined)).toEqual({ ok: false, error: 'locked' });
+    expect(await service.updateMealPeriods(['no-such-meal-id', []])).toEqual({ ok: false, error: 'locked' });
+    expect(writes).toEqual([]);
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'unreadable' }, onboardingCompleted: false });
+  });
+
+  test('寫入失敗：回報 write-failed，記憶體狀態不變、不洩漏錯誤訊息', async () => {
+    const { service } = setup(withMeals(SUBWAY), { writeError: new Error('EPERM: C:\\secret\\path') });
+    const result = await service.updateMealPeriods([SUBWAY.id, ['dinner']]);
+    expect(result).toEqual({ ok: false, error: 'write-failed' });
+    expect(JSON.stringify(result)).not.toContain('EPERM');
+    expect(await service.getInitialState()).toEqual({ ok: true, meals: { status: 'ok', meals: [SUBWAY] }, onboardingCompleted: false });
+  });
+});
