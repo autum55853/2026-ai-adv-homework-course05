@@ -25,6 +25,7 @@ export interface MealServiceDeps {
 export interface MealService {
   getInitialState(): Promise<ApiResult<{ meals: MealsState }>>;
   addMeal(args: unknown): Promise<ApiResult<{ meal: Meal }>>;
+  editMeal(args: unknown): Promise<ApiResult<{ meal: Meal }>>;
 }
 
 // 記憶體中的餐點庫狀態。讀取失敗（unreadable）時，main 拒絕所有寫入餐點庫的 IPC（Issue #12、契約 §3.1.4）。
@@ -51,6 +52,19 @@ function parseAddArgs(args: unknown): AddInput | null {
   if (typeof rawName !== 'string' || nameProblem(rawName) !== null) return null;
   const periods = parsePeriods(rawPeriods);
   return periods === null ? null : { name: normalizeName(rawName), periods };
+}
+
+interface EditInput extends AddInput {
+  id: string;
+}
+
+// 參數只有餐點 id、名稱字串與時段 id 陣列；個數、型別、名稱規則、時段值任一不合就是 null。
+function parseEditArgs(args: unknown): EditInput | null {
+  if (!Array.isArray(args) || args.length !== 3) return null;
+  const [rawId, rawName, rawPeriods] = args as unknown[];
+  if (typeof rawId !== 'string') return null;
+  const input = parseAddArgs([rawName, rawPeriods]);
+  return input === null ? null : { id: rawId, ...input };
 }
 
 export function createMealService(deps: MealServiceDeps): MealService {
@@ -90,6 +104,32 @@ export function createMealService(deps: MealServiceDeps): MealService {
         }
         state = Promise.resolve({ status: 'ok', meals });
         return { ok: true, meal };
+      });
+    },
+
+    editMeal(args) {
+      return enqueue(async (): Promise<ApiResult<{ meal: Meal }>> => {
+        const current = await state;
+        // locked 最優先（同 addMeal）；之後依序是參數檢查、找不到 id、同名
+        if (current.status !== 'ok') return { ok: false, error: 'locked' };
+        const input = parseEditArgs(args);
+        if (input === null) return { ok: false, error: 'invalid-input' };
+        const target = current.meals.find((meal) => meal.id === input.id);
+        if (target === undefined) return { ok: false, error: 'not-found' };
+        // 同名比對排除正在編輯的這一筆自己，只改自己的大小寫或全形寫法不算撞名
+        if (current.meals.some((meal) => meal.id !== target.id && isSameName(meal.name, input.name))) {
+          return { ok: false, error: 'duplicate-name' };
+        }
+        // id 與建立時間不變，陣列位置不變（建立順序，契約 §2.2.3）
+        const edited: Meal = { ...target, name: input.name, periods: input.periods };
+        const meals = current.meals.map((meal) => (meal.id === target.id ? edited : meal));
+        try {
+          await deps.file.write(serializeMeals(meals));
+        } catch {
+          return { ok: false, error: 'write-failed' };
+        }
+        state = Promise.resolve({ status: 'ok', meals });
+        return { ok: true, meal: edited };
       });
     },
   };

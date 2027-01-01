@@ -686,13 +686,33 @@ body {
   margin-bottom: 8px;
 }
 
+/* 一列：左邊名稱與時段標籤，右邊是圖示按鈕（44×44，目前只有「編輯」，「刪除」屬 #17） */
 .meal-row {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 56px;
+  padding: 8px 12px 8px 20px;
+}
+
+.meal-row-text {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  min-height: 56px;
-  padding: 8px 20px;
+  min-width: 0;
+}
+
+.meal-row-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.meal-row-actions .icon-button:hover:not(:disabled) {
+  background: var(--color-surface-muted);
 }
 
 .meal-name {
@@ -794,6 +814,11 @@ body {
   background: transparent;
   color: var(--color-text);
   cursor: pointer;
+}
+
+.icon-button:disabled {
+  color: var(--color-disabled-fg);
+  cursor: not-allowed;
 }
 
 .icon-button:focus-visible,

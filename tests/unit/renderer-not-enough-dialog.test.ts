@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement, createRef } from 'react';
+import { createElement } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { NotEnoughDialog } from '../../src/renderer/NotEnoughDialog';
 import type { Mounted } from './support/render';
@@ -36,10 +36,9 @@ async function open(options: Options = {}) {
   extras.push(fallback);
   const onLater = options.onLater ?? vi.fn();
   const onAdd = options.onAdd ?? vi.fn();
-  const fallbackFocusRef = createRef<HTMLElement>();
-  (fallbackFocusRef as { current: HTMLElement | null }).current = fallback;
+  const fallbackFocus = () => fallback;
   mounted = await mount(
-    createElement(NotEnoughDialog, { periodLabel: options.periodLabel ?? '晚餐', count: options.count ?? 1, onLater, onAdd, fallbackFocusRef }),
+    createElement(NotEnoughDialog, { periodLabel: options.periodLabel ?? '晚餐', count: options.count ?? 1, onLater, onAdd, fallbackFocus }),
   );
   const root = mounted.container;
   const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('button'));
@@ -127,7 +126,7 @@ test('關閉後焦點回到原本取得焦點的元素（使用者點的分頁�
   expect(document.activeElement).not.toBe(fallback);
 });
 
-test('開啟時沒有焦點元素（開啟 App 時自動跳出）：關閉後焦點回到選中的分頁（fallbackFocusRef）', async () => {
+test('開啟時沒有焦點元素（開啟 App 時自動跳出）：關閉後焦點回到選中的分頁（fallbackFocus）', async () => {
   (document.activeElement as HTMLElement).blur();
   expect(document.activeElement).toBe(document.body);
   const { fallback } = await open();
@@ -136,7 +135,7 @@ test('開啟時沒有焦點元素（開啟 App 時自動跳出）：關閉後焦
   expect(document.activeElement).toBe(fallback);
 });
 
-test('原本取得焦點的元素已經不在（例如被移除）：改回到 fallbackFocusRef', async () => {
+test('原本取得焦點的元素已經不在（例如被移除）：改回到 fallbackFocus', async () => {
   const opener = focusedOpener();
   const { fallback } = await open();
   opener.remove();

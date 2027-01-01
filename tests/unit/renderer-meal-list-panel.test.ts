@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { createElement, createRef } from 'react';
+import { act, createElement, createRef } from 'react';
+import type { RefObject } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { MealListPanel } from '../../src/renderer/MealListPanel';
 import type { Meal } from '../../src/shared/hunger-api';
@@ -15,8 +16,15 @@ afterEach(async () => {
 
 const meal = (id: string, name: string, periods: Meal['periods']): Meal => ({ id, name, periods, createdAt: '2026-12-25T12:00:00+08:00' });
 
-async function mountPanel(props: { period?: 'breakfast' | 'lunch' | 'dinner' | 'latenight'; meals?: Meal[]; onAdd?: () => void } = {}) {
-  mounted = await mount(createElement(MealListPanel, { period: props.period ?? 'dinner', meals: props.meals ?? [], onAdd: props.onAdd ?? (() => undefined) }));
+async function mountPanel(props: { period?: 'breakfast' | 'lunch' | 'dinner' | 'latenight'; meals?: Meal[]; onAdd?: () => void; onEdit?: (meal: Meal) => void } = {}) {
+  mounted = await mount(
+    createElement(MealListPanel, {
+      period: props.period ?? 'dinner',
+      meals: props.meals ?? [],
+      onAdd: props.onAdd ?? (() => undefined),
+      onEdit: props.onEdit ?? (() => undefined),
+    }),
+  );
   return mounted.container;
 }
 
@@ -42,7 +50,7 @@ test('清單標題的「新增餐點」按鈕位於面板之內，名稱只有�
 
 test('可取得「新增餐點」按鈕的 ref（關閉表單後焦點用）', async () => {
   const ref = createRef<HTMLButtonElement>();
-  mounted = await mount(createElement(MealListPanel, { period: 'lunch', meals: [], onAdd: () => undefined, addButtonRef: ref }));
+  mounted = await mount(createElement(MealListPanel, { period: 'lunch', meals: [], onAdd: () => undefined, onEdit: () => undefined, addButtonRef: ref }));
   expect(ref.current?.textContent).toBe('新增餐點');
 });
 
@@ -66,7 +74,7 @@ test('addDisabled 時「新增餐點」是原生 disabled，按下不會呼叫 o
   expect((enabled.querySelector('[data-testid="meal-list-panel"] button') as HTMLButtonElement).disabled).toBe(false);
   await mounted?.unmount();
 
-  mounted = await mount(createElement(MealListPanel, { period: 'dinner', meals: [], onAdd, addDisabled: true }));
+  mounted = await mount(createElement(MealListPanel, { period: 'dinner', meals: [], onAdd, onEdit: () => undefined, addDisabled: true }));
   const button = mounted.container.querySelector('[data-testid="meal-list-panel"] button') as HTMLButtonElement;
   expect(button.hasAttribute('disabled')).toBe(true);
   await click(button);
@@ -114,4 +122,50 @@ test('0 個餐點只顯示空狀態，不顯示虛線列；3 個以上也沒有�
   const three = await mountPanel({ meals: [meal('1', 'a', ['dinner']), meal('2', 'b', ['dinner']), meal('3', 'c', ['dinner'])] });
   expect(three.querySelector('.meal-row-pending')).toBeNull();
   expect(three.querySelectorAll('li')).toHaveLength(3);
+});
+
+test('每列有「編輯 X」圖示按鈕（原生 button、圖示不讀出、沒有文字），按下以該餐點呼叫 onEdit；名稱與標籤的文字不受影響', async () => {
+  const lunch = meal('1', '滷肉飯', ['lunch', 'dinner']);
+  const onEdit = vi.fn();
+  const container = await mountPanel({ meals: [lunch, meal('2', '水餃', ['dinner'])], onEdit });
+  const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('li button'));
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['編輯 滷肉飯', '編輯 水餃']);
+  expect(buttons[0].getAttribute('type')).toBe('button');
+  expect(buttons[0].classList.contains('icon-button')).toBe(true);
+  expect(buttons[0].textContent).toBe('');
+  expect(buttons[0].querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  expect(buttons[0].disabled).toBe(false);
+  await click(buttons[0]);
+  expect(onEdit).toHaveBeenCalledTimes(1);
+  expect(onEdit).toHaveBeenCalledWith(lunch);
+});
+
+test('editDisabled 時各列「編輯」是原生 disabled，按下不會呼叫 onEdit', async () => {
+  const onEdit = vi.fn();
+  mounted = await mount(createElement(MealListPanel, { period: 'dinner', meals: [meal('1', '滷肉飯', ['dinner'])], onAdd: () => undefined, onEdit, editDisabled: true }));
+  const button = mounted.container.querySelector('li button') as HTMLButtonElement;
+  expect(button.hasAttribute('disabled')).toBe(true);
+  await click(button);
+  expect(onEdit).not.toHaveBeenCalled();
+  // 「新增餐點」另外用 addDisabled 控制，不被 editDisabled 帶動
+  expect((mounted.container.querySelector('[data-testid="meal-list-panel"] button') as HTMLButtonElement).disabled).toBe(false);
+});
+
+test('editButtonsRef 登記各列「編輯」按鈕（餐點 id → 按鈕），列離開清單或卸載後移除', async () => {
+  const registry: RefObject<Map<string, HTMLButtonElement>> = { current: new Map() };
+  const props = { period: 'dinner' as const, onAdd: () => undefined, onEdit: () => undefined, editButtonsRef: registry };
+  mounted = await mount(createElement(MealListPanel, { ...props, meals: [meal('a', '滷肉飯', ['dinner']), meal('b', '水餃', ['dinner'])] }));
+  expect(Array.from(registry.current.keys()).sort()).toEqual(['a', 'b']);
+  expect(registry.current.get('b')?.getAttribute('aria-label')).toBe('編輯 水餃');
+  expect(registry.current.get('b')?.isConnected).toBe(true);
+
+  await act(async () => {
+    // 重新繪製成只剩一列：另一列的登記被移除
+    mounted?.rerender(createElement(MealListPanel, { ...props, meals: [meal('b', '水餃', ['dinner'])] }));
+  });
+  expect(Array.from(registry.current.keys())).toEqual(['b']);
+
+  await mounted.unmount();
+  mounted = undefined;
+  expect(registry.current.size).toBe(0);
 });
