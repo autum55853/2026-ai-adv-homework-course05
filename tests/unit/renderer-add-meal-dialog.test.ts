@@ -23,14 +23,25 @@ interface Options {
   initialPeriod?: Period;
   meals?: Meal[];
   onSubmit?: (name: string, periods: Period[]) => Promise<boolean>;
+  onSavePeriods?: (id: string, periods: Period[]) => Promise<boolean>;
+  onShowExisting?: (meal: Meal) => void;
   onClose?: () => void;
 }
 
 async function open(options: Options = {}) {
   const onSubmit = options.onSubmit ?? vi.fn(async () => true);
+  const onSavePeriods = options.onSavePeriods ?? vi.fn(async () => true);
+  const onShowExisting = options.onShowExisting ?? vi.fn();
   const onClose = options.onClose ?? vi.fn();
   mounted = await mount(
-    createElement(AddMealDialog, { initialPeriod: options.initialPeriod ?? 'lunch', meals: options.meals ?? [], onSubmit, onClose }),
+    createElement(AddMealDialog, {
+      initialPeriod: options.initialPeriod ?? 'lunch',
+      meals: options.meals ?? [],
+      onSubmit,
+      onSavePeriods,
+      onShowExisting,
+      onClose,
+    }),
   );
   const root = mounted.container;
   const q = <T extends Element>(selector: string) => root.querySelector<T>(selector);
@@ -44,6 +55,8 @@ async function open(options: Options = {}) {
     closeButton: q<HTMLButtonElement>('button[aria-label="關閉"]') as HTMLButtonElement,
     form: q<HTMLFormElement>('form') as HTMLFormElement,
     onSubmit,
+    onSavePeriods,
+    onShowExisting,
     onClose,
   };
 }
@@ -177,16 +190,310 @@ test('UTF-16 長度超過 64：只有按鈕旁「名稱太長」，不顯示欄�
   expect(submit.disabled).toBe(false);
 });
 
-test('同名（忽略大小寫與全形半形）：按鈕旁「餐點已存在」，沒有欄位錯誤；①與 1 不同名', async () => {
-  const { input, submit, root } = await open({ meals: [SUBWAY, { ...SUBWAY, id: 'm-2', name: '1' }] });
-  for (const name of ['ＳＵＢＷＡＹ', 'subway', ' Subway ']) {
-    await type(input, name);
-    expect(submit.disabled).toBe(true);
-    expect(reasonOf(root, submit)).toBe('餐點已存在');
-    expect(root.querySelector('.field-error')).toBeNull();
-  }
-  await type(input, '①');
+// ---------- 撞名：改為修改既有餐點（#18） ----------
+
+const meal = (id: string, name: string, periods: Period[]): Meal => ({ id, name, periods, createdAt: '2026-12-25T12:00:00+08:00' });
+// 預設正在看午餐。LIBRARY 裡：Subway、牛肉麵、7-11 只勾晚餐，蛋餅只勾早餐，滷肉飯勾午餐與晚餐（＝已在目前時段）
+const SUBWAY_DINNER = meal('m-1', 'Subway', ['dinner']);
+const BEEF = meal('m-2', '牛肉麵', ['dinner']);
+const BRAISED = meal('m-4', '滷肉飯', ['lunch', 'dinner']);
+const LIBRARY = [SUBWAY_DINNER, BEEF, meal('m-3', '蛋餅', ['breakfast']), BRAISED, meal('m-5', '7-11', ['dinner'])];
+
+const h2 = (root: HTMLElement) => root.querySelector('h2')?.textContent;
+const noticeTitle = (root: HTMLElement) => root.querySelector('.existing-notice-title')?.textContent ?? null;
+const noticeText = (root: HTMLElement) => root.querySelector('.existing-notice-text')?.textContent ?? null;
+const goSee = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('.existing-notice button');
+const helper = (root: HTMLElement) => root.querySelector('.field-help')?.textContent;
+// 「新加」標籤貼在哪些時段旁
+const newTagOwners = (root: HTMLElement) =>
+  Array.from(root.querySelectorAll('.new-tag')).map((tag) => tag.closest('label')?.textContent?.replace('新加', ''));
+
+const HELPER_GENERIC = '把名稱改成不重複，就會回到「新增餐點」';
+
+test('字面相同且既有那一筆未勾目前時段：改為「修改既有餐點」，顯示既有勾選並自動加勾目前時段（標「新加」）', async () => {
+  const { input, boxes, submit, root } = await open({ meals: LIBRARY });
+  await type(input, ' 牛肉麵 ');
+
+  expect(h2(root)).toBe('修改既有餐點');
+  expect(root.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe(root.querySelector('h2')?.id);
+  expect(submit.textContent).toBe('儲存時段');
+  expect(submit.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  expect(noticeTitle(root)).toBe('「牛肉麵」已經在餐點庫裡，不會新增第二筆');
+  expect(noticeText(root)).toBe('下面是它目前的時段，已自動加勾「午餐」（標示「新加」）。按「儲存時段」才會儲存；按取消則維持原樣。');
+  expect(root.querySelector('.existing-notice svg')?.getAttribute('aria-hidden')).toBe('true');
+  expect(goSee(root)).toBeNull();
+  expect(helper(root)).toBe(HELPER_GENERIC);
+  expect(root.querySelector('[role="group"]')?.previousElementSibling?.textContent).toContain('適用時段（可再調整）');
+  expect(checked(boxes)).toEqual([false, true, true, false]);
+  expect(newTagOwners(root)).toEqual(['午餐']);
   expect(submit.disabled).toBe(false);
+  expect(reasonOf(root, submit)).toBeNull();
+  expect(root.querySelector('.field-error')).toBeNull();
+});
+
+test('字面不同（大小寫、全形）：提示標題改為「已有類似名稱：X」，輔助文字說明名稱會維持既有寫法', async () => {
+  const { input, boxes, root } = await open({ meals: LIBRARY });
+  for (const typed of ['subway', 'ＳＵＢＷＡＹ', ' ｓｕｂｗａｙ ']) {
+    await type(input, typed);
+    expect(h2(root)).toBe('修改既有餐點');
+    expect(noticeTitle(root)).toBe('已有類似名稱：Subway');
+    expect(noticeText(root)).toBe(
+      '「Subway」已經在餐點庫裡，不會新增第二筆。下面是它目前的時段，已自動加勾「午餐」（標示「新加」）。按「儲存時段」才會儲存，名稱維持「Subway」；按取消則維持原樣。',
+    );
+    expect(helper(root)).toBe('名稱會維持「Subway」。把名稱改成不重複，就會回到「新增餐點」');
+    expect(checked(boxes)).toEqual([false, true, true, false]);
+    expect(newTagOwners(root)).toEqual(['午餐']);
+  }
+  await type(input, '７－１１');
+  expect(noticeTitle(root)).toBe('已有類似名稱：7-11');
+  expect(checked(boxes)).toEqual([false, true, true, false]);
+});
+
+test('已在目前時段（G3）：不自動加勾、沒有「新加」，「帶我去看」取得焦點，儲存時段一開始停用並說明原因', async () => {
+  const { input, boxes, submit, root, onShowExisting } = await open({ meals: LIBRARY });
+  await type(input, '滷肉飯');
+
+  expect(h2(root)).toBe('修改既有餐點');
+  expect(noticeTitle(root)).toBe('「滷肉飯」已經在午餐清單中');
+  expect(noticeText(root)).toBe('不需要再新增。可以按「帶我去看」回到清單找到它；或在下面調整它的其他時段。');
+  expect(helper(root)).toBe(HELPER_GENERIC);
+  expect(checked(boxes)).toEqual([false, true, true, false]);
+  expect(root.querySelector('.new-tag')).toBeNull();
+  const button = goSee(root) as HTMLButtonElement;
+  expect(button.textContent).toBe('帶我去看');
+  expect(button.getAttribute('type')).toBe('button');
+  expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  expect(document.activeElement).toBe(button);
+  expect(submit.disabled).toBe(true);
+  expect(reasonOf(root, submit)).toBe('已在午餐清單中，沒有可儲存的變更');
+
+  await click(button);
+  expect(onShowExisting).toHaveBeenCalledWith(BRAISED);
+});
+
+test('已在目前時段且字面不同：標題「已有類似名稱：X」，內文第一句說已在目前時段清單中；勾選有改才可以按，改回去又停用', async () => {
+  const { input, boxes, submit, root } = await open({ meals: [{ ...SUBWAY, periods: ['lunch', 'dinner'] }] });
+  await type(input, ' subway ');
+  expect(noticeTitle(root)).toBe('已有類似名稱：Subway');
+  expect(noticeText(root)).toBe('「Subway」已經在午餐清單中，不需要再新增。可以按「帶我去看」回到清單找到它；或在下面調整它的其他時段。');
+  expect(helper(root)).toBe('名稱會維持「Subway」。把名稱改成不重複，就會回到「新增餐點」');
+  expect(goSee(root)).not.toBeNull();
+  expect(submit.disabled).toBe(true);
+  expect(reasonOf(root, submit)).toBe('已在午餐清單中，沒有可儲存的變更');
+
+  await click(boxes[3]); // 加勾宵夜
+  expect(submit.disabled).toBe(false);
+  expect(reasonOf(root, submit)).toBeNull();
+  await click(boxes[3]); // 改回去
+  expect(submit.disabled).toBe(true);
+  expect(reasonOf(root, submit)).toBe('已在午餐清單中，沒有可儲存的變更');
+});
+
+test('目前時段是早餐：提示與原因用「早餐」，自動加勾的是早餐', async () => {
+  const { input, boxes, submit, root } = await open({ meals: LIBRARY, initialPeriod: 'breakfast' });
+  await type(input, '牛肉麵');
+  expect(noticeText(root)).toBe('下面是它目前的時段，已自動加勾「早餐」（標示「新加」）。按「儲存時段」才會儲存；按取消則維持原樣。');
+  expect(checked(boxes)).toEqual([true, false, true, false]);
+  await type(input, '蛋餅'); // 只勾早餐，正在看早餐 → G3
+  expect(reasonOf(root, submit)).toBe('已在早餐清單中，沒有可儲存的變更');
+});
+
+test('只比勾選時段、不比名稱：勾選改回與既有相同時停用，原因「沒有可儲存的變更」，「新加」標籤隨勾選消失與回來', async () => {
+  const { input, boxes, submit, root } = await open({ meals: LIBRARY });
+  await type(input, ' SUBWAY '); // 與既有「Subway」只差大小寫與空白
+  expect(checked(boxes)).toEqual([false, true, true, false]);
+  expect(newTagOwners(root)).toEqual(['午餐']);
+  expect(submit.disabled).toBe(false);
+
+  await click(boxes[1]); // 取消自動加勾的午餐：勾選與原本（只有晚餐）相同
+  expect(checked(boxes)).toEqual([false, false, true, false]);
+  expect(submit.disabled).toBe(true);
+  expect(reasonOf(root, submit)).toBe('沒有可儲存的變更');
+  expect(newTagOwners(root)).toEqual([]);
+
+  await click(boxes[1]);
+  expect(submit.disabled).toBe(false);
+  expect(newTagOwners(root)).toEqual(['午餐']);
+
+  // 加勾其他時段（宵夜）不會多出「新加」標籤：標籤只標自動加勾的目前時段
+  await click(boxes[3]);
+  expect(newTagOwners(root)).toEqual(['午餐']);
+});
+
+test('撞名狀態四個時段都能改：全部取消時停用原因是「至少勾選一個時段」，優先於「沒有可儲存的變更」', async () => {
+  const { input, boxes, submit, root } = await open({ meals: LIBRARY });
+  await type(input, '滷肉飯');
+  await click(boxes[1]);
+  await click(boxes[2]);
+  expect(checked(boxes)).toEqual([false, false, false, false]);
+  expect(submit.disabled).toBe(true);
+  expect(reasonOf(root, submit)).toBe('至少勾選一個時段');
+  expect(root.querySelector('[role="group"]')?.getAttribute('aria-invalid')).toBe('true');
+
+  await click(boxes[2]); // 只留晚餐：取消了午餐，可以儲存
+  expect(submit.disabled).toBe(false);
+});
+
+test('儲存時段：只把既有餐點 id 與固定順序的時段交給 onSavePeriods，不呼叫 onSubmit', async () => {
+  const onSavePeriods = vi.fn(async () => true);
+  const { input, boxes, form, onSubmit } = await open({ meals: LIBRARY, onSavePeriods });
+  await type(input, ' 牛肉麵 ');
+  await click(boxes[3]); // 宵夜
+  await click(boxes[0]); // 早餐
+  await act(async () => {
+    form.requestSubmit();
+  });
+  expect(onSavePeriods).toHaveBeenCalledTimes(1);
+  expect(onSavePeriods).toHaveBeenCalledWith('m-2', ['breakfast', 'lunch', 'dinner', 'latenight']);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+test('儲存時段中重複送出只會呼叫一次；失敗後表單保持開啟、保留輸入與勾選', async () => {
+  let finish: (saved: boolean) => void = () => undefined;
+  const onSavePeriods = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+  const { input, boxes, submit, form } = await open({ meals: LIBRARY, onSavePeriods });
+  await type(input, '牛肉麵');
+  await act(async () => {
+    form.requestSubmit();
+  });
+  expect(submit.disabled).toBe(true);
+  await act(async () => {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  expect(onSavePeriods).toHaveBeenCalledTimes(1);
+
+  await act(async () => finish(false));
+  expect(submit.disabled).toBe(false);
+  expect(input.value).toBe('牛肉麵');
+  expect(checked(boxes)).toEqual([false, true, true, false]);
+});
+
+test('按鈕停用時直接送出表單不會呼叫 onSavePeriods（G3 沒有變更）', async () => {
+  const { input, form, onSavePeriods } = await open({ meals: LIBRARY });
+  await type(input, '滷肉飯');
+  await act(async () => {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  expect(onSavePeriods).not.toHaveBeenCalled();
+});
+
+test('改成撞到另一筆：勾選整組換成那一筆原本的勾選再自動加勾目前時段；標題、內文跟著換，G3 與一般狀態互換', async () => {
+  const { input, boxes, submit, root } = await open({ meals: LIBRARY });
+  await type(input, '牛肉麵');
+  await click(boxes[3]); // 使用者自己再勾宵夜
+  expect(checked(boxes)).toEqual([false, true, true, true]);
+
+  await type(input, '蛋餅'); // 早餐
+  expect(noticeTitle(root)).toBe('「蛋餅」已經在餐點庫裡，不會新增第二筆');
+  expect(checked(boxes)).toEqual([true, true, false, false]);
+  expect(newTagOwners(root)).toEqual(['午餐']);
+  expect(submit.disabled).toBe(false);
+
+  await type(input, '滷肉飯'); // 午餐＋晚餐：G3
+  expect(noticeTitle(root)).toBe('「滷肉飯」已經在午餐清單中');
+  expect(goSee(root)).not.toBeNull();
+  expect(checked(boxes)).toEqual([false, true, true, false]);
+  expect(newTagOwners(root)).toEqual([]);
+  expect(submit.disabled).toBe(true);
+  expect(reasonOf(root, submit)).toBe('已在午餐清單中，沒有可儲存的變更');
+
+  await type(input, '牛肉麵'); // 回到一般撞名
+  expect(noticeTitle(root)).toBe('「牛肉麵」已經在餐點庫裡，不會新增第二筆');
+  expect(goSee(root)).toBeNull();
+  expect(checked(boxes)).toEqual([false, true, true, false]);
+  expect(newTagOwners(root)).toEqual(['午餐']);
+  expect(submit.disabled).toBe(false);
+});
+
+test('同一筆的名稱寫法改變（subway → Subway → ＳＵＢＷＡＹ）：使用者調整過的勾選不被重設', async () => {
+  const { input, boxes, root } = await open({ meals: LIBRARY });
+  await type(input, 'subway');
+  await click(boxes[3]); // 加勾宵夜：午餐（新加）、晚餐（原本）、宵夜
+  expect(checked(boxes)).toEqual([false, true, true, true]);
+  await type(input, 'Subway');
+  await type(input, 'ＳＵＢＷＡＹ');
+  expect(checked(boxes)).toEqual([false, true, true, true]);
+  expect(noticeTitle(root)).toBe('已有類似名稱：Subway');
+});
+
+test('名稱改到不重複：立即回到「新增餐點」，保留畫面當下的勾選，提示框、「新加」與輔助文字都移除', async () => {
+  const onSubmit = vi.fn(async () => true);
+  const { input, boxes, submit, root } = await open({ meals: LIBRARY, onSubmit });
+  await type(input, '牛肉麵');
+  await click(boxes[3]);
+  expect(checked(boxes)).toEqual([false, true, true, true]);
+
+  await type(input, '牛肉湯麵');
+  expect(h2(root)).toBe('新增餐點');
+  expect(submit.textContent).toBe('新增');
+  expect(root.querySelector('.existing-notice')).toBeNull();
+  expect(root.querySelector('.new-tag')).toBeNull();
+  expect(helper(root)).toBe('最多 8 個字（含空格與符號；組合的表情符號算 1 個字）');
+  expect(root.querySelector('[role="group"]')?.previousElementSibling?.textContent).toContain('適用時段（至少勾選一個）');
+  expect(checked(boxes)).toEqual([false, true, true, true]);
+  expect(submit.disabled).toBe(false);
+});
+
+test('回到新增後再次撞名：畫面上已勾的時段保留，再補上既有那一筆的勾選與目前時段', async () => {
+  const { input, boxes, root } = await open({ meals: LIBRARY });
+  await type(input, '牛肉麵');
+  await click(boxes[3]);
+  await type(input, '牛肉湯麵');
+  await type(input, '牛肉麵');
+  expect(checked(boxes)).toEqual([false, true, true, true]);
+  await click(boxes[1]); // 取消午餐
+  expect(checked(boxes)).toEqual([false, false, true, true]);
+  expect(newTagOwners(root)).toEqual([]);
+
+  // 回到新增、把午餐取消後再撞名：仍會自動加勾目前時段
+  await type(input, '牛肉湯麵');
+  await type(input, '牛肉麵');
+  expect(checked(boxes)).toEqual([false, true, true, true]);
+  expect(newTagOwners(root)).toEqual(['午餐']);
+});
+
+test('撞名提示以文字節點顯示既有名稱，不解析成 HTML', async () => {
+  const tricky = meal('m-9', '<i>炸</i>', ['dinner']);
+  const { input, root } = await open({ meals: [tricky] });
+  await type(input, '<I>炸</I>');
+  expect(noticeTitle(root)).toBe('已有類似名稱：<i>炸</i>');
+  expect(root.querySelector('.existing-notice-title')?.children).toHaveLength(0);
+  expect(root.querySelector('i')).toBeNull();
+  await type(input, '<i>炸</i>');
+  expect(noticeTitle(root)).toBe('「<i>炸</i>」已經在餐點庫裡，不會新增第二筆');
+  expect(root.querySelector('.existing-notice-text')?.children).toHaveLength(0);
+  expect(root.querySelector('.field-help')?.children).toHaveLength(0);
+  expect(root.querySelectorAll('i, b, u, script')).toHaveLength(0);
+});
+
+test('「帶我去看」出現時才取得焦點：在同樣的 G3 狀態間改打別的名稱，不會把焦點從名稱欄搶走', async () => {
+  const { input, root } = await open({ meals: [...LIBRARY, meal('m-6', '鍋貼', ['lunch'])] });
+  await type(input, '滷肉飯');
+  const first = goSee(root);
+  expect(document.activeElement).toBe(first);
+
+  input.focus();
+  await type(input, ' 滷肉飯 ');
+  await type(input, '鍋貼'); // 另一筆同樣已在午餐：仍是 G3，按鈕沒有重新出現
+  expect(noticeTitle(root)).toBe('「鍋貼」已經在午餐清單中');
+  expect(goSee(root)).toBe(first);
+  expect(document.activeElement).toBe(input);
+
+  // 離開 G3 再回來：按鈕重新出現，再次取得焦點
+  await type(input, '牛肉麵');
+  expect(goSee(root)).toBeNull();
+  await type(input, '滷肉飯');
+  expect(document.activeElement).toBe(goSee(root));
+});
+
+test('同名比對只看名稱規則：①與 1 不同名，名稱有問題（空白、太長）時不算撞名', async () => {
+  const { input, submit, root } = await open({ meals: [...LIBRARY, meal('m-6', '1', ['dinner'])] });
+  await type(input, '①');
+  expect(h2(root)).toBe('新增餐點');
+  expect(submit.disabled).toBe(false);
+  await type(input, '   ');
+  expect(h2(root)).toBe('新增餐點');
+  expect(reasonOf(root, submit)).toBe('名稱不可空白');
 });
 
 test('未勾任何時段：時段群組 aria-invalid、每個選項紅框、欄位與按鈕旁都顯示「至少勾選一個時段」', async () => {

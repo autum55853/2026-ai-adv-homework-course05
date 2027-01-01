@@ -1,4 +1,5 @@
 import { Pencil, Plus, Soup, Trash2 } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import type { RefObject, Ref } from 'react';
 import type { Meal } from '../shared/hunger-api';
 import { PERIOD_LABELS, missingMeals } from '../shared/period';
@@ -23,6 +24,8 @@ interface MealListPanelProps {
   // 轉盤轉動中各列「編輯」「刪除」同樣用原生 disabled 停用
   editDisabled?: boolean;
   deleteDisabled?: boolean;
+  // 撞名「帶我去看」要高亮的餐點 id（#18，契約 §7.3）：那一列 aria-current="true"、名稱後加「你剛才輸入的」，清單捲到那一列；沒有時為 null
+  highlightedId?: string | null;
 }
 
 // 把按鈕登記到 id → 按鈕的對照表；元件卸載或重繪時 React 以 null 呼叫，就從表中移除
@@ -49,7 +52,14 @@ export function MealListPanel({
   addDisabled = false,
   editDisabled = false,
   deleteDisabled = false,
+  highlightedId = null,
 }: MealListPanelProps) {
+  // 高亮列（只有一列）的元素：高亮出現時把清單捲到它。用最小捲動量，列完整進入可視範圍就好
+  const highlightRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    highlightRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [highlightedId]);
+
   return (
     <section className="meal-panel" aria-labelledby="meal-panel-title" data-testid="meal-list-panel">
       <div className="meal-panel-header">
@@ -73,42 +83,53 @@ export function MealListPanel({
       ) : (
         <div className="meal-list-body">
           <ul className="meal-list">
-            {meals.map((meal) => (
-              <li key={meal.id} className="meal-row">
-                <div className="meal-row-text">
-                  <span className="meal-name">{meal.name}</span>
-                  <span className="meal-tags">
-                    {meal.periods.map((mealPeriod) => (
-                      <span key={mealPeriod} className="period-tag">
-                        {PERIOD_LABELS[mealPeriod]}
-                      </span>
-                    ))}
-                  </span>
-                </div>
-                <div className="meal-row-actions">
-                  <button
-                    ref={(button) => registerButton(editButtonsRef, meal.id, button)}
-                    type="button"
-                    className="icon-button"
-                    aria-label={`編輯 ${meal.name}`}
-                    disabled={editDisabled}
-                    onClick={() => onEdit(meal)}
-                  >
-                    <Pencil aria-hidden="true" size={20} strokeWidth={2} />
-                  </button>
-                  <button
-                    ref={(button) => registerButton(deleteButtons, meal.id, button)}
-                    type="button"
-                    className="icon-button icon-button-danger"
-                    aria-label={`刪除 ${meal.name}`}
-                    disabled={deleteDisabled}
-                    onClick={() => onDelete(meal)}
-                  >
-                    <Trash2 aria-hidden="true" size={20} strokeWidth={2} />
-                  </button>
-                </div>
-              </li>
-            ))}
+            {meals.map((meal) => {
+              const highlighted = meal.id === highlightedId;
+              return (
+                <li
+                  key={meal.id}
+                  ref={highlighted ? highlightRef : undefined}
+                  className={highlighted ? 'meal-row meal-row-highlight' : 'meal-row'}
+                  aria-current={highlighted ? 'true' : undefined}
+                >
+                  <div className="meal-row-text">
+                    <span className="meal-name-line">
+                      <span className="meal-name">{meal.name}</span>
+                      {highlighted && <span className="meal-badge">你剛才輸入的</span>}
+                    </span>
+                    <span className="meal-tags">
+                      {meal.periods.map((mealPeriod) => (
+                        <span key={mealPeriod} className="period-tag">
+                          {PERIOD_LABELS[mealPeriod]}
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                  <div className="meal-row-actions">
+                    <button
+                      ref={(button) => registerButton(editButtonsRef, meal.id, button)}
+                      type="button"
+                      className="icon-button"
+                      aria-label={`編輯 ${meal.name}`}
+                      disabled={editDisabled}
+                      onClick={() => onEdit(meal)}
+                    >
+                      <Pencil aria-hidden="true" size={20} strokeWidth={2} />
+                    </button>
+                    <button
+                      ref={(button) => registerButton(deleteButtons, meal.id, button)}
+                      type="button"
+                      className="icon-button icon-button-danger"
+                      aria-label={`刪除 ${meal.name}`}
+                      disabled={deleteDisabled}
+                      onClick={() => onDelete(meal)}
+                    >
+                      <Trash2 aria-hidden="true" size={20} strokeWidth={2} />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
           {/* 不足 3 個時，在既有餐點之後以虛線列標出還缺的位置（設計稿 12）；它們不是餐點，所以放在 <ul> 之外、不是 listitem（契約 §7.3） */}
           {Array.from({ length: missingMeals(meals.length) }, (_, offset) => (

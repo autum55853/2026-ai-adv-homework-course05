@@ -126,6 +126,8 @@ export function MealFormDialog({
   );
 }
 
+const DEFAULT_NAME_HELP = '最多 8 個字（含空格與符號；組合的表情符號算 1 個字）';
+
 interface MealNameFieldProps {
   inputRef: RefObject<HTMLInputElement | null>;
   value: string;
@@ -135,9 +137,11 @@ interface MealNameFieldProps {
   charCountError: boolean;
   // 欄位錯誤文字；有值時欄位設 aria-invalid（契約 §7.1.4）。名稱空白不是欄位錯誤，呼叫端傳 null（契約 §7.7）。
   error: string | null;
+  // 沒有錯誤時名稱欄下方的說明；不給就是字數規則（撞名流程改成「把名稱改成不重複，就會回到「新增餐點」」）
+  helpText?: string;
 }
 
-export function MealNameField({ inputRef, value, onChange, charCount, charCountError, error }: MealNameFieldProps) {
+export function MealNameField({ inputRef, value, onChange, charCount, charCountError, error, helpText = DEFAULT_NAME_HELP }: MealNameFieldProps) {
   const nameId = useId();
   const descriptionId = useId();
   return (
@@ -164,7 +168,7 @@ export function MealNameField({ inputRef, value, onChange, charCount, charCountE
       <div className="field-meta">
         <div id={descriptionId} className="field-description">
           {error === null ? (
-            <p className="field-help">最多 8 個字（含空格與符號；組合的表情符號算 1 個字）</p>
+            <p className="field-help">{helpText}</p>
           ) : (
             <p role="alert" className="field-error">
               <CircleAlert aria-hidden="true" size={14} strokeWidth={2} />
@@ -183,9 +187,13 @@ interface PeriodFieldProps {
   onChange: (selected: Period[]) => void;
   // 時段下方的說明文字（編輯表單的「原本：…」）；沒有時為 null
   note: string | null;
+  // 標題後面的括號說明；撞名流程（設計稿 17）改成「（可再調整）」
+  hint?: string;
+  // 旁邊要標示綠色「新加」的時段（撞名流程自動加勾的目前時段）；沒有時為 null
+  newTag?: Period | null;
 }
 
-export function PeriodField({ selected, onChange, note }: PeriodFieldProps) {
+export function PeriodField({ selected, onChange, note, hint = '（至少勾選一個）', newTag = null }: PeriodFieldProps) {
   const groupLabelId = useId();
   const noPeriod = selected.length === 0;
 
@@ -197,7 +205,7 @@ export function PeriodField({ selected, onChange, note }: PeriodFieldProps) {
     <div className="field">
       <div className="field-label">
         <span id={groupLabelId}>適用時段</span>
-        （至少勾選一個）
+        {hint}
         <span aria-hidden="true" className="required-mark">
           {' *'}
         </span>
@@ -213,6 +221,7 @@ export function PeriodField({ selected, onChange, note }: PeriodFieldProps) {
           >
             <input type="checkbox" checked={selected.includes(period)} onChange={() => toggle(period)} />
             <span>{PERIOD_LABELS[period]}</span>
+            {newTag === period && <span className="new-tag">新加</span>}
           </label>
         ))}
       </div>

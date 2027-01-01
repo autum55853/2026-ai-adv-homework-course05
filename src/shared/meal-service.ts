@@ -31,6 +31,7 @@ export interface MealService {
   getInitialState(): Promise<ApiResult<{ meals: MealsState; onboardingCompleted: boolean }>>;
   addMeal(args: unknown): Promise<ApiResult<{ meal: Meal }>>;
   editMeal(args: unknown): Promise<ApiResult<{ meal: Meal }>>;
+  updateMealPeriods(args: unknown): Promise<ApiResult<{ meal: Meal }>>;
   deleteMeal(args: unknown): Promise<ApiResult>;
   completeOnboarding(args: unknown): Promise<ApiResult>;
   // 等目前排隊與進行中的寫入都完成（含等待期間又排進來的）；不丟例外。main 在 App 結束前呼叫，避免關閉時遺失寫入（L-023）。
@@ -94,6 +95,20 @@ function parseEditArgs(args: unknown): EditInput | null {
   if (typeof rawId !== 'string') return null;
   const input = parseAddArgs([rawName, rawPeriods]);
   return input === null ? null : { id: rawId, ...input };
+}
+
+interface PeriodsInput {
+  id: string;
+  periods: Period[];
+}
+
+// 只收餐點 id 與時段 id 陣列（SEC-D #10）：前兩個參數必須合規，第 3 個以後的參數一律忽略、不看內容，所以名稱無從夾帶。
+function parsePeriodsArgs(args: unknown): PeriodsInput | null {
+  if (!Array.isArray(args) || args.length < 2) return null;
+  const [id, rawPeriods] = args as unknown[];
+  if (typeof id !== 'string') return null;
+  const periods = parsePeriods(rawPeriods);
+  return periods === null ? null : { id, periods };
 }
 
 export function createMealService(deps: MealServiceDeps): MealService {
@@ -176,6 +191,28 @@ export function createMealService(deps: MealServiceDeps): MealService {
         }
         state = Promise.resolve({ status: 'ok', meals });
         return { ok: true, meal: edited };
+      });
+    },
+
+    // B3：只更新既有餐點的時段（#18 撞名流程的「儲存時段」）。順序同 editMeal：locked → invalid-input → not-found；
+    // 沒有名稱可比對，所以不會有 duplicate-name。名稱、id、建立時間與陣列位置都不變（契約 §2.2.3）。
+    updateMealPeriods(args) {
+      return enqueue(async (): Promise<ApiResult<{ meal: Meal }>> => {
+        const current = await state;
+        if (current.status !== 'ok') return { ok: false, error: 'locked' };
+        const input = parsePeriodsArgs(args);
+        if (input === null) return { ok: false, error: 'invalid-input' };
+        const target = current.meals.find((meal) => meal.id === input.id);
+        if (target === undefined) return { ok: false, error: 'not-found' };
+        const updated: Meal = { ...target, periods: input.periods };
+        const meals = current.meals.map((meal) => (meal.id === target.id ? updated : meal));
+        try {
+          await deps.file.write(serializeMeals(meals));
+        } catch {
+          return { ok: false, error: 'write-failed' };
+        }
+        state = Promise.resolve({ status: 'ok', meals });
+        return { ok: true, meal: updated };
       });
     },
 

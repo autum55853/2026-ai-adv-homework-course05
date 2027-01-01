@@ -62,7 +62,8 @@ async function isInvalid(locator: Locator): Promise<boolean> {
 }
 
 function periodBox(dialog: Locator, label: Label): Locator {
-  return dialog.getByRole('checkbox', { name: label, exact: true });
+  // 「修改既有餐點」狀態（#18）下，這次新加的時段旁會出現「新加」標籤，標籤在 label 內所以會被算進無障礙名稱（同 add-duplicate.spec.ts 的 periodBox）
+  return dialog.getByRole('checkbox', { name: new RegExp(`^${label}(\\s*新加)?$`) });
 }
 
 function addButton(dialog: Locator): Locator {
@@ -705,7 +706,7 @@ test('UTF-16 長度超過 64 時新增停用並顯示名稱太長', async () => 
   if (cleanupError) throw cleanupError;
 });
 
-test('全形英文與全形數字符號視為同名不建立第二筆', async () => {
+test('全形英文與全形數字符號視為同名，進入修改既有餐點而不建立第二筆', async () => {
   const launched = await launchApp({ meals: [] });
   let cleanupError: unknown;
   try {
@@ -719,30 +720,39 @@ test('全形英文與全形數字符號視為同名不建立第二筆', async ()
 
     await selectTab(page, '午餐');
     const dialog = await openDialog(page);
-    const input = nameInput(dialog);
+    // 同一個對話框在兩種狀態間切換（標題「新增餐點」⇄「修改既有餐點」）：名稱欄用不綁標題的定位（兩種狀態都找得到同一個欄位），
+    // 進入「修改既有餐點」之後的斷言一律改用 modifyDialog，不能再用綁「新增餐點」標題的 dialog
+    const modifyDialog = page.getByRole('dialog', { name: '修改既有餐點' });
+    const input = nameInput(page.getByRole('dialog', { name: /^(新增餐點|修改既有餐點)$/ }));
+    const saveButton = modifyDialog.getByRole('button', { name: /^[✓✔]?\s*儲存時段$/ });
 
-    // --- AC-17：全形、大小寫、前後空白的變化都被判定為同名：新增按鈕停用，原因「餐點已存在」 ---
+    // --- AC-17（契約 §1.1、§7.7）：全形、大小寫、前後空白的變化都被判定為同名：
+    //     同一個對話框改名「修改既有餐點」、主按鈕換成「儲存時段」，不再是「新增」；
+    //     餐點已在目前時段（午餐），沒有可儲存的變更，按鈕停用，Enter 也送不出去 ---
     const sameAsSubway = ['ＳＵＢＷＡＹ', 'ｓｕｂｗａｙ', 'subway', 'SUBWAY', ' subway ', '　Ｓｕｂｗａｙ　'];
     for (const name of sameAsSubway) {
       await input.fill(name);
-      await expectDisabledWithReason(dialog, '餐點已存在');
+      await expect(modifyDialog, `輸入 ${JSON.stringify(name)}`).toBeVisible();
+      await expect(page.getByRole('dialog', { name: '新增餐點' })).toHaveCount(0);
+      await expect(addButton(modifyDialog)).toHaveCount(0);
+      await expect(saveButton).toBeDisabled();
+      expect(await checkedPeriods(modifyDialog)).toEqual(['午餐']);
       await input.press('Enter');
-      await expect(dialog, `輸入 ${JSON.stringify(name)} 後按 Enter`).toBeVisible();
+      await expect(modifyDialog, `輸入 ${JSON.stringify(name)} 後按 Enter`).toBeVisible();
+      await expect(rowsOf(page)).toHaveCount(3);
     }
     for (const name of ['７－１１', '７-１１', '7－11']) {
       await input.fill(name);
-      await expectDisabledWithReason(dialog, '餐點已存在');
+      await expect(modifyDialog, `輸入 ${JSON.stringify(name)}`).toBeVisible();
+      await expect(addButton(modifyDialog)).toHaveCount(0);
+      await expect(saveButton).toBeDisabled();
     }
 
-    // --- 不在全形對映範圍：「①」與「1」不同名，可新增 ---
+    // --- 不在全形對映範圍：「①」與「1」不同名，回到「新增餐點」，可新增 ---
     await input.fill('①');
+    await expect(page.getByRole('dialog', { name: '新增餐點' })).toBeVisible();
+    await expect(modifyDialog).toHaveCount(0);
     await expectEnabledWithoutReason(dialog);
-
-    // --- 同名的優先序在「未勾時段」之前（優先序 4 在 5 之前） ---
-    await input.fill('ＳＵＢＷＡＹ');
-    await periodBox(dialog, '午餐').uncheck();
-    await expectDisabledWithReason(dialog, '餐點已存在');
-    await periodBox(dialog, '午餐').check();
 
     // 取消後清單沒有變多
     await page.keyboard.press('Escape');
@@ -750,14 +760,19 @@ test('全形英文與全形數字符號視為同名不建立第二筆', async ()
     await expect(rowsOf(page)).toHaveCount(3);
     expect(await badgeCounts(page)).toEqual({ 早餐: 0, 午餐: 3, 晚餐: 0, 宵夜: 0 });
 
-    // --- 同名比對對整個餐點庫有效，不分時段：在晚餐開表單輸入全形的 Subway 同樣被擋 ---
+    // --- 同名比對對整個餐點庫有效，不分時段：在晚餐開表單輸入全形的 Subway 同樣進入修改既有餐點
+    //     （午餐維持勾選、晚餐為這次要加的時段），取消後餐點庫沒有變 ---
     await selectTab(page, '晚餐');
     const dinnerDialog = await openDialog(page);
     await nameInput(dinnerDialog).fill('ＳＵＢＷＡＹ');
-    await expectDisabledWithReason(dinnerDialog, '餐點已存在');
-    await nameInput(dinnerDialog).fill('７－１１');
-    await expectDisabledWithReason(dinnerDialog, '餐點已存在');
+    await expect(modifyDialog).toBeVisible();
+    expect(await checkedPeriods(modifyDialog)).toEqual(['午餐', '晚餐']);
+    await expect(addButton(modifyDialog)).toHaveCount(0);
+    await nameInput(modifyDialog).fill('７－１１');
+    await expect(modifyDialog).toBeVisible();
+    expect(await checkedPeriods(modifyDialog)).toEqual(['午餐', '晚餐']);
     await page.keyboard.press('Escape');
+    await expect(modifyDialog).toBeHidden();
     await expect(dinnerDialog).toBeHidden();
     await expect(rowsOf(page)).toHaveCount(0);
     expect(await badgeCounts(page)).toEqual({ 早餐: 0, 午餐: 3, 晚餐: 0, 宵夜: 0 });
