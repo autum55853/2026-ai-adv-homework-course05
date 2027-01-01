@@ -20,6 +20,16 @@ Context: 資安 subagent 比對 16 份 Issue 修訂前後內文（`diff old new`
 Pitfall: rtk hook 會改寫 `diff`，每一份都顯示「Files are identical」，但兩邊檔案大小明明不同；「有差異」被誤報成「沒有差異」
 Fix: 派人比對檔案時明寫用 `rtk proxy diff ...` 或 `git diff --no-index`，並用檔案大小／`cmp` 交叉確認；不可只信 rtk 包裝後的 diff 輸出。
 
+## L-003 2026-12-28 tags: env, sandbox, qa, electron
+Context: QA 為 #37 開 feature branch 並實跑 Electron 驗收測試
+Pitfall: (1) 沙箱內 `git checkout -b <新分支> origin/main` 只做了一半：工作樹與 index 已換成 origin/main，HEAD 仍停在原分支，`git status` 顯示一堆假的 staged 刪除／修改，容易被誤 commit。(2) 沙箱內跑 `playwright test`（含 `xvfb-run`）會因 `Missing X server or $DISPLAY`、dbus socket `Operation not permitted` 讓 `electron.launch` 失敗，看起來像測試壞了。
+Fix: (1) 切分支依既有授權在沙箱外執行 `git switch <分支>` 補完，再用 `git status` 確認乾淨才動工；切完前不要 stage／commit。(2) Electron 整合測試用沙箱外的 `xvfb-run -a npx playwright test <檔>` 執行；失敗訊息出現 X server／dbus 就先判斷是沙箱而不是測試。沙箱外跑 Electron 測試已獲 Amber 核准（2026-12-29），但**每次仍需經權限關卡**，不是全面授權。
+
+## L-004 2026-12-29 tags: qa, pr, ci, workflow
+Context: 主 agent 在 #37 QA 時點一完成、資安通過後，立刻為 `feat/37-onboarding-form-focus` 開 PR #48，CI 紅（新測試對骨架 App 必紅），被 Amber 回報「CI失敗」，PR 關閉。
+Pitfall: 把「agent 交付後資安通過就開 PR」套用到 QA 時點一。QA 時點一交付的是只會紅的測試，不是可合併的成品；紅燈 PR 合併會讓 main CI 持續紅。
+Fix: QA 時點一（`docs/specs/issues/README.md` §4）只 push 分支、Issue 留言、加 `qa-ready`，**不開 PR**；PR 由 Engineer 在同一分支實作完成、測試轉綠、資安通過後才開。開 PR 前先看該分支的 CI 是否預期為綠。
+
 ## L-005 2026-12-29 tags: spec, handoff, review-gate
 Context: QA→Spec 交棒清單（followups §5.4 B）抄自 Notion「⑥ QA 階段」頁「待 Spec 彙整」，S-04／S-05／S-06／S-08 標「需 Amber 裁決」
 Pitfall: 其中多數已在 2026-12-28 以 P-01～P-08 裁決並寫入契約 v3.6／Issue，Notion 清單比 repo 舊一輪；若照單送審，會讓 Amber 重複裁決同一題
