@@ -121,6 +121,11 @@ Context: Amber 要求「只改文件的 PR 不跑 Windows CI」（main 已設必
 Pitfall: (1) `! printf '%s\n' "$files" | grep -Evq '^docs/|\.md$'` 搭配 `set -o pipefail`：`grep -q` 讀到第一個非文件行就結束，清單超過 pipe 緩衝（約 64 KB）時 `printf` 收到 SIGPIPE（141），pipefail 讓 pipeline 回 141、`!` 反轉成成功 → 誤判「只改文件」，改程式再塞約 1500 個 .md 墊檔就能讓 CI 假綠。(2) `git diff --name-only` 預設開 rename 偵測，只列新路徑；把 `*.spec.ts` 改名成 `.md` 或把 `src/` 檔移進 `docs/` 就被判成只改文件（等於刪測試卻顯示綠燈）。另：push 與 pull_request 兩個 run 比較基準不同（before..sha vs base...head），同一 SHA 可能一個跳過一個照跑
 Fix: 判斷「全部符合」時不用會提早結束的 pipe：先 `nondoc="$(grep -Ev ... <<<"$files" || true)"` 再判斷是否為空；`git diff` 加 `--no-renames`；push 到非 main 分支改用 `origin/main...sha` 與 PR 一致；`hunger-windows-ci` 遇 `test` skipped 回報「未判定」不算通過。凡「跳過＝通過」的 CI 閘門，判斷式要 fail-safe（任何異常都照跑），並用大量檔名、改名、空 diff、缺基準等情境實測
 
+## L-025 2027-01-01 tags: ci, windows, flaky, artifact, diagnosis
+Context: #21 `5669b51` Windows CI run 53080860308 attempt 1 偶發紅 `not-enough.spec.ts:1038`（`:1027` 新增後「新增餐點」dialog 5 秒未關），attempt 2 全綠。之後派 Engineer 診斷（followups Q-43），Amber 2027-01-01 核准記入
+Pitfall: 在 GitHub Actions 按「Re-run」重跑同一個 run 後，前一次 attempt 上傳的 artifact 不見了（`test-artifacts` id 18378166824 用 `gh api .../artifacts/<id>` 回 404，run 的 artifacts 清單為空）。trace.zip、失敗截圖、`error-context.md` 全部拿不到，只剩 job log，只能確定「dialog 5 秒仍在」，無法判斷 main 回了什麼，根因因此無法判定
+Fix: Windows CI 紅了，**重跑前先取證**：`gh run download <run-id> -n test-artifacts -D <$TMPDIR 下新的空目錄>`，並記下 run／attempt／artifact id，再重跑。偶發紅也一樣，取證不花成本，重跑後就沒了。`hunger-windows-ci` 回報失敗時要先下載 artifact 才建議重跑。下載的 artifact 是測試產物，不 commit；摘錄進文件前先確認沒有本機路徑或環境資訊
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
