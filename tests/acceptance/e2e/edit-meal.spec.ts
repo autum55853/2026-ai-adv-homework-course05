@@ -303,9 +303,9 @@ async function rowTexts(page: Page): Promise<string[]> {
   return rowsOf(page).evaluateAll((rows) => rows.map((row) => (row.textContent ?? '').trim()));
 }
 
-// 目前時段清單由上往下的餐點名稱（去掉列上的時段標籤文字）
+// 目前時段清單由上往下的餐點名稱（去掉列上的時段標籤文字，以及轉盤結果「本次結果」、新增後高亮「你剛才輸入的」標籤，契約 §7.3）
 async function rowNames(page: Page): Promise<string[]> {
-  return (await rowTexts(page)).map((text) => text.replace(/(早餐|午餐|晚餐|宵夜)/g, ''));
+  return (await rowTexts(page)).map((text) => text.replace(/(本次結果|你剛才輸入的|早餐|午餐|晚餐|宵夜)/g, ''));
 }
 
 // 一列上顯示的時段標籤集合（只含時段名稱的文字元素）

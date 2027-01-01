@@ -611,13 +611,63 @@ test('新增的餐點不屬於目前時段時，目前時段的結果不受影�
   expect(announcer()).toBe('午餐就吃：滷肉飯');
 });
 
-test('13 個以上餐點：圓盤照畫、不寫名稱（扇區字級分級與查看方式屬 #15），仍可轉', async () => {
-  const meals = Array.from({ length: 13 }, (_, index) => meal(`m${index}`, `餐點${index}`, ['lunch']));
-  const { spinButton, labels, container, wheel } = await openLunch(meals);
-  expect(labels()).toEqual([]);
+const manyLunch = (count: number) => Array.from({ length: count }, (_, index) => meal(`m${index}`, `餐點${index}`, ['lunch']));
+
+test('13–24 個餐點且都寫得下：每個扇區寫名稱（13px），轉盤不是 Tab 停駐點，仍可轉（#15）', async () => {
+  const { spinButton, labels, container, wheel } = await openLunch(manyLunch(13));
+  expect(labels()).toHaveLength(13);
   expect(container.querySelectorAll('.wheel-sector')).toHaveLength(13);
+  expect(container.querySelector<HTMLElement>('[data-testid="wheel-sector-label"]')?.style.fontSize).toBe('13px');
   expect(wheel().getAttribute('aria-label')).toBe('午餐轉盤，13 個餐點');
+  expect(wheel().getAttribute('tabindex')).toBe('-1');
   expect(spinButton().disabled).toBe(false);
+});
+
+test('25 個以上餐點：整個轉盤不寫名稱，轉盤成為 Tab 停駐點（用方向鍵查看），仍可轉（#15）', async () => {
+  const { spinButton, labels, container, wheel } = await openLunch(manyLunch(30));
+  expect(labels()).toEqual([]);
+  expect(container.querySelectorAll('.wheel-sector')).toHaveLength(30);
+  expect(wheel().getAttribute('aria-label')).toBe('午餐轉盤，30 個餐點，用左右方向鍵查看名稱');
+  expect(wheel().getAttribute('tabindex')).toBe('0');
+  expect(spinButton().disabled).toBe(false);
+});
+
+test('不寫字的轉盤：換時段或餐點變動後，滑鼠與鍵盤選取從頭來過（不留舊的標籤）', async () => {
+  const meals = [...manyLunch(30), meal('d1', '鍋貼', ['dinner']), meal('d2', '水餃', ['dinner']), meal('d3', '牛排', ['dinner'])];
+  const { container, wheel, tabs } = await openLunch(meals);
+  await keydown(wheel(), 'ArrowRight');
+  expect(container.querySelector('[data-testid="wheel-name-tag"]')?.textContent).toContain('餐點0');
+  await clickTab(container, tabs[2]); // 晚餐：只有 3 個，寫得下字
+  expect(container.querySelector('[data-testid="wheel-name-tag"]')).toBeNull();
+  await clickTab(container, tabs[1]); // 回午餐：重新從「未選」開始
+  expect(container.querySelector('[data-testid="wheel-name-tag"]')).toBeNull();
+  await keydown(wheel(), 'ArrowLeft');
+  expect(container.querySelector('[data-testid="wheel-name-tag"]')?.textContent).toContain('餐點29');
+});
+
+test('轉盤停下後，清單該列標「本次結果」（aria-current）；再轉一次時先清掉，停下後換成新的結果（#15）', async () => {
+  const { spinButton, disc, container } = await openLunch();
+  const marked = () => Array.from(container.querySelectorAll('li[aria-current="true"]')).map((row) => row.querySelector('.meal-name')?.textContent);
+  expect(marked()).toEqual([]);
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0.5); // 第 2 個：滷肉飯
+  await click(spinButton());
+  expect(marked()).toEqual([]); // 轉動中還沒有結果
+  await endTransition(disc());
+  expect(marked()).toEqual(['滷肉飯']);
+  expect(container.querySelector('.result-badge')?.textContent).toBe('本次結果');
+  random.mockReturnValue(0.9); // 第 3 個：排骨飯
+  await click(spinButton());
+  expect(marked()).toEqual([]);
+  await endTransition(disc());
+  expect(marked()).toEqual(['排骨飯']);
+});
+
+test('減少動畫：結果立即出現，清單該列同步標「本次結果」', async () => {
+  reducedMotion = true;
+  const { spinButton, container } = await openLunch();
+  vi.spyOn(Math, 'random').mockReturnValue(0.1); // 第 1 個：牛肉麵
+  await click(spinButton());
+  expect(container.querySelector('li[aria-current="true"] .meal-name')?.textContent).toBe('牛肉麵');
 });
 
 // ---------- 不足 3 個（#14） ----------

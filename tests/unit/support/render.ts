@@ -47,6 +47,38 @@ export async function keydown(element: Element, key: string, init: KeyboardEvent
   return !event.defaultPrevented;
 }
 
+// 滑鼠：游標移進元素（mouseover 會冒泡，React 的 onMouseOver 收得到）、移出視窗（mouseout 且沒有去處，等於離開所有祖先）、在元素上按下
+export async function mouseOver(element: Element): Promise<void> {
+  await act(async () => {
+    element.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  });
+}
+
+export async function mouseOut(element: Element): Promise<void> {
+  await act(async () => {
+    element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: null }));
+  });
+}
+
+export async function mouseDown(element: Element): Promise<void> {
+  await act(async () => {
+    element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  });
+}
+
+// 焦點：真的讓元素取得／失去焦點（需要已掛在 document 上，mount() 會做）
+export async function focus(element: HTMLElement): Promise<void> {
+  await act(async () => {
+    element.focus();
+  });
+}
+
+export async function blur(element: HTMLElement): Promise<void> {
+  await act(async () => {
+    element.blur();
+  });
+}
+
 // 觸發 CSS transition 結束（會冒泡）。jsdom 沒有 TransitionEvent，所以在一般事件上補 propertyName
 export async function endTransition(target: Element, propertyName = 'transform'): Promise<void> {
   const event = Object.assign(new Event('transitionend', { bubbles: true }), { propertyName });

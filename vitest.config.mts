@@ -6,6 +6,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['tests/acceptance/unit/**/*.test.ts', 'tests/unit/**/*.test.ts'],
+    // jsdom 沒有的 canvas 2D 與 document.fonts 的替身（#15 扇區名稱量測）；不收任何測試、不影響 include
+    setupFiles: ['tests/unit/support/dom-stubs.ts'],
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],

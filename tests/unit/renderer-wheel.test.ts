@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { Wheel } from '../../src/renderer/Wheel';
 import type { Mounted } from './support/render';
-import { endTransition, mount } from './support/render';
+import { blur, endTransition, focus, keydown, mount, mouseDown, mouseOut, mouseOver } from './support/render';
 
 let mounted: Mounted | undefined;
 
@@ -78,14 +78,19 @@ test('扇區名稱是圓盤內的 DOM 文字節點：data-testid、data-sector-i
   expect(labels.every((label) => label.querySelector('svg, canvas') === null)).toBe(true);
 });
 
-test('每個名稱方塊寬度固定（150）、高 24，中心落在中心線的半徑中點；左半圈翻轉 180°', async () => {
+test('每個名稱方塊寬度固定（可用長度 L）、高 24，中心落在起訖半徑的中點；左半圈翻轉 180°', async () => {
   const { labels } = await mountWheel({ names: ['蛋餅', '飯糰', '三明治'] });
-  // D = 480：圓盤半徑 230，中心軸 64（起點 32 + 12 = 44），指針深度 30 → 名稱長度 230 − 30 − 6 − 44 = 150，中點半徑 119
-  expect(labels.map((label) => [label.style.width, label.style.height])).toEqual([['150px', '24px'], ['150px', '24px'], ['150px', '24px']]);
+  // D = 480、N = 3、16px（設計稿 §8.5）：圓盤半徑 230，中心軸半徑 32 → 起點 max(32 + 8, 0.65 × 16 ÷ sin 60° = 12) = 40；
+  // 指針深度 30 → 終點 230 − 30 − 6 = 194；L = 154，中點半徑 117
+  expect(labels.map((label) => [label.style.width, label.style.height, label.style.fontSize])).toEqual([
+    ['154px', '24px', '16px'],
+    ['154px', '24px', '16px'],
+    ['154px', '24px', '16px'],
+  ]);
   expect(labels.map((label) => label.style.transform)).toEqual([
-    'rotate(-30deg) translateX(119px) rotate(0deg) translateX(-75px)', // 中心線 60°
-    'rotate(90deg) translateX(119px) rotate(0deg) translateX(-75px)', // 180°：邊界不翻轉
-    'rotate(210deg) translateX(119px) rotate(180deg) translateX(-75px)', // 300°：左半圈
+    'rotate(-30deg) translateX(117px) rotate(0deg) translateX(-77px)', // 中心線 60°
+    'rotate(90deg) translateX(117px) rotate(0deg) translateX(-77px)', // 180°：邊界不翻轉
+    'rotate(210deg) translateX(117px) rotate(180deg) translateX(-77px)', // 300°：左半圈
   ]);
   expect(labels.map((label) => label.classList.contains('wheel-label-flipped'))).toEqual([false, false, true]);
 });
@@ -103,15 +108,280 @@ test('名稱正反依 orientationDeg 判斷：轉動中用起轉角度，停下�
   expect(other.labels.map((label) => label.classList.contains('wheel-label-flipped'))).toEqual([true, false, false]);
 });
 
-test('12 個以下才寫名稱；13 個以上沒有名稱元素，扇區仍畫出（字級分級與查看方式屬 #15）', async () => {
-  const twelve = await mountWheel({ names: Array.from({ length: 12 }, (_, i) => `餐點${i}`) });
+const numbered = (count: number, prefix = '餐點') => Array.from({ length: count }, (_, i) => `${prefix}${String(i + 1).padStart(2, '0')}`);
+
+test('字級依 N 分級：12 個以下 16px、13–24 個 13px（設計稿 §8.5 規則 1），名稱都寫在扇區上', async () => {
+  const twelve = await mountWheel({ names: numbered(12) });
   expect(twelve.labels).toHaveLength(12);
-  expect(twelve.sectors).toHaveLength(12);
+  expect(twelve.labels.every((label) => label.style.fontSize === '16px')).toBe(true);
   await mounted?.unmount();
-  const thirteen = await mountWheel({ names: Array.from({ length: 13 }, (_, i) => `餐點${i}`) });
-  expect(thirteen.labels).toHaveLength(0);
-  expect(thirteen.sectors).toHaveLength(13);
-  expect(thirteen.root.getAttribute('aria-label')).toBe('午餐轉盤，13 個餐點');
+  const thirteen = await mountWheel({ names: numbered(13) });
+  expect(thirteen.labels).toHaveLength(13);
+  expect(thirteen.labels.every((label) => label.style.fontSize === '13px')).toBe(true);
+  await mounted?.unmount();
+  const twentyFour = await mountWheel({ names: numbered(24) });
+  expect(twentyFour.labels).toHaveLength(24);
+  expect(twentyFour.labels.every((label) => label.style.fontSize === '13px')).toBe(true);
+  expect(twentyFour.sectors).toHaveLength(24);
+});
+
+test('D 小於 440 時 12 個以下改用 14px；文字起點與可用長度隨 N 與 D 變（驗算表 D 400／N 12 → L 126）', async () => {
+  const { labels } = await mountWheel({ size: 400, names: numbered(12) });
+  expect(labels.every((label) => label.style.fontSize === '14px')).toBe(true);
+  // D 400：R = 190、h = 28（起點 36）、p = 22（終點 162）→ L = 126，中點半徑 99
+  expect(labels[0].style.width).toBe('126px');
+  expect(labels[0].style.transform).toBe('rotate(-75deg) translateX(99px) rotate(0deg) translateX(-63px)');
+});
+
+test('13–24 個：文字起點依 0.65 × 字級 ÷ sin(π/N) 往外移（N 20、13px → 起點 54.02、L 139.98）', async () => {
+  const { labels } = await mountWheel({ names: numbered(20) });
+  expect(Number.parseFloat(labels[0].style.width)).toBeCloseTo(194 - (0.65 * 13) / Math.sin(Math.PI / 20), 3);
+});
+
+test('整個轉盤一起判斷：只要有一個名稱放不下（16px 的 10 個字 160 > L 153.8），整個轉盤都不寫字', async () => {
+  const names = [...numbered(11), '十個字的餐點名稱很長喔'.slice(0, 10)];
+  expect([...names[11]]).toHaveLength(10);
+  const { labels, sectors, root } = await mountWheel({ names });
+  expect(labels).toHaveLength(0);
+  expect(sectors).toHaveLength(12);
+  expect(root.getAttribute('aria-label')).toBe('午餐轉盤，12 個餐點，用左右方向鍵查看名稱');
+  await mounted?.unmount();
+  // 8 個字 128 ≤ 153.8：寫得下
+  const fits = await mountWheel({ names: [...numbered(11), '八個字的餐點名稱'] });
+  expect(fits.labels).toHaveLength(12);
+});
+
+test('可用長度依當下的 D 判斷：同一組名稱在 D 439（14px、L 145.5）寫得下 10 個字、寫不下 11 個字', async () => {
+  // 量測替身的字寬 = 字級 × 字數（tests/unit/support/dom-stubs.ts）：10 個字 140 ≤ 145.5、11 個字 154 > 145.5
+  const ten = await mountWheel({ size: 439, names: [...numbered(11), '十個字的餐點名稱很長'] });
+  expect(ten.labels).toHaveLength(12);
+  await mounted?.unmount();
+  const eleven = await mountWheel({ size: 439, names: [...numbered(11), '十一個字的餐點名稱很長喔'.slice(0, 11)] });
+  expect(eleven.labels).toHaveLength(0);
+  await mounted?.unmount();
+  // D 480（16px、L 153.8）：9 個字 144 寫得下
+  const nine = await mountWheel({ names: [...numbered(11), '九個字的餐點名稱呀'] });
+  expect(nine.labels).toHaveLength(12);
+});
+
+test('25 個以上一律不寫字（與名稱長短無關），扇區仍畫出', async () => {
+  const { labels, sectors, root } = await mountWheel({ names: numbered(25, 'A') });
+  expect(labels).toHaveLength(0);
+  expect(sectors).toHaveLength(25);
+  expect(root.getAttribute('aria-label')).toBe('午餐轉盤，25 個餐點，用左右方向鍵查看名稱');
+});
+
+test('aria-label 與 tabindex：寫得下字時不可聚焦、不提方向鍵；不寫字時是 Tab 停駐點並提示方向鍵；轉動中不可聚焦', async () => {
+  const writing = await mountWheel({ names: numbered(12) });
+  expect(writing.root.getAttribute('aria-label')).toBe('午餐轉盤，12 個餐點');
+  expect(writing.root.getAttribute('tabindex')).toBe('-1');
+  await mounted?.unmount();
+  const silent = await mountWheel({ names: numbered(30) });
+  expect(silent.root.getAttribute('aria-label')).toBe('午餐轉盤，30 個餐點，用左右方向鍵查看名稱');
+  expect(silent.root.getAttribute('tabindex')).toBe('0');
+  expect(silent.root.getAttribute('role')).toBe('group');
+  await mounted?.unmount();
+  const spinning = await mountWheel({ names: numbered(30), spinning: true });
+  expect(spinning.root.getAttribute('tabindex')).toBe('-1');
+  expect(spinning.root.getAttribute('aria-label')).toBe('午餐轉盤，30 個餐點，用左右方向鍵查看名稱');
+});
+
+// ---- 不寫字時用滑鼠查看（設計稿 §8.5、稿 31） ----
+
+const tagOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-testid="wheel-name-tag"]');
+const sectorAt = (container: HTMLElement, index: number) => container.querySelector<SVGPathElement>(`.wheel-sector[data-sector="${index}"]`) as SVGPathElement;
+const announcer = (container: HTMLElement) => container.querySelector('[aria-live="polite"]');
+
+test('滑鼠移到扇區上：立即顯示該扇區的名稱標籤（純文字、不旋轉的絕對定位、aria-hidden），位置在中線上距圓心 0.62R', async () => {
+  const { container } = await mountWheel({ names: numbered(30) });
+  expect(tagOf(container)).toBeNull();
+  await mouseOver(sectorAt(container, 8));
+  const tag = tagOf(container) as HTMLElement;
+  expect(tag.textContent).toBe('餐點09');
+  expect(tag.getAttribute('aria-hidden')).toBe('true');
+  expect(tag.querySelector('*')).toBeNull(); // 只有文字節點
+  // 第 8 格中線 102°；D 480 → 中心 (240, 240)、0.62R = 142.6
+  expect(Number.parseFloat(tag.style.left)).toBeCloseTo(240 + 142.6 * Math.sin((102 * Math.PI) / 180), 3);
+  expect(Number.parseFloat(tag.style.top)).toBeCloseTo(240 - 142.6 * Math.cos((102 * Math.PI) / 180), 3);
+  // 滑鼠標籤沒有第二行提示，也不朗讀
+  expect(announcer(container)?.textContent).toBe('');
+});
+
+test('標籤位置跟著圓盤旋轉：圓盤轉了 258° 後第 8 格的中線在正上方', async () => {
+  const { container } = await mountWheel({ names: numbered(30), deg: 258, orientationDeg: 258 });
+  await mouseOver(sectorAt(container, 8));
+  const tag = tagOf(container) as HTMLElement;
+  expect(Number.parseFloat(tag.style.left)).toBeCloseTo(240, 3);
+  expect(Number.parseFloat(tag.style.top)).toBeCloseTo(240 - 142.6, 3);
+});
+
+test('被指到的扇區疊一個 4px 的框；換到相鄰扇區就換，移開就消失', async () => {
+  const { container } = await mountWheel({ names: numbered(30) });
+  const picked = () => container.querySelector('.wheel-sector-picked');
+  expect(picked()).toBeNull();
+  await mouseOver(sectorAt(container, 3));
+  expect(picked()?.getAttribute('stroke-width')).toBe('4');
+  expect(picked()?.getAttribute('d')).toBe(sectorAt(container, 3).getAttribute('d'));
+  await mouseOver(sectorAt(container, 4));
+  expect(tagOf(container)?.textContent).toBe('餐點05');
+  expect(picked()?.getAttribute('d')).toBe(sectorAt(container, 4).getAttribute('d'));
+});
+
+test('被指到的扇區就是結果扇區時，不重複疊框（結果框已是 5px）', async () => {
+  const { container } = await mountWheel({ names: numbered(30), highlight: 5 });
+  await mouseOver(sectorAt(container, 5));
+  expect(tagOf(container)?.textContent).toBe('餐點06'); // 有結果時標籤也可用
+  expect(container.querySelector('.wheel-sector-picked')).toBeNull();
+  await mouseOver(sectorAt(container, 6));
+  expect(container.querySelector('.wheel-sector-picked')).not.toBeNull();
+});
+
+test('游標移到中心軸、指針或外圈（不是扇區）、離開轉盤、或按下轉盤，標籤都隱藏', async () => {
+  const { container, disc } = await mountWheel({ names: numbered(30) });
+  const hub = container.querySelector('.wheel-hub') as HTMLElement;
+  const hovered = async (target: Element, action: (element: Element) => Promise<void> = mouseOver) => {
+    await mouseOver(sectorAt(container, 2));
+    expect(tagOf(container)).not.toBeNull();
+    await action(target);
+    return tagOf(container);
+  };
+  expect(await hovered(hub)).toBeNull();
+  expect(await hovered(disc)).toBeNull(); // 外圈（圓盤本身的框線）
+  expect(await hovered(container.querySelector('[aria-roledescription="轉盤"]') as Element, mouseOut)).toBeNull();
+  expect(await hovered(sectorAt(container, 2), mouseDown)).toBeNull();
+  // 按下後游標移到別的扇區，標籤又出現
+  await mouseOver(sectorAt(container, 7));
+  expect(tagOf(container)?.textContent).toBe('餐點08');
+});
+
+test('轉動中不顯示標籤也不偵測游標；開始轉動時清掉舊的；停下後才恢復', async () => {
+  const props = { names: numbered(30), size: 480 };
+  const { container } = await mountWheel({ ...props });
+  await mouseOver(sectorAt(container, 2));
+  expect(tagOf(container)).not.toBeNull();
+  mounted?.rerender(
+    createElement(Wheel, { ...props, periodLabel: '午餐', deg: 1900, orientationDeg: 0, spinning: true, highlight: null, onSpinEnd: () => undefined }),
+  );
+  await act(async () => undefined);
+  expect(tagOf(container)).toBeNull();
+  await mouseOver(sectorAt(container, 4));
+  expect(tagOf(container)).toBeNull();
+  // 停下：舊的選取不會回來；游標動了才重新顯示
+  mounted?.rerender(
+    createElement(Wheel, { ...props, periodLabel: '午餐', deg: 1900, orientationDeg: 1900, spinning: false, highlight: 3, onSpinEnd: () => undefined }),
+  );
+  await act(async () => undefined);
+  expect(tagOf(container)).toBeNull();
+  await mouseOver(sectorAt(container, 4));
+  expect(tagOf(container)?.textContent).toBe('餐點05');
+});
+
+test('寫得下字或不足 3 個時沒有標籤：滑鼠與鍵盤都不作用', async () => {
+  const writing = await mountWheel({ names: numbered(12) });
+  await mouseOver(writing.sectors[1]);
+  await keydown(writing.root, 'ArrowRight');
+  expect(tagOf(writing.container)).toBeNull();
+  expect(announcer(writing.container)?.textContent).toBe('');
+  await mounted?.unmount();
+  const placeholder = await mountWheel({ names: ['鍋貼', '牛排'] });
+  await mouseOver(placeholder.container.querySelector('.wheel-empty') as Element);
+  await keydown(placeholder.root, 'ArrowRight');
+  expect(tagOf(placeholder.container)).toBeNull();
+});
+
+test('標籤的文字是純文字：名稱含 HTML 字元時原樣顯示，不產生元素', async () => {
+  const names = numbered(30);
+  names[4] = '<b>x</b>';
+  const { container, root } = await mountWheel({ names });
+  await mouseOver(sectorAt(container, 4));
+  expect(tagOf(container)?.textContent).toBe('<b>x</b>');
+  await focus(root);
+  await keydown(root, 'Home');
+  await keydown(root, 'ArrowRight');
+  await keydown(root, 'ArrowRight');
+  await keydown(root, 'ArrowRight');
+  await keydown(root, 'ArrowRight');
+  expect(announcer(container)?.textContent).toBe('第 5 個，共 30 個：<b>x</b>');
+  expect(tagOf(container)?.firstChild?.textContent).toBe('<b>x</b>');
+  expect(container.querySelector('b')).toBeNull();
+});
+
+// ---- 不寫字時用鍵盤查看（設計稿 §8.5「鍵盤」、稿 43、U-01） ----
+
+test('剛取得焦點：不選任何扇區、不顯示標籤、朗讀區是空的（只朗讀轉盤的 aria-label）', async () => {
+  const { container, root } = await mountWheel({ names: numbered(30) });
+  await focus(root);
+  expect(document.activeElement).toBe(root);
+  expect(tagOf(container)).toBeNull();
+  expect(container.querySelector('.wheel-sector-picked')).toBeNull();
+  expect(announcer(container)?.textContent).toBe('');
+});
+
+test('→／↓ 選下一個、←／↑ 選上一個；未選時 → 選第 1 個、← 選第 N 個；標籤第二行「k／N・← → 切換」並朗讀', async () => {
+  const { container, root } = await mountWheel({ names: numbered(30) });
+  await focus(root);
+  expect(await keydown(root, 'ArrowRight')).toBe(false); // 已處理，不讓頁面捲動
+  expect(tagOf(container)?.textContent).toBe('餐點011／30・← → 切換');
+  expect(tagOf(container)?.querySelector('.wheel-name-tag-hint')?.textContent).toBe('1／30・← → 切換');
+  expect(announcer(container)?.textContent).toBe('第 1 個，共 30 個：餐點01');
+  await keydown(root, 'ArrowDown');
+  expect(announcer(container)?.textContent).toBe('第 2 個，共 30 個：餐點02');
+  await keydown(root, 'ArrowLeft');
+  await keydown(root, 'ArrowUp');
+  expect(announcer(container)?.textContent).toBe('第 30 個，共 30 個：餐點30'); // 第 1 個按 ← 循環到第 N 個
+  await keydown(root, 'ArrowRight');
+  expect(announcer(container)?.textContent).toBe('第 1 個，共 30 個：餐點01'); // 第 N 個按 → 回第 1 個
+});
+
+test('Home／End 一定到第一個／最後一個；未選時 ← 直接選第 N 個', async () => {
+  const { container, root } = await mountWheel({ names: numbered(30) });
+  await keydown(root, 'ArrowLeft');
+  expect(announcer(container)?.textContent).toBe('第 30 個，共 30 個：餐點30');
+  await keydown(root, 'Home');
+  expect(announcer(container)?.textContent).toBe('第 1 個，共 30 個：餐點01');
+  await keydown(root, 'End');
+  expect(announcer(container)?.textContent).toBe('第 30 個，共 30 個：餐點30');
+  // 鍵盤選到的扇區也疊 4px 框
+  expect(container.querySelector('.wheel-sector-picked')?.getAttribute('d')).toBe(sectorAt(container, 29).getAttribute('d'));
+});
+
+test('Enter、Space 與其他按鍵不處理（不轉盤、不攔截）；失去焦點後標籤隱藏、下次從未選開始', async () => {
+  const { container, root } = await mountWheel({ names: numbered(30) });
+  await focus(root);
+  await keydown(root, 'ArrowRight');
+  for (const key of ['Enter', ' ', 'Tab', 'a']) expect(await keydown(root, key)).toBe(true);
+  expect(announcer(container)?.textContent).toBe('第 1 個，共 30 個：餐點01'); // 沒變
+  await blur(root);
+  expect(tagOf(container)).toBeNull();
+  expect(announcer(container)?.textContent).toBe('');
+  await focus(root);
+  await keydown(root, 'ArrowLeft');
+  expect(announcer(container)?.textContent).toBe('第 30 個，共 30 個：餐點30'); // 不是第 0 個的上一個（第 29 個）
+});
+
+test('滑鼠指到的扇區可以接著用方向鍵；轉動中方向鍵不作用', async () => {
+  const { container, root } = await mountWheel({ names: numbered(30) });
+  await mouseOver(sectorAt(container, 9));
+  await keydown(root, 'ArrowRight');
+  expect(announcer(container)?.textContent).toBe('第 11 個，共 30 個：餐點11');
+  await mounted?.unmount();
+  const spinning = await mountWheel({ names: numbered(30), spinning: true });
+  expect(await keydown(spinning.root, 'ArrowRight')).toBe(true);
+  expect(tagOf(spinning.container)).toBeNull();
+});
+
+test('標籤限制在轉盤內：D 280、第 8 格（中線 90°）的鍵盤標籤（名稱 120、提示 143 → 寬 163）被往外推後再拉回 Frame 內留 8px', async () => {
+  const names = [...numbered(7), '八個字的餐點名稱', ...numbered(22)];
+  const { container, root } = await mountWheel({ size: 280, names });
+  await mouseOver(sectorAt(container, 7));
+  // 滑鼠標籤只有名稱：寬 140；推出中心軸淨空後仍被拉回右緣留白內（280 − 8 − 70 = 202）
+  expect(Number.parseFloat((tagOf(container) as HTMLElement).style.left)).toBe(202);
+  await keydown(root, 'Home');
+  for (let i = 0; i < 7; i += 1) await keydown(root, 'ArrowRight');
+  const tag = tagOf(container) as HTMLElement;
+  expect(tag.textContent).toBe('八個字的餐點名稱8／30・← → 切換');
+  expect(Number.parseFloat(tag.style.left)).toBe(190.5); // 280 − 8 − 163 ÷ 2
+  expect(Number.parseFloat(tag.style.top)).toBeCloseTo(140, 3);
 });
 
 test('圓盤只轉 transform：角度寫在 inline style，轉動中才有補間的 class；圓盤對輔助科技隱藏', async () => {
@@ -180,7 +450,7 @@ test('轉盤元件以 D 為參數：D = 400 時圓盤 380、中心軸 56、指�
   expect(container.querySelector<HTMLElement>('.wheel-disc')?.style.width).toBe('380px');
   expect(container.querySelector<HTMLElement>('.wheel-hub')?.style.width).toBe('56px');
   expect(container.querySelector('.wheel-pointer')?.getAttribute('width')).toBe('30');
-  expect(container.querySelector<HTMLElement>('[data-testid="wheel-sector-label"]')?.style.width).toBe('122px'); // 190 − 22 − 6 − 40
+  expect(container.querySelector<HTMLElement>('[data-testid="wheel-sector-label"]')?.style.width).toBe('126px'); // 起點 36（中心軸半徑 28 + 8）到終點 190 − 22 − 6 = 162
 });
 
 test('不足 3 個：虛線圓形佔位，沒有圓盤、扇區與名稱；根元素仍在且 aria-label 照格式（含 0 個），不可聚焦', async () => {

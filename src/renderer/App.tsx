@@ -325,6 +325,7 @@ export function App() {
           <div className="stage">
             <div className="stage-wheel">
               <Wheel
+                key={wheelKey}
                 size={WHEEL_SIZE}
                 periodLabel={PERIOD_LABELS[selected]}
                 names={inPeriod.map((meal) => meal.name)}
@@ -365,6 +366,7 @@ export function App() {
             addDisabled={spinning}
             editDisabled={spinning}
             deleteDisabled={spinning}
+            resultId={current.phase === 'done' ? inPeriod[current.index as number].id : null}
           />
         </main>
       </div>

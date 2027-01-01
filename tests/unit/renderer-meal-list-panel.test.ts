@@ -28,6 +28,7 @@ interface PanelProps {
   highlightedId?: string | null;
   editButtonsRef?: RefObject<Map<string, HTMLButtonElement>>;
   deleteButtons?: RefObject<Map<string, HTMLButtonElement>>;
+  resultId?: string | null;
 }
 
 function panelElement(props: PanelProps) {
@@ -42,6 +43,7 @@ function panelElement(props: PanelProps) {
     highlightedId: props.highlightedId,
     editButtonsRef: props.editButtonsRef,
     deleteButtons: props.deleteButtons ?? { current: new Map<string, HTMLButtonElement>() },
+    resultId: props.resultId,
   });
 }
 
@@ -274,6 +276,160 @@ test('editButtonsRef 登記各列「編輯」按鈕（餐點 id → 按鈕），
   expect(registry.current.size).toBe(0);
 });
 
+// ---------- 本次結果與捲動提示（#15） ----------
+
+const twelveMeals = () => Array.from({ length: 12 }, (_, i) => meal(`m${i}`, `餐點${String(i + 1).padStart(2, '0')}`, ['lunch']));
+const scroller = (container: HTMLElement) => container.querySelector('[data-testid="meal-list-scroll"]') as HTMLElement;
+const moreHint = (container: HTMLElement) => container.querySelector('.meal-list-more');
+
+// jsdom 沒有版面：替內捲容器與各列編造尺寸（列高 62、列自容器頂端起往下排；容器可視高 clientHeight、捲動量 scrollTop）。
+// 回傳 scrollTop 的存取，讓自動捲動改到的值可以讀出來。
+function fakeLayout(container: HTMLElement, options: { clientHeight: number; scrollTop?: number; rowHeight?: number }) {
+  const body = scroller(container);
+  const rows = Array.from(container.querySelectorAll('li'));
+  const rowHeight = options.rowHeight ?? 62;
+  const state = { scrollTop: options.scrollTop ?? 0 };
+  Object.defineProperty(body, 'clientHeight', { configurable: true, value: options.clientHeight });
+  Object.defineProperty(body, 'scrollHeight', { configurable: true, value: rows.length * rowHeight });
+  Object.defineProperty(body, 'scrollTop', { configurable: true, get: () => state.scrollTop, set: (value: number) => (state.scrollTop = value) });
+  body.getBoundingClientRect = () => ({ top: 100, bottom: 100 + options.clientHeight }) as DOMRect;
+  rows.forEach((row, index) => {
+    row.getBoundingClientRect = () => {
+      const top = 100 + index * rowHeight - state.scrollTop;
+      return { top, bottom: top + rowHeight, height: rowHeight } as DOMRect;
+    };
+  });
+  return state;
+}
+
+async function scrollTo(container: HTMLElement, state: { scrollTop: number }, top: number) {
+  state.scrollTop = top;
+  await act(async () => {
+    scroller(container).dispatchEvent(new Event('scroll'));
+  });
+}
+
+test('內捲容器帶 data-testid="meal-list-scroll"；沒有餐點時沒有這個容器', async () => {
+  const container = await mountPanel({ meals: twelveMeals() });
+  expect(scroller(container).querySelector('ul')).not.toBeNull();
+  await mounted?.unmount();
+  const empty = await mountPanel({});
+  expect(empty.querySelector('[data-testid="meal-list-scroll"]')).toBeNull();
+});
+
+test('本次結果那一列設 aria-current="true"，名稱後有只含「本次結果」的標籤；其他列沒有', async () => {
+  const container = await mountPanel({ meals: twelveMeals(), resultId: 'm4' });
+  const rows = Array.from(container.querySelectorAll('li'));
+  expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual(rows.map((_, i) => (i === 4 ? 'true' : null)));
+  expect(rows[4].classList.contains('meal-row-result')).toBe(true);
+  expect(rows[4].querySelector('.meal-name-line')?.children[1].textContent).toBe('本次結果');
+  expect(container.querySelectorAll('.result-badge')).toHaveLength(1);
+  expect(rows[3].querySelector('.result-badge')).toBeNull();
+  expect(rows[4].querySelector('.meal-name')?.textContent).toBe('餐點05'); // 名稱元素仍只含名稱
+});
+
+test('沒有結果（resultId 省略或 null）時沒有任何列標示', async () => {
+  for (const resultId of [undefined, null]) {
+    const container = await mountPanel({ meals: twelveMeals(), resultId });
+    expect(container.querySelector('[aria-current]')).toBeNull();
+    expect(container.querySelector('.result-badge')).toBeNull();
+    await mounted?.unmount();
+  }
+});
+
+test('放得下時不顯示「還有 N 個，向下捲動」', async () => {
+  const container = await mountPanel({ meals: twelveMeals().slice(0, 3) });
+  expect(moreHint(container)).toBeNull();
+  fakeLayout(container, { clientHeight: 400 }); // 3 × 62 = 186，放得下
+  await act(async () => {
+    window.dispatchEvent(new Event('resize'));
+  });
+  expect(moreHint(container)).toBeNull();
+});
+
+test('放不下：底部顯示「還有 N 個，向下捲動」，N＝底緣超出可視範圍的列數（含只露出一部分的）；往下捲動後變少，捲到底隱藏', async () => {
+  const container = await mountPanel({ meals: twelveMeals() });
+  const layout = fakeLayout(container, { clientHeight: 300 });
+  await act(async () => {
+    window.dispatchEvent(new Event('resize')); // 視窗大小改變時重新量
+  });
+  // 列 i 的底緣 = 62 × (i + 1)；可視範圍底緣 300 → 第 5 列（底 310）起都超出：5–12 列共 8 個
+  expect(moreHint(container)?.textContent).toBe('還有 8 個，向下捲動');
+  expect(moreHint(container)?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  expect(moreHint(container)?.parentElement?.getAttribute('data-testid')).toBe('meal-list-panel'); // 在內捲容器之外、面板之內
+  expect(scroller(container).contains(moreHint(container))).toBe(false);
+
+  await scrollTo(container, layout, 124); // 捲過 2 列：第 8 列（底 496 − 124 = 372）起超出 → 第 7 列底 434−124 = 310 也超出 → 6 個
+  expect(moreHint(container)?.textContent).toBe('還有 6 個，向下捲動');
+  await scrollTo(container, layout, 443); // 743 − 300 = 443：scrollTop + clientHeight = 743 ≥ scrollHeight − 1 → 捲到底
+  expect(moreHint(container)).toBeNull();
+  await scrollTo(container, layout, 0);
+  expect(moreHint(container)?.textContent).toBe('還有 8 個，向下捲動');
+});
+
+test('餐點變少到放得下或清空後，提示消失', async () => {
+  const container = await mountPanel({ meals: twelveMeals() });
+  const layout = fakeLayout(container, { clientHeight: 300 });
+  await scrollTo(container, layout, 0);
+  expect(moreHint(container)).not.toBeNull();
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: [] }));
+  });
+  expect(moreHint(container)).toBeNull();
+  expect(container.querySelector('.meal-panel-empty')).not.toBeNull();
+});
+
+test('結果列不在可視範圍時清單自動捲動，把它捲到可視範圍中央', async () => {
+  const container = await mountPanel({ meals: twelveMeals() });
+  const layout = fakeLayout(container, { clientHeight: 300 });
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: 'm10' }));
+  });
+  // 第 10 列（0 起算）頂 620、高 62；要放到可視高 300 的正中央：620 − (300 − 62) ÷ 2 = 501
+  expect(layout.scrollTop).toBe(501);
+});
+
+test('結果列已完整可見就不捲動；只露出一部分（上緣或下緣）仍要捲', async () => {
+  const container = await mountPanel({ meals: twelveMeals() });
+  const layout = fakeLayout(container, { clientHeight: 300 });
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: 'm2' })); // 124–186，完整可見
+  });
+  expect(layout.scrollTop).toBe(0);
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: null }));
+  });
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: 'm4' })); // 248–310：下緣露出不到
+  });
+  expect(layout.scrollTop).toBe(248 - (300 - 62) / 2); // 129
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: null }));
+  });
+  layout.scrollTop = 160; // 目標列 m2（124–186）上緣被捲出去
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: 'm2' }));
+  });
+  expect(layout.scrollTop).toBe(160 + (124 - 160) - (300 - 62) / 2); // 124 − 119 = 5
+});
+
+test('同一個結果重轉：resultId 先回 null 再出現，使用者捲走後會再捲回來', async () => {
+  const container = await mountPanel({ meals: twelveMeals() });
+  const layout = fakeLayout(container, { clientHeight: 300 });
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: 'm10' }));
+  });
+  expect(layout.scrollTop).toBe(501);
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: null }));
+  });
+  layout.scrollTop = 0; // 使用者自己捲回頂端
+  await act(async () => {
+    mounted?.rerender(panelElement({ meals: twelveMeals(), resultId: 'm10' }));
+  });
+  expect(layout.scrollTop).toBe(501);
+});
+
 // ---------- 「帶我去看」的高亮（#18，契約 §7.3、設計稿 19） ----------
 
 // jsdom 沒有 scrollIntoView：補一個記錄呼叫的假實作，並記下是哪個元素被捲動
@@ -343,6 +499,45 @@ test('highlightedId 不在目前清單裡：沒有任何列高亮，也不會捲
     expect(container.querySelector('[aria-current]')).toBeNull();
     expect(container.querySelector('.meal-badge')).toBeNull();
     expect(stub.spy).not.toHaveBeenCalled();
+  } finally {
+    stub.restore();
+  }
+});
+
+// ---------- 「本次結果」與「你剛才輸入的」並存（#15 × #18 合併） ----------
+
+test('結果列與高亮列是不同列時，兩個標籤各在自己那一列；自動捲到的是結果列，不是高亮列', async () => {
+  const stub = stubScrollIntoView();
+  try {
+    const container = await mountPanel({ meals: twelveMeals() });
+    const layout = fakeLayout(container, { clientHeight: 300 });
+    await act(async () => {
+      mounted?.rerender(panelElement({ meals: twelveMeals(), highlightedId: 'm0', resultId: 'm10' }));
+    });
+    const rows = Array.from(container.querySelectorAll('li'));
+    expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual(rows.map((_, i) => (i === 0 || i === 10 ? 'true' : null)));
+    expect(rows[0].querySelector('.meal-badge')?.textContent).toBe('你剛才輸入的');
+    expect(rows[0].querySelector('.result-badge')).toBeNull();
+    expect(rows[10].querySelector('.result-badge')?.textContent).toBe('本次結果');
+    expect(rows[10].querySelector('.meal-badge')).toBeNull();
+    expect(layout.scrollTop).toBe(501); // 620 − (300 − 62) ÷ 2：捲到結果列 m10，不是第一個 aria-current 的高亮列 m0
+  } finally {
+    stub.restore();
+  }
+});
+
+test('同一列既是結果又是高亮：兩個標籤都在，名稱後依序是「本次結果」「你剛才輸入的」', async () => {
+  const stub = stubScrollIntoView();
+  try {
+    const container = await mountPanel({ meals: twelveMeals().slice(0, 3), highlightedId: 'm1', resultId: 'm1' });
+    const row = container.querySelectorAll('li')[1];
+    expect(row.getAttribute('aria-current')).toBe('true');
+    expect(row.className).toBe('meal-row meal-row-result meal-row-highlight');
+    expect(Array.from(row.querySelector('.meal-name-line')?.children ?? []).map((child) => child.textContent)).toEqual([
+      '餐點02',
+      '本次結果',
+      '你剛才輸入的',
+    ]);
   } finally {
     stub.restore();
   }
