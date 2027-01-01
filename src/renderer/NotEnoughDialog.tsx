@@ -1,6 +1,5 @@
 import { CircleAlert, Plus, X } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
-import type { RefObject } from 'react';
 import { MIN_MEALS_PER_PERIOD, missingMeals } from '../shared/period';
 import { useDialogKeys } from './use-dialog-keys';
 
@@ -12,13 +11,15 @@ interface NotEnoughDialogProps {
   onLater: () => void;
   // 「新增〇〇餐點」：呼叫端關掉彈窗並開啟新增表單、預勾這個時段（US-06 AC3）
   onAdd: () => void;
-  // 開啟時沒有任何元素取得焦點（開啟 App 時自動跳出）：關閉後焦點回到它，也就是選中的分頁（設計 §4.10、契約 §7.6）
-  fallbackFocusRef: RefObject<HTMLElement | null>;
+  // 開啟時沒有任何元素取得焦點（開啟 App 時自動跳出），或觸發的元素已經不在（編輯儲存後那一列離開目前時段）：
+  // 關閉後焦點回到它。呼叫端決定是選中的分頁或相鄰列的「編輯」（設計 §4.10、契約 §7.6）。
+  // 只在彈窗開啟當下呼叫一次（彈窗開著時背景是 inert，不會變）。
+  fallbackFocus: () => HTMLElement;
 }
 
 // 不足 3 個的彈跳視窗（設計稿 11、46；Issue #14「彈窗內容」）。尺寸、內距、遮罩與窄版規則沿用對話框共用樣式（.dialog）。
 // 何時跳出由呼叫端決定（use-not-enough-popup.ts）。結果保留時的文案屬 #20。
-export function NotEnoughDialog({ periodLabel, count, onLater, onAdd, fallbackFocusRef }: NotEnoughDialogProps) {
+export function NotEnoughDialog({ periodLabel, count, onLater, onAdd, fallbackFocus }: NotEnoughDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
   // 開啟當下取得焦點的元素（使用者點的分頁）；關閉後焦點回到它
@@ -29,14 +30,14 @@ export function NotEnoughDialog({ periodLabel, count, onLater, onAdd, fallbackFo
   // 按「新增〇〇餐點」時這裡也會跑，但表單隨後會接手焦點，最後仍落在表單上。
   useEffect(() => {
     const target = opener.current;
-    // 選中的分頁在彈窗開著時不會變（背景 inert），所以開啟當下記下來就是關閉時要回去的那一個
-    const fallback = fallbackFocusRef.current as HTMLElement;
+    // 背景在彈窗開著時不會變（inert），所以開啟當下記下來就是關閉時要回去的那一個
+    const fallback = fallbackFocus();
     (primaryRef.current as HTMLButtonElement).focus();
     return () => {
       // 整個畫面一起卸載時兩者都已脫離文件，focus() 不會有任何作用
       (target !== document.body && target.isConnected ? target : fallback).focus();
     };
-  }, [fallbackFocusRef]);
+  }, [fallbackFocus]);
 
   useDialogKeys(dialogRef, onLater);
 

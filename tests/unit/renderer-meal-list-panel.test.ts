@@ -21,8 +21,11 @@ interface PanelProps {
   period?: 'breakfast' | 'lunch' | 'dinner' | 'latenight';
   meals?: Meal[];
   onAdd?: () => void;
+  onEdit?: (meal: Meal) => void;
   onDelete?: (meal: Meal) => void;
+  editDisabled?: boolean;
   deleteDisabled?: boolean;
+  editButtonsRef?: RefObject<Map<string, HTMLButtonElement>>;
   deleteButtons?: RefObject<Map<string, HTMLButtonElement>>;
 }
 
@@ -31,8 +34,11 @@ function panelElement(props: PanelProps) {
     period: props.period ?? 'dinner',
     meals: props.meals ?? [],
     onAdd: props.onAdd ?? (() => undefined),
+    onEdit: props.onEdit ?? (() => undefined),
     onDelete: props.onDelete ?? (() => undefined),
+    editDisabled: props.editDisabled,
     deleteDisabled: props.deleteDisabled,
+    editButtonsRef: props.editButtonsRef,
     deleteButtons: props.deleteButtons ?? { current: new Map<string, HTMLButtonElement>() },
   });
 }
@@ -138,11 +144,28 @@ test('0 個餐點只顯示空狀態，不顯示虛線列；3 個以上也沒有�
   expect(three.querySelectorAll('li')).toHaveLength(3);
 });
 
-// ---------- 刪除按鈕（Issue #17、設計稿 §4.7、契約 §7.3） ----------
+// ---------- 列尾按鈕：刪除（Issue #17）與編輯（Issue #16）（設計稿 §4.7、契約 §7.3） ----------
+
+function rowButtons(container: HTMLElement, prefix: '編輯' | '刪除'): HTMLButtonElement[] {
+  return Array.from(container.querySelectorAll<HTMLButtonElement>(`li button[aria-label^="${prefix} "]`));
+}
 
 function deleteButtons(container: HTMLElement): HTMLButtonElement[] {
-  return Array.from(container.querySelectorAll<HTMLButtonElement>('li button'));
+  return rowButtons(container, '刪除');
 }
+
+function editButtons(container: HTMLElement): HTMLButtonElement[] {
+  return rowButtons(container, '編輯');
+}
+
+test('每列右側有兩顆按鈕：先「編輯」、後「刪除」，都在各自那一列的動作區內', async () => {
+  const container = await mountPanel({ meals: [meal('1', '滷肉飯', ['dinner']), meal('2', '牛排', ['dinner'])] });
+  const rows = Array.from(container.querySelectorAll('li'));
+  expect(rows.map((row) => Array.from(row.querySelectorAll('.meal-row-actions button')).map((button) => button.getAttribute('aria-label')))).toEqual([
+    ['編輯 滷肉飯', '刪除 滷肉飯'],
+    ['編輯 牛排', '刪除 牛排'],
+  ]);
+});
 
 test('每列有「刪除」圖示按鈕：aria-label「刪除 X」，圖示不讀出，列的文字與名稱不受影響', async () => {
   const container = await mountPanel({ meals: [meal('1', '滷肉飯', ['dinner']), meal('2', '<b>牛</b>', ['dinner'])] });
@@ -200,4 +223,51 @@ test('刪除按鈕登記在 deleteButtons（以餐點 id 為鍵），列被移�
   await act(async () => root.unmount());
   expect(buttons.current.size).toBe(0);
   container.remove();
+});
+
+test('每列有「編輯 X」圖示按鈕（原生 button、圖示不讀出、沒有文字），按下以該餐點呼叫 onEdit；名稱與標籤的文字不受影響', async () => {
+  const lunch = meal('1', '滷肉飯', ['lunch', 'dinner']);
+  const onEdit = vi.fn();
+  const container = await mountPanel({ meals: [lunch, meal('2', '水餃', ['dinner'])], onEdit });
+  const buttons = editButtons(container);
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['編輯 滷肉飯', '編輯 水餃']);
+  expect(buttons[0].getAttribute('type')).toBe('button');
+  expect(buttons[0].classList.contains('icon-button')).toBe(true);
+  expect(buttons[0].textContent).toBe('');
+  expect(buttons[0].querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  expect(buttons[0].disabled).toBe(false);
+  await click(buttons[0]);
+  expect(onEdit).toHaveBeenCalledTimes(1);
+  expect(onEdit).toHaveBeenCalledWith(lunch);
+});
+
+test('editDisabled 時各列「編輯」是原生 disabled，按下不會呼叫 onEdit', async () => {
+  const onEdit = vi.fn();
+  mounted = await mount(panelElement({ meals: [meal('1', '滷肉飯', ['dinner'])], onEdit, editDisabled: true }));
+  const button = editButtons(mounted.container)[0];
+  expect(button.hasAttribute('disabled')).toBe(true);
+  await click(button);
+  expect(onEdit).not.toHaveBeenCalled();
+  // 「新增餐點」與「刪除」另外用 addDisabled、deleteDisabled 控制，不被 editDisabled 帶動
+  expect((mounted.container.querySelector('[data-testid="meal-list-panel"] button') as HTMLButtonElement).disabled).toBe(false);
+  expect(deleteButtons(mounted.container)[0].disabled).toBe(false);
+});
+
+test('editButtonsRef 登記各列「編輯」按鈕（餐點 id → 按鈕），列離開清單或卸載後移除', async () => {
+  const registry: RefObject<Map<string, HTMLButtonElement>> = { current: new Map() };
+  const props = { editButtonsRef: registry };
+  mounted = await mount(panelElement({ ...props, meals: [meal('a', '滷肉飯', ['dinner']), meal('b', '水餃', ['dinner'])] }));
+  expect(Array.from(registry.current.keys()).sort()).toEqual(['a', 'b']);
+  expect(registry.current.get('b')?.getAttribute('aria-label')).toBe('編輯 水餃');
+  expect(registry.current.get('b')?.isConnected).toBe(true);
+
+  await act(async () => {
+    // 重新繪製成只剩一列：另一列的登記被移除
+    mounted?.rerender(panelElement({ ...props, meals: [meal('b', '水餃', ['dinner'])] }));
+  });
+  expect(Array.from(registry.current.keys())).toEqual(['b']);
+
+  await mounted.unmount();
+  mounted = undefined;
+  expect(registry.current.size).toBe(0);
 });

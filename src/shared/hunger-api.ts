@@ -10,7 +10,7 @@ export interface Meal {
   createdAt: string;
 }
 
-// 錯誤代碼（契約 §3.1.2）；'open-failed' 由開地圖的 Issue 加入。
+// 錯誤代碼（契約 §3.1.2）；目前用到前五個，其餘（open-failed）由各自的 Issue 加入。
 export type ApiError = 'invalid-input' | 'duplicate-name' | 'not-found' | 'write-failed' | 'locked';
 
 // 不以 reject 表示業務失敗：成功 resolve { ok: true, ... }，失敗 resolve { ok: false, error }。
@@ -24,6 +24,8 @@ export interface HungerApi {
   getInitialState(): Promise<ApiResult<{ meals: MealsState }>>;
   // B1：名稱字串與時段 id 陣列。
   addMeal(name: string, periods: Period[]): Promise<ApiResult<{ meal: Meal }>>;
+  // B2：餐點 id、名稱字串與時段 id 陣列（位置參數）。回傳更新後的餐點，id 與建立時間不變。
+  editMeal(id: string, name: string, periods: Period[]): Promise<ApiResult<{ meal: Meal }>>;
   // B4：只有餐點 id；從整個餐點庫刪除（所有時段一起）。id 不存在回傳 'not-found'。
   deleteMeal(id: string): Promise<ApiResult>;
 }
@@ -32,5 +34,6 @@ export interface HungerApi {
 export const IPC_CHANNELS = {
   getInitialState: 'hunger:get-initial-state',
   addMeal: 'hunger:add-meal',
+  editMeal: 'hunger:edit-meal',
   deleteMeal: 'hunger:delete-meal',
 } as const;

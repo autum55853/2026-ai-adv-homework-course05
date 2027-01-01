@@ -13,6 +13,7 @@ const meal = (id: string, name: string, periods: Meal['periods']): Meal => ({ id
 // window.hunger 的假實作：getInitialState 回傳 state，addMeal 預設成功並回傳新餐點
 let state: ApiResult<{ meals: MealsState }>;
 let addMeal: HungerApi['addMeal'];
+let editMeal: HungerApi['editMeal'];
 let deleteMeal: HungerApi['deleteMeal'];
 // 系統是否設定減少動畫：jsdom 沒有 matchMedia，這裡以 reducedMotion 回答 `(prefers-reduced-motion: reduce)`
 let reducedMotion: boolean;
@@ -23,8 +24,18 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   state = { ok: true, meals: { status: 'ok', meals: [] } };
   addMeal = vi.fn(async (name, periods) => ({ ok: true, meal: meal('new-1', name, periods) }));
+  // editMeal 預設成功：回傳 state 中該餐點改成新名稱與時段後的樣子（id 與建立時間不變）
+  editMeal = vi.fn(async (id, name, periods) => {
+    const found = state.ok && state.meals.status === 'ok' ? state.meals.meals.find((item) => item.id === id) : undefined;
+    return { ok: true, meal: { ...(found as Meal), name, periods } };
+  });
   deleteMeal = vi.fn(async () => ({ ok: true }) as const);
-  window.hunger = { getInitialState: async () => state, addMeal: (name, periods) => addMeal(name, periods), deleteMeal: (id) => deleteMeal(id) };
+  window.hunger = {
+    getInitialState: async () => state,
+    addMeal: (name, periods) => addMeal(name, periods),
+    editMeal: (id, name, periods) => editMeal(id, name, periods),
+    deleteMeal: (id) => deleteMeal(id),
+  };
   reducedMotion = false;
   matchMedia = vi.fn((query: string) => ({ matches: reducedMotion && query === '(prefers-reduced-motion: reduce)' }));
   window.matchMedia = matchMedia as unknown as typeof window.matchMedia;
@@ -837,4 +848,291 @@ test('從足夠的時段切到不足的時段顯示提醒，切回來可以正�
   expect(cardNeed(container)).toBeNull();
   expect((container.querySelector('.spin-button') as HTMLButtonElement).disabled).toBe(false);
   expect(container.querySelector('.spin-reason')).toBeNull();
+});
+
+// ---------- 編輯餐點（#16） ----------
+
+const editButton = (container: HTMLElement, name: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="編輯 ${name}"]`) as HTMLButtonElement;
+const editDialog = (container: HTMLElement) => container.querySelector<HTMLElement>('[role="dialog"][aria-labelledby]') as HTMLElement;
+const dialogInput = (dialog: HTMLElement) => dialog.querySelector('input[type="text"]') as HTMLInputElement;
+const dialogBoxes = (dialog: HTMLElement) => Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+const dialogSubmit = (dialog: HTMLElement) => dialog.querySelector('button[type="submit"]') as HTMLButtonElement;
+const dialogTitle = (container: HTMLElement) => container.querySelector('[role="dialog"] h2')?.textContent;
+
+// 午餐剛好 3 個：蛋餅、鍋貼（也在晚餐）、飯糰（也在晚餐）；晚餐另有水餃
+const EDIT_MEALS = [
+  meal('1', '蛋餅', ['lunch']),
+  meal('2', '鍋貼', ['lunch', 'dinner']),
+  meal('3', '飯糰', ['lunch', 'dinner']),
+  meal('4', '水餃', ['dinner']),
+];
+
+test('每列有「編輯 X」圖示按鈕；按下開啟編輯表單，預填名稱與時段，背景 inert，焦點在名稱欄', async () => {
+  withMeals(EDIT_MEALS);
+  const { container } = await openAt(12, 0);
+  expect(Array.from(container.querySelectorAll('button[aria-label^="編輯 "]')).map((button) => button.getAttribute('aria-label'))).toEqual([
+    '編輯 蛋餅',
+    '編輯 鍋貼',
+    '編輯 飯糰',
+  ]);
+  const trigger = editButton(container, '鍋貼');
+  trigger.focus();
+  await click(trigger);
+
+  const dialog = editDialog(container);
+  expect(dialogTitle(container)).toBe('編輯餐點');
+  expect(dialogInput(dialog).value).toBe('鍋貼');
+  expect(dialogBoxes(dialog).map((box) => box.checked)).toEqual([false, true, true, false]);
+  expect(document.activeElement).toBe(dialogInput(dialog));
+  expect(shellInert(container)).toBe(true);
+  expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+});
+
+test('取消（Esc）：名稱與時段維持原樣，不呼叫 editMeal，焦點回到「編輯 X」，背景恢復', async () => {
+  withMeals(EDIT_MEALS);
+  const { container } = await openAt(12, 0);
+  const trigger = editButton(container, '鍋貼');
+  trigger.focus();
+  await click(trigger);
+  await type(dialogInput(editDialog(container)), '起司鍋貼');
+  await click(dialogBoxes(editDialog(container))[1]); // 取消午餐
+  await keydown(document.body, 'Escape');
+
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(shellInert(container)).toBe(false);
+  expect(document.activeElement).toBe(trigger);
+  expect(editMeal).not.toHaveBeenCalled();
+  expect(rows(container)).toEqual(['蛋餅午餐', '鍋貼午餐晚餐', '飯糰午餐晚餐']);
+  expect(badges(container)).toEqual(['0', '3', '3', '0']);
+});
+
+test('改名儲存：呼叫 editMeal(id, 名稱, 時段 id)，清單與位置更新、計數不變，表單關閉、焦點回到同一列的「編輯」', async () => {
+  withMeals(EDIT_MEALS);
+  const { container } = await openAt(12, 0);
+  const trigger = editButton(container, '鍋貼');
+  trigger.focus();
+  await click(trigger);
+  const dialog = editDialog(container);
+  await type(dialogInput(dialog), ' 起司鍋貼 ');
+  await click(dialogSubmit(dialog));
+
+  expect(editMeal).toHaveBeenCalledWith('2', '起司鍋貼', ['lunch', 'dinner']);
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(shellInert(container)).toBe(false);
+  expect(rows(container)).toEqual(['蛋餅午餐', '起司鍋貼午餐晚餐', '飯糰午餐晚餐']); // 位置不變
+  expect(badges(container)).toEqual(['0', '3', '3', '0']);
+  expect(container.querySelector('.meal-panel-subtitle')?.textContent).toBe('3 個・依新增時間排序');
+  expect(document.activeElement).toBe(editButton(container, '起司鍋貼'));
+  expect(popupOf(container)).toBeNull();
+  expect(Array.from(container.querySelectorAll('[data-testid="wheel-sector-label"]')).map((label) => label.textContent)).toEqual(['蛋餅', '起司鍋貼', '飯糰']);
+});
+
+test('加勾其他時段：該時段出現這個餐點、計數加一；目前時段前後都足夠，不跳窗', async () => {
+  withMeals(EDIT_MEALS);
+  const { container, tabs } = await openAt(12, 0);
+  await click(editButton(container, '蛋餅'));
+  await click(dialogBoxes(editDialog(container))[3]); // 加勾宵夜
+  await click(dialogSubmit(editDialog(container)));
+
+  expect(editMeal).toHaveBeenCalledWith('1', '蛋餅', ['lunch', 'latenight']);
+  expect(popupOf(container)).toBeNull();
+  expect(badges(container)).toEqual(['0', '3', '3', '1']);
+  expect(rows(container)[0]).toBe('蛋餅午餐宵夜');
+  await clickTab(container, tabs[3]);
+  expect(rows(container)).toEqual(['蛋餅午餐宵夜']);
+});
+
+test('加勾目前時段補到第 3 個：提示立即消失、「轉盤！」可按，不用切換時段', async () => {
+  withMeals([meal('1', '蛋餅', ['lunch']), meal('2', '鍋貼', ['lunch']), meal('3', '水餃', ['dinner'])]);
+  const { container, tabs } = await openAt(12, 0);
+  expect(cardNeed(container)).toBe('還差 1 個');
+  await clickTab(container, tabs[2]); // 晚餐（1 個）
+  await click(editButton(container, '水餃'));
+  await click(dialogBoxes(editDialog(container))[1]); // 加勾午餐
+  await click(dialogSubmit(editDialog(container)));
+  expect(popupOf(container)).toBeNull(); // 晚餐前後都是 1 個（儲存前就不足）
+  await clickTab(container, tabs[1]);
+  expect(cardNeed(container)).toBeNull();
+  expect(container.querySelector<HTMLButtonElement>('.spin-button')?.disabled).toBe(false);
+  expect(rows(container)).toEqual(['蛋餅午餐', '鍋貼午餐', '水餃午餐晚餐']);
+});
+
+test.each([
+  { how: '稍後再說', edited: '鍋貼', focused: '飯糰', where: '中間列：原位置的下一列' },
+  { how: '✕', edited: '鍋貼', focused: '飯糰', where: '中間列：原位置的下一列' },
+  { how: 'Esc', edited: '鍋貼', focused: '飯糰', where: '中間列：原位置的下一列' },
+  { how: '稍後再說', edited: '飯糰', focused: '鍋貼', where: '最後一列：沒有下一列時取上一列' },
+  { how: 'Esc', edited: '蛋餅', focused: '鍋貼', where: '第一列：下一列' },
+])('取消目前時段的勾選造成不足，以「$how」關閉：編輯「$edited」→ 焦點在「編輯 $focused」（$where）', async ({ how, edited, focused }) => {
+  withMeals(EDIT_MEALS);
+  const { container } = await openAt(12, 0);
+  const trigger = editButton(container, edited);
+  trigger.focus();
+  await click(trigger);
+  await click(dialogBoxes(editDialog(container))[1]); // 取消午餐
+  if (edited === '蛋餅') await click(dialogBoxes(editDialog(container))[2]); // 蛋餅只勾午餐，改勾晚餐才可儲存
+  await click(dialogSubmit(editDialog(container)));
+
+  expect(editMeal).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('[role="dialog"][aria-labelledby] h2')?.textContent).toBe('午餐還不能轉盤');
+  expect(popupOf(container)).not.toBeNull();
+  expect(shellInert(container)).toBe(true);
+  expect(cardNeed(container)).toBe('還差 1 個');
+  expect(badges(container)[1]).toBe('2');
+  expect(container.querySelector<HTMLButtonElement>('.spin-button')?.disabled).toBe(true);
+  expect(container.querySelector(`button[aria-label="編輯 ${edited}"]`)).toBeNull();
+  expect(document.activeElement).toBe(popupButton(container, '新增午餐餐點'));
+
+  if (how === '稍後再說') await click(popupButton(container, '稍後再說'));
+  else if (how === '✕') await click(container.querySelector('.dialog-popup button[aria-label="關閉"]') as HTMLButtonElement);
+  else await keydown(document.body, 'Escape');
+
+  expect(popupOf(container)).toBeNull();
+  expect(shellInert(container)).toBe(false);
+  expect(document.activeElement).toBe(editButton(container, focused));
+});
+
+test('不受「只跳一次」限制：同一時段已經跳過窗，補回 3 個後再取消仍會立即跳窗', async () => {
+  withMeals(EDIT_MEALS);
+  const { container, tabs } = await openAt(12, 0);
+  // 第一次：取消鍋貼的午餐 → 午餐 3 變 2，跳窗
+  await click(editButton(container, '鍋貼'));
+  await click(dialogBoxes(editDialog(container))[1]);
+  await click(dialogSubmit(editDialog(container)));
+  expect(popupOf(container)?.querySelector('h2')?.textContent).toBe('午餐還不能轉盤');
+  await click(popupButton(container, '稍後再說'));
+
+  // 到晚餐（鍋貼、飯糰、水餃，3 個）把水餃加勾午餐：晚餐前後都是 3 個不跳窗，午餐回到 3 個
+  await click(tabs[2]);
+  expect(popupOf(container)).toBeNull();
+  await click(editButton(container, '水餃'));
+  await click(dialogBoxes(editDialog(container))[1]);
+  await click(dialogSubmit(editDialog(container)));
+  expect(popupOf(container)).toBeNull();
+  await click(tabs[1]);
+  expect(popupOf(container)).toBeNull(); // 午餐足夠，沒有彈窗
+  expect(badges(container)[1]).toBe('3');
+
+  // 第二次：午餐這次開啟已經跳過窗，取消水餃的午餐，午餐 3 變 2，仍然立即跳窗
+  await click(editButton(container, '水餃'));
+  await click(dialogBoxes(editDialog(container))[1]);
+  await click(dialogSubmit(editDialog(container)));
+  expect(popupOf(container)?.querySelector('h2')?.textContent).toBe('午餐還不能轉盤');
+});
+
+test('儲存前目前時段就不足：改名、取消勾選（仍不足）都不跳窗', async () => {
+  withMeals([meal('1', '蛋餅', ['lunch']), meal('2', '鍋貼', ['lunch'])]);
+  const { container } = await openAt(12, 0);
+  await click(editButton(container, '蛋餅'));
+  await type(dialogInput(editDialog(container)), '起司蛋餅');
+  await click(dialogSubmit(editDialog(container)));
+  expect(popupOf(container)).toBeNull();
+  expect(badges(container)[1]).toBe('2');
+
+  await click(editButton(container, '鍋貼'));
+  await click(dialogBoxes(editDialog(container))[1]); // 取消午餐，改勾晚餐
+  await click(dialogBoxes(editDialog(container))[2]);
+  await click(dialogSubmit(editDialog(container)));
+  expect(popupOf(container)).toBeNull(); // 2 個變 1 個，不再跳窗
+  expect(badges(container)[1]).toBe('1');
+  expect(container.querySelector<HTMLButtonElement>('.spin-button')?.disabled).toBe(true);
+});
+
+test('其他時段因此不足：目前時段不跳窗；切過去依 #14 規則跳一次，關閉後焦點回到那個分頁', async () => {
+  withMeals([...EDIT_MEALS, meal('5', '炒飯', ['dinner'])]);
+  const { container, tabs } = await openAt(12, 0);
+  // 取消鍋貼的晚餐、保留午餐（晚餐 鍋貼、飯糰、水餃、炒飯 → 3 個，仍足夠）；再取消飯糰的晚餐 → 晚餐 2 個
+  await click(editButton(container, '鍋貼'));
+  await click(dialogBoxes(editDialog(container))[2]);
+  await click(dialogSubmit(editDialog(container)));
+  await click(editButton(container, '飯糰'));
+  await click(dialogBoxes(editDialog(container))[2]);
+  await click(dialogSubmit(editDialog(container)));
+  expect(popupOf(container)).toBeNull();
+  expect(badges(container)).toEqual(['0', '3', '2', '0']);
+
+  tabs[2].focus();
+  await click(tabs[2]);
+  expect(popupOf(container)?.querySelector('h2')?.textContent).toBe('晚餐還不能轉盤');
+  await keydown(document.body, 'Escape');
+  expect(document.activeElement).toBe(tabs[2]); // 不是編輯造成的彈窗：焦點回到觸發的分頁
+});
+
+test('編輯造成的彈窗關閉後，下一個由切換時段造成的彈窗仍把焦點還給分頁（相鄰列的記錄已清除）', async () => {
+  withMeals([...EDIT_MEALS, meal('5', '炒飯', ['latenight'])]);
+  const { container, tabs } = await openAt(12, 0);
+  await click(editButton(container, '蛋餅'));
+  await click(dialogBoxes(editDialog(container))[1]); // 取消午餐、蛋餅改勾早餐
+  await click(dialogBoxes(editDialog(container))[0]);
+  await click(dialogSubmit(editDialog(container)));
+  expect(popupOf(container)).not.toBeNull();
+  await click(popupButton(container, '稍後再說'));
+  expect(document.activeElement).toBe(editButton(container, '鍋貼'));
+
+  tabs[3].focus();
+  await click(tabs[3]); // 宵夜 1 個：第一次切到，跳窗
+  expect(popupOf(container)?.querySelector('h2')?.textContent).toBe('宵夜還不能轉盤');
+  await click(popupButton(container, '稍後再說'));
+  expect(document.activeElement).toBe(tabs[3]);
+});
+
+test('編輯造成不足後按彈窗的「新增〇〇餐點」：彈窗關閉、新增表單開啟並預勾該時段', async () => {
+  withMeals(EDIT_MEALS);
+  const { container } = await openAt(12, 0);
+  await click(editButton(container, '鍋貼'));
+  await click(dialogBoxes(editDialog(container))[1]);
+  await click(dialogSubmit(editDialog(container)));
+  await click(popupButton(container, '新增午餐餐點'));
+
+  expect(popupOf(container)).toBeNull();
+  expect(dialogTitle(container)).toBe('新增餐點');
+  expect(dialogBoxes(editDialog(container)).map((box) => box.checked)).toEqual([false, true, false, false]);
+});
+
+test('轉動中：每列的「編輯」是原生 disabled，按了不會開表單；轉盤停下後恢復', async () => {
+  withMeals(EDIT_MEALS);
+  const { container } = await openAt(12, 0);
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  await click(container.querySelector('.spin-button') as HTMLButtonElement);
+
+  const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-label^="編輯 "]'));
+  expect(buttons).toHaveLength(3);
+  expect(buttons.every((button) => button.hasAttribute('disabled'))).toBe(true);
+  await click(buttons[0]);
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+  await endTransition(container.querySelector('.wheel-disc') as HTMLElement);
+  expect(buttons.every((button) => !button.disabled)).toBe(true);
+  await click(buttons[0]);
+  expect(dialogTitle(container)).toBe('編輯餐點');
+});
+
+test('main 回報失敗：不更新清單與計數，表單保持開啟並保留輸入，不跳窗', async () => {
+  editMeal = vi.fn(async () => ({ ok: false, error: 'write-failed' }) as const);
+  withMeals(EDIT_MEALS);
+  const { container } = await openAt(12, 0);
+  await click(editButton(container, '鍋貼'));
+  const dialog = editDialog(container);
+  await type(dialogInput(dialog), '起司鍋貼');
+  await click(dialogBoxes(dialog)[1]);
+  await click(dialogSubmit(dialog));
+
+  expect(editMeal).toHaveBeenCalledTimes(1);
+  expect(editDialog(container)).not.toBeNull();
+  expect(dialogInput(dialog).value).toBe('起司鍋貼');
+  expect(rows(container)).toEqual(['蛋餅午餐', '鍋貼午餐晚餐', '飯糰午餐晚餐']);
+  expect(badges(container)).toEqual(['0', '3', '3', '0']);
+  expect(popupOf(container)).toBeNull();
+});
+
+test('編輯時同名在表單內就被擋下（比對整個餐點庫，排除自己）', async () => {
+  withMeals(EDIT_MEALS);
+  const { container } = await openAt(12, 0);
+  await click(editButton(container, '蛋餅'));
+  const dialog = editDialog(container);
+  await type(dialogInput(dialog), '水餃'); // 水餃只在晚餐，清單看不到
+  expect(dialogSubmit(dialog).disabled).toBe(true);
+  expect(dialog.textContent).toContain('餐點已存在：已有「水餃」');
+  await type(dialogInput(dialog), 'ＢＵＲＧＥＲ');
+  expect(dialogSubmit(dialog).disabled).toBe(false);
 });

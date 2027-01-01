@@ -65,6 +65,9 @@ function registerIpc(win: BrowserWindow): void {
   ipcMain.handle(IPC_CHANNELS.addMeal, (event, args: unknown) =>
     trusted(event) ? service.addMeal(args) : { ok: false, error: 'invalid-input' },
   );
+  ipcMain.handle(IPC_CHANNELS.editMeal, (event, args: unknown) =>
+    trusted(event) ? service.editMeal(args) : { ok: false, error: 'invalid-input' },
+  );
   ipcMain.handle(IPC_CHANNELS.deleteMeal, (event, args: unknown) =>
     trusted(event) ? service.deleteMeal(args) : { ok: false, error: 'invalid-input' },
   );

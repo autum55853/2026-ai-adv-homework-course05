@@ -194,7 +194,7 @@ test('刪除失敗（main 沒有成功）：餐點與計數不變、確認框保
 test('轉動中：所有刪除按鈕停用，按了也不會出現確認框；轉盤停下後恢復', async () => {
   withMeals(LUNCH5);
   const { container } = await open();
-  const allDisabled = () => Array.from(container.querySelectorAll<HTMLButtonElement>('li button')).map((button) => button.disabled);
+  const allDisabled = () => Array.from(container.querySelectorAll<HTMLButtonElement>('li button[aria-label^="刪除 "]')).map((button) => button.disabled);
   expect(allDisabled()).toEqual([false, false, false, false, false]);
 
   await click(container.querySelector('.spin-button') as HTMLButtonElement);

@@ -106,6 +106,11 @@ Context: PR #67（純文件）的 Windows CI 偶發紅 `spin.spec.ts:517`，`loc
 Pitfall: 共用 helper `tests/acceptance/e2e/support/hunger-app.ts` 的 `dismissAnyPopup` 把「`waitFor({ state: 'visible', timeout: 300～600ms })` 逾時」當成「沒有彈窗」。慢機上頁面主執行緒忙碌時，連第一次檢查都可能超過短逾時，彈窗明明在 DOM 卻被判成不存在，接著 `selectTab` 點分頁撞 inert 等滿 30 秒。followups 原本推測「彈窗晚出現」，查 `App.tsx` 後不成立：分頁與開啟時的不足彈窗在同一次畫面更新出現。在 WSL 反覆重跑 517（壓力下也是）重現不出紅
 Fix: 判斷元素「有沒有」要看當下 DOM（`locator.count()`），逾時只當寬限期，不當結論；點擊前先處理已開啟的阻擋層（`selectTab` 點分頁前先關彈窗）。決定等待訊號前先讀 App 實際的 render／commit 時序，不要只憑現象推測。重現慢機時序問題，用「讓頁面忙碌」（未 await 的 `page.evaluate` 忙迴圈）比反覆重跑偶發失敗有效；穩定性最終仍以 Windows CI 連跑兩次為準。
 
+## L-024 2026-12-31 tags: ci, security, return, github-actions, shell, docs-skip
+Context: Amber 要求「只改文件的 PR 不跑 Windows CI」（main 已設必要檢查 `test`）。主 agent 在 `chore/ci-skip-docs` 新增 `changes` job 判斷改動範圍，被 `if` 跳過的 `test` 在 GitHub 視為通過。資安 push 前檢查退回（Amber 2026-12-31 核准），兩項 Medium
+Pitfall: (1) `! printf '%s\n' "$files" | grep -Evq '^docs/|\.md$'` 搭配 `set -o pipefail`：`grep -q` 讀到第一個非文件行就結束，清單超過 pipe 緩衝（約 64 KB）時 `printf` 收到 SIGPIPE（141），pipefail 讓 pipeline 回 141、`!` 反轉成成功 → 誤判「只改文件」，改程式再塞約 1500 個 .md 墊檔就能讓 CI 假綠。(2) `git diff --name-only` 預設開 rename 偵測，只列新路徑；把 `*.spec.ts` 改名成 `.md` 或把 `src/` 檔移進 `docs/` 就被判成只改文件（等於刪測試卻顯示綠燈）。另：push 與 pull_request 兩個 run 比較基準不同（before..sha vs base...head），同一 SHA 可能一個跳過一個照跑
+Fix: 判斷「全部符合」時不用會提早結束的 pipe：先 `nondoc="$(grep -Ev ... <<<"$files" || true)"` 再判斷是否為空；`git diff` 加 `--no-renames`；push 到非 main 分支改用 `origin/main...sha` 與 PR 一致；`hunger-windows-ci` 遇 `test` skipped 回報「未判定」不算通過。凡「跳過＝通過」的 CI 閘門，判斷式要 fail-safe（任何異常都照跑），並用大量檔名、改名、空 diff、缺基準等情境實測
+
 ---
 ## Archived (entries that have been folded into another file, or retired, move here)
 (none yet)
