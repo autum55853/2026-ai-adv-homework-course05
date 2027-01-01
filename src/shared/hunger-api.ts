@@ -26,6 +26,8 @@ export interface HungerApi {
   addMeal(name: string, periods: Period[]): Promise<ApiResult<{ meal: Meal }>>;
   // B2：餐點 id、名稱字串與時段 id 陣列（位置參數）。回傳更新後的餐點，id 與建立時間不變。
   editMeal(id: string, name: string, periods: Period[]): Promise<ApiResult<{ meal: Meal }>>;
+  // B4：只有餐點 id；從整個餐點庫刪除（所有時段一起）。id 不存在回傳 'not-found'。
+  deleteMeal(id: string): Promise<ApiResult>;
 }
 
 // IPC 通道名稱（不在契約內，測試不得依賴）。
@@ -33,4 +35,5 @@ export const IPC_CHANNELS = {
   getInitialState: 'hunger:get-initial-state',
   addMeal: 'hunger:add-meal',
   editMeal: 'hunger:edit-meal',
+  deleteMeal: 'hunger:delete-meal',
 } as const;

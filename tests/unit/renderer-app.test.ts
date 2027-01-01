@@ -14,6 +14,7 @@ const meal = (id: string, name: string, periods: Meal['periods']): Meal => ({ id
 let state: ApiResult<{ meals: MealsState }>;
 let addMeal: HungerApi['addMeal'];
 let editMeal: HungerApi['editMeal'];
+let deleteMeal: HungerApi['deleteMeal'];
 // 系統是否設定減少動畫：jsdom 沒有 matchMedia，這裡以 reducedMotion 回答 `(prefers-reduced-motion: reduce)`
 let reducedMotion: boolean;
 let matchMedia: ReturnType<typeof vi.fn>;
@@ -28,10 +29,12 @@ beforeEach(() => {
     const found = state.ok && state.meals.status === 'ok' ? state.meals.meals.find((item) => item.id === id) : undefined;
     return { ok: true, meal: { ...(found as Meal), name, periods } };
   });
+  deleteMeal = vi.fn(async () => ({ ok: true }) as const);
   window.hunger = {
     getInitialState: async () => state,
     addMeal: (name, periods) => addMeal(name, periods),
     editMeal: (id, name, periods) => editMeal(id, name, periods),
+    deleteMeal: (id) => deleteMeal(id),
   };
   reducedMotion = false;
   matchMedia = vi.fn((query: string) => ({ matches: reducedMotion && query === '(prefers-reduced-motion: reduce)' }));
