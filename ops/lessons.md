@@ -106,6 +106,16 @@ Context: PR #67（純文件）的 Windows CI 偶發紅 `spin.spec.ts:517`，`loc
 Pitfall: 共用 helper `tests/acceptance/e2e/support/hunger-app.ts` 的 `dismissAnyPopup` 把「`waitFor({ state: 'visible', timeout: 300～600ms })` 逾時」當成「沒有彈窗」。慢機上頁面主執行緒忙碌時，連第一次檢查都可能超過短逾時，彈窗明明在 DOM 卻被判成不存在，接著 `selectTab` 點分頁撞 inert 等滿 30 秒。followups 原本推測「彈窗晚出現」，查 `App.tsx` 後不成立：分頁與開啟時的不足彈窗在同一次畫面更新出現。在 WSL 反覆重跑 517（壓力下也是）重現不出紅
 Fix: 判斷元素「有沒有」要看當下 DOM（`locator.count()`），逾時只當寬限期，不當結論；點擊前先處理已開啟的阻擋層（`selectTab` 點分頁前先關彈窗）。決定等待訊號前先讀 App 實際的 render／commit 時序，不要只憑現象推測。重現慢機時序問題，用「讓頁面忙碌」（未 await 的 `page.evaluate` 忙迴圈）比反覆重跑偶發失敗有效；穩定性最終仍以 Windows CI 連跑兩次為準。
 
+## L-022 2026-12-31 tags: qa, return, e2e, onboarding, windows, helper
+Context: #21 merge main（PR #69 Q-40 helper）後 push `ee0cce6`，Windows CI run 52928724804 紅 2 條；merge 前 `34be12a`（run 52903433631）Windows 綠，本機 Xvfb 這 2 條也綠。Amber 2026-12-31 核准退回 QA
+Pitfall: `onboarding.spec.ts:678`「完成後不再自動顯示且可從操作引導重看」與「Esc 結束引導也記為已完成」：略過／Esc 結束引導後重開 App，引導又自動顯示（`expectNoGuide` `:235`，`略過引導` 按鈕 Expected 0、Received 1，每次 retry 都紅）。`34be12a..ee0cce6` 在 src／tests 只動 `tests/acceptance/e2e/support/hunger-app.ts`（Q-40：逾時後若不足彈窗開著就關掉、`selectTab` 點前先關彈窗），onboarding spec 有 import 共用 `launchApp`。共用 helper 的修正只在 Q-40 分支與 main 驗過 Windows，沒有在每個 merge 進去的 feature 分支驗過；本機 Xvfb 綠不代表 Windows 綠。根因待 QA 診斷（helper 與引導互動，或「已完成」旗標在 Windows 寫入時機晚於關閉 App）
+Fix: 共用 helper 改動 merge 進 feature 分支後，每個分支都要跑 Windows CI（派 `hunger-windows-ci`）才算完成，不能只看本機 Xvfb。診斷時先在 `34be12a` 與 `ee0cce6` 之間只換 helper 確認是不是 helper 造成；若是 App 寫入時機問題則退 Engineer。不放寬斷言、不加長等待掩蓋。同輪一併處理資安備註：`edit-meal.spec.ts:153`、`delete-meal.spec.ts:148` 本地 `selectTab` 未先關彈窗，`onboarding.spec.ts:288`／`:312` 自帶 `dismissAnyPopup`／`selectTab` 未用共用版（L-019）。
+
+## L-023 2026-12-31 tags: engineer, return, onboarding, race, windows, persistence
+Context: L-022 退 QA 診斷後確認根因不在 Q-40 helper，而在 App。Amber 2026-12-31 核准選 A：退回 Engineer 修 App（不採「QA 測試等旗標落地」的作法，避免遮住 App 缺口）
+Pitfall: `src/renderer/App.tsx` `finishGuide()` 先 `setGuiding(false)` 關引導，再 `void window.hunger.completeOnboarding()`（不 await）；`src/shared/meal-service.ts` `completeOnboarding` 在餐點庫檔不存在時要先原子寫 `hunger-meals.json`，再原子寫 `hunger-settings.json`。畫面上引導消失 ≠ 旗標已落地；使用者略過／Esc 後立刻關 App，Windows 寫檔較慢時旗標遺失，下次開啟引導又出現。`onboarding.spec.ts:678`（乙段：略過後立刻關）與 `:1012`（Esc）在 Windows CI 紅；本機 Xvfb 寫檔快所以綠。QA 在 build 產物的 `settings.write` 前插 400ms 延遲，本機重現同樣錯誤（Expected 0、Received 1）。`34be12a` 那次綠是時序運氣（推論，該 run 的 log 取不回）
+Fix: 「記為已完成」要等持久化完成：renderer 先 await `completeOnboarding` 再結束引導，或 main 在 `before-quit` 前等寫入佇列清空（Engineer 決定，需有單元測試覆蓋）。不改測試斷言、不靠測試端等待掩蓋。凡是「UI 結束即視為已記錄」的持久化動作，都要檢查關 App 時是否會丟寫入；驗證以 Windows CI 為準。
+
 ## L-024 2026-12-31 tags: ci, security, return, github-actions, shell, docs-skip
 Context: Amber 要求「只改文件的 PR 不跑 Windows CI」（main 已設必要檢查 `test`）。主 agent 在 `chore/ci-skip-docs` 新增 `changes` job 判斷改動範圍，被 `if` 跳過的 `test` 在 GitHub 視為通過。資安 push 前檢查退回（Amber 2026-12-31 核准），兩項 Medium
 Pitfall: (1) `! printf '%s\n' "$files" | grep -Evq '^docs/|\.md$'` 搭配 `set -o pipefail`：`grep -q` 讀到第一個非文件行就結束，清單超過 pipe 緩衝（約 64 KB）時 `printf` 收到 SIGPIPE（141），pipefail 讓 pipeline 回 141、`!` 反轉成成功 → 誤判「只改文件」，改程式再塞約 1500 個 .md 墊檔就能讓 CI 假綠。(2) `git diff --name-only` 預設開 rename 偵測，只列新路徑；把 `*.spec.ts` 改名成 `.md` 或把 `src/` 檔移進 `docs/` 就被判成只改文件（等於刪測試卻顯示綠燈）。另：push 與 pull_request 兩個 run 比較基準不同（before..sha vs base...head），同一 SHA 可能一個跳過一個照跑

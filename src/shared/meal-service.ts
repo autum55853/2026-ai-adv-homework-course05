@@ -1,44 +1,72 @@
-// 餐點庫服務：main process 對 IPC 的處理邏輯（契約 §3.1、§3.3 A1／B1，Issue #12「本機保存」）。
-// 檔案讀寫透過 MealsFilePort 注入，這裡不碰檔案系統，也不碰 Electron；main 只負責接上真實的檔案實作與 IPC。
+// 餐點庫服務：main process 對 IPC 的處理邏輯（契約 §3.1、§3.3 A1／B1／B5，Issue #12「本機保存」、#21「首次使用引導」）。
+// 檔案讀寫透過 TextFilePort 注入，這裡不碰檔案系統，也不碰 Electron；main 只負責接上真實的檔案實作與 IPC。
 import type { ApiResult, Meal, MealsState } from './hunger-api';
 import { isSameName, normalizeName } from './meal-name';
 import { nameProblem, parseMealsFile, parsePeriods, serializeMeals } from './meals';
 import type { Period } from './period';
+import { parseSettings, serializeSettings } from './settings';
 
 // 讀檔結果：只有 ENOENT 算「檔案不存在」，其他任何讀檔錯誤都是 'error'（SEC-D #6）。
 export type ReadOutcome = { kind: 'content'; text: string } | { kind: 'missing' } | { kind: 'error' };
 
-export interface MealsFilePort {
+// 一個資料檔（餐點庫或設定檔）的讀寫埠。
+export interface TextFilePort {
   // 不丟例外，任何錯誤都以 ReadOutcome 回報
   read(): Promise<ReadOutcome>;
   // 原子寫入整份內容；失敗時丟例外，且原檔不被破壞、不留暫存檔
   write(content: string): Promise<void>;
 }
+export type MealsFilePort = TextFilePort;
+export type SettingsFilePort = TextFilePort;
 
 export interface MealServiceDeps {
   file: MealsFilePort;
+  settings: SettingsFilePort;
   newId(): string;
   // 目前時間，已依契約 §2.1.5 格式化
   now(): string;
 }
 
 export interface MealService {
-  getInitialState(): Promise<ApiResult<{ meals: MealsState }>>;
+  getInitialState(): Promise<ApiResult<{ meals: MealsState; onboardingCompleted: boolean }>>;
   addMeal(args: unknown): Promise<ApiResult<{ meal: Meal }>>;
   editMeal(args: unknown): Promise<ApiResult<{ meal: Meal }>>;
   deleteMeal(args: unknown): Promise<ApiResult>;
+  completeOnboarding(args: unknown): Promise<ApiResult>;
+  // 等目前排隊與進行中的寫入都完成（含等待期間又排進來的）；不丟例外。main 在 App 結束前呼叫，避免關閉時遺失寫入（L-023）。
+  whenIdle(): Promise<void>;
 }
 
-// 記憶體中的餐點庫狀態。讀取失敗（unreadable）時，main 拒絕所有寫入餐點庫的 IPC（Issue #12、契約 §3.1.4）。
-type Loaded = { status: 'ok'; meals: Meal[] } | { status: 'unreadable' };
+// 記憶體中的餐點庫狀態。讀取失敗（missing、unreadable）時，main 拒絕所有寫入餐點庫與設定檔的 IPC（Issue #12、#21、契約 §3.1.4、§2.3.4）。
+type Loaded = MealsState;
 
-async function load(file: MealsFilePort): Promise<Loaded> {
-  const outcome = await file.read();
-  // 檔案不存在：本 Issue 尚無「首次使用引導」紀錄（屬 #21），一律以空餐點庫開啟
-  if (outcome.kind === 'missing') return { status: 'ok', meals: [] };
-  if (outcome.kind === 'error') return { status: 'unreadable' };
-  const meals = parseMealsFile(outcome.text);
-  return meals === null ? { status: 'unreadable' } : { status: 'ok', meals };
+interface Startup {
+  library: Loaded;
+  // 首次使用引導是否已完成：只看設定檔，讀不到或損毀一律視為未完成（契約 §2.3.2）
+  onboardingCompleted: boolean;
+  // 第一次使用：餐點庫檔不存在、以空餐點庫開啟，檔案尚未建立
+  fileMissing: boolean;
+}
+
+// 是否為第一次使用，只依「引導是否已完成」的紀錄判斷（PRD §7「資料安全」，Amber 2026-12-21 推翻 Spec 裁決 Q4）：
+// 餐點庫檔不存在（ENOENT）時，引導未完成 → 第一次使用，以空餐點庫開啟；引導已完成 → 算讀不到（missing）。
+// 其他讀檔錯誤不論引導狀態都是 unreadable，不可當成第一次使用（SEC-D #6）。
+async function load(deps: MealServiceDeps): Promise<Startup> {
+  const [mealsOutcome, settingsOutcome] = await Promise.all([deps.file.read(), deps.settings.read()]);
+  const onboardingCompleted =
+    settingsOutcome.kind === 'content' && parseSettings(settingsOutcome.text)?.onboardingCompleted === true;
+  if (mealsOutcome.kind === 'missing') {
+    return onboardingCompleted
+      ? { library: { status: 'missing' }, onboardingCompleted, fileMissing: false }
+      : { library: { status: 'ok', meals: [] }, onboardingCompleted, fileMissing: true };
+  }
+  if (mealsOutcome.kind === 'error') return { library: { status: 'unreadable' }, onboardingCompleted, fileMissing: false };
+  const meals = parseMealsFile(mealsOutcome.text);
+  return {
+    library: meals === null ? { status: 'unreadable' } : { status: 'ok', meals },
+    onboardingCompleted,
+    fileMissing: false,
+  };
 }
 
 interface AddInput {
@@ -69,9 +97,16 @@ function parseEditArgs(args: unknown): EditInput | null {
 }
 
 export function createMealService(deps: MealServiceDeps): MealService {
-  // 啟動時讀一次；之後的狀態只在寫入成功後才更新（SEC-C #3）。
-  let state: Promise<Loaded> = load(deps.file);
-  // 寫入一個接一個進行，避免兩個新增同時讀到同一份狀態而互相覆蓋。
+  let onboardingCompleted = false;
+  let fileMissing = false;
+  // 啟動時讀一次；之後的狀態只在寫入成功後才更新（SEC-C #3）。onboardingCompleted、fileMissing 在這裡一起設定，
+  // 所有讀取它們的地方都先 await state。
+  let state: Promise<Loaded> = load(deps).then((startup) => {
+    onboardingCompleted = startup.onboardingCompleted;
+    fileMissing = startup.fileMissing;
+    return startup.library;
+  });
+  // 寫入一個接一個進行，避免兩個寫入同時讀到同一份狀態而互相覆蓋。
   let queue: Promise<unknown> = Promise.resolve();
 
   function enqueue<T>(task: () => Promise<T>): Promise<T> {
@@ -81,9 +116,18 @@ export function createMealService(deps: MealServiceDeps): MealService {
   }
 
   return {
+    async whenIdle() {
+      // queue 只會因新的寫入排進來而換成另一個 promise；換了就再等，直到穩定
+      let waited: Promise<unknown>;
+      do {
+        waited = queue;
+        await waited;
+      } while (waited !== queue);
+    },
+
     async getInitialState() {
       const current = await state;
-      return { ok: true, meals: current };
+      return { ok: true, meals: current, onboardingCompleted };
     },
 
     addMeal(args) {
@@ -104,6 +148,7 @@ export function createMealService(deps: MealServiceDeps): MealService {
           return { ok: false, error: 'write-failed' };
         }
         state = Promise.resolve({ status: 'ok', meals });
+        fileMissing = false;
         return { ok: true, meal };
       });
     },
@@ -149,6 +194,30 @@ export function createMealService(deps: MealServiceDeps): MealService {
           return { ok: false, error: 'write-failed' };
         }
         state = Promise.resolve({ status: 'ok', meals });
+        return { ok: true };
+      });
+    },
+
+    // B5：記錄引導已完成（契約 §2.3.3）。沒有參數；已經是完成狀態時不重寫（設定檔合法才會是完成狀態）。
+    // 第一次使用時餐點庫檔還不存在，完成引導的同時建立空的餐點庫檔：否則使用者略過引導後直接關閉，
+    // 下次開啟會是「引導已完成、餐點庫檔不存在」，被當成讀不到（驗收測試 AC-4、AC-11 重開後都要看到主畫面）。
+    // 先建立餐點庫檔再寫設定檔：中途失敗時最多是引導再顯示一次，不會變成「已完成卻沒有餐點庫」。
+    completeOnboarding(args) {
+      return enqueue(async (): Promise<ApiResult> => {
+        const current = await state;
+        if (current.status !== 'ok') return { ok: false, error: 'locked' };
+        if (!Array.isArray(args) || args.length !== 0) return { ok: false, error: 'invalid-input' };
+        if (onboardingCompleted) return { ok: true };
+        try {
+          if (fileMissing) {
+            await deps.file.write(serializeMeals(current.meals));
+            fileMissing = false;
+          }
+          await deps.settings.write(serializeSettings({ onboardingCompleted: true }));
+        } catch {
+          return { ok: false, error: 'write-failed' };
+        }
+        onboardingCompleted = true;
         return { ok: true };
       });
     },

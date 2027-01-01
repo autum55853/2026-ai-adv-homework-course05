@@ -6,6 +6,7 @@ import { DeleteMealDialog } from './DeleteMealDialog';
 import { EditMealDialog } from './EditMealDialog';
 import { MealListPanel } from './MealListPanel';
 import { NotEnoughDialog } from './NotEnoughDialog';
+import { OnboardingGuide } from './OnboardingGuide';
 import { PeriodTabs } from './PeriodTabs';
 import { ResultArea } from './ResultArea';
 import type { SpinPhase } from './ResultArea';
@@ -19,7 +20,8 @@ import type { Period } from '../shared/period';
 import { pickIndex, spinDelta } from '../shared/wheel';
 
 // 餐點庫的載入狀態：載入完成前不顯示主畫面，避免徽章先閃出 0 個再跳成真實數量。
-type Library = { status: 'loading' } | { status: 'ready'; meals: Meal[] } | { status: 'unreadable' };
+// missing＝引導已完成但餐點庫檔不存在（#21 判斷；完整畫面屬 #26），unreadable＝讀不到或損毀（完整畫面屬 #25）。
+type Library = { status: 'loading' } | { status: 'ready'; meals: Meal[] } | { status: 'missing' } | { status: 'unreadable' };
 
 // 轉盤 Frame 邊長 D：1280×800 版面用 480；隨視窗變化的公式屬 #27（設計稿 §8.3）
 const WHEEL_SIZE = 480;
@@ -54,6 +56,8 @@ export function App() {
   const [selected, setSelected] = useState<Period>(() => periodAt(new Date()));
   const [library, setLibrary] = useState<Library>({ status: 'loading' });
   const [adding, setAdding] = useState(false);
+  // 首次使用引導是否顯示中（第一次開啟自動顯示，或按頁首「操作引導」重看）；步驟由引導自己管理
+  const [guiding, setGuiding] = useState(false);
   // 表單開啟當下「目前正在看的時段」（PRD Q17）；表單開著時背景是 inert，不會被切換
   const closeDialog = useCallback(() => setAdding(false), []);
   // 正在編輯的餐點（開啟編輯表單當下的內容）；null 代表沒有編輯表單。與新增表單不會同時開著
@@ -80,7 +84,9 @@ export function App() {
   const openedAt = useRef(selected);
   // 目前這張新增表單是從彈窗或結果區的「新增〇〇餐點」開的：關閉後焦點要到結果區（不足時是同一顆按鈕，補滿後是「轉盤！」）
   const refocusResult = useRef(false);
-  const { open: popupPeriod, arrive, show, dismiss } = useNotEnoughPopup();
+  // 正在等引導的「記錄完成」回來：這段時間引導還在，重複的結束要求不再送出
+  const finishing = useRef(false);
+  const { open: popupPeriod, arrive, show, markSeen, dismiss } = useNotEnoughPopup();
   const closePopup = useCallback(() => {
     popupNeighbors.current = null;
     dismiss();
@@ -125,28 +131,38 @@ export function App() {
     let active = true;
     void window.hunger.getInitialState().then((result) => {
       if (!active) return;
-      // 讀不到（含主程序判定的讀取失敗狀態）一律不當成空餐點庫；錯誤畫面屬 #25
-      if (!result.ok || result.meals.status !== 'ok') {
+      // 讀不到（含主程序判定的讀取失敗狀態）一律不當成空餐點庫；錯誤畫面屬 #25、#26，也不顯示引導
+      if (!result.ok) {
         setLibrary({ status: 'unreadable' });
+        return;
+      }
+      if (result.meals.status !== 'ok') {
+        setLibrary({ status: result.meals.status });
         return;
       }
       const { meals } = result.meals;
       setLibrary({ status: 'ready', meals });
+      if (!result.onboardingCompleted && meals.length === 0) {
+        // 引導尚未完成且餐點庫是空的：自動顯示引導。引導已說明過目前時段，結束後不為它跳不足彈窗（設計 §4.4 例外）
+        markSeen(openedAt.current);
+        setGuiding(true);
+        return;
+      }
       // 開啟時就停在不足 3 個的時段：主畫面出現的同時跳窗一次（Issue #14 規則 1）
       arrive(openedAt.current, countByPeriod(meals)[openedAt.current]);
     });
     return () => {
       active = false;
     };
-  }, [arrive]);
+  }, [arrive, markSeen]);
 
   if (library.status === 'loading') return null;
 
-  if (library.status === 'unreadable') {
-    // 完整的錯誤畫面、重試與重新開始屬 #25；這裡只保證「不以可寫入的空餐點庫運作」。
+  if (library.status === 'missing' || library.status === 'unreadable') {
+    // 完整的錯誤畫面、重試與重新開始屬 #25、#26；這裡只保證「不以可寫入的空餐點庫運作」、不顯示引導與頁首。
     return (
       <main className="load-error">
-        <h2 className="load-error-title">讀不到你的餐點資料</h2>
+        <h2 className="load-error-title">{library.status === 'missing' ? '找不到餐點資料' : '讀不到你的餐點資料'}</h2>
         <p className="load-error-text">Hunger 沒有清除任何資料。</p>
       </main>
     );
@@ -191,6 +207,23 @@ export function App() {
   function openAdd(fromResult: boolean) {
     refocusResult.current = fromResult;
     setAdding(true);
+  }
+
+  // 結束引導（略過、Esc、開始新增餐點都算完成，Issue #21）：等 main 回報「記錄完成」才關引導，
+  // 畫面上引導消失就代表旗標已落地（L-023：先關再背景寫入，使用者立刻關 App 時 Windows 寫檔較慢會遺失旗標）。
+  // 記錄失敗（回報失敗或呼叫本身出錯）不擋使用者：引導照樣關閉，下次開啟會再顯示。
+  // 等待期間（引導還在）的重複結束一律忽略，只記錄一次。開始新增餐點時，關閉後接著開啟新增表單（預勾目前時段）。
+  async function finishGuide(startAdding: boolean) {
+    if (finishing.current) return;
+    finishing.current = true;
+    try {
+      await window.hunger.completeOnboarding();
+    } catch {
+      // 不擋使用者
+    }
+    finishing.current = false;
+    setGuiding(false);
+    if (startAdding) openAdd(false);
   }
 
   async function addMeal(name: string, periods: Period[]): Promise<boolean> {
@@ -241,7 +274,7 @@ export function App() {
 
   return (
     <>
-      <div className="app-shell" inert={adding || editing !== null || deleting !== null || popupPeriod !== null}>
+      <div className="app-shell" inert={adding || editing !== null || deleting !== null || guiding || popupPeriod !== null}>
         <header className="app-header">
           <div className="brand">
             <span className="brand-logo">
@@ -253,8 +286,8 @@ export function App() {
             </div>
           </div>
           <PeriodTabs selected={selected} counts={counts} onSelect={selectPeriod} disabled={spinning} selectedTabRef={selectedTabRef} />
-          {/* 點擊行為屬 #21，本 Issue 只放出按鈕（可聚焦、暫時沒有動作；轉動中停用） */}
-          <button type="button" className="control guide-button" disabled={spinning}>
+          {/* 隨時重看引導，不受餐點庫是否為空限制；轉動中停用（#13） */}
+          <button type="button" className="control guide-button" disabled={spinning} onClick={() => setGuiding(true)}>
             <CircleHelp aria-hidden="true" size={20} strokeWidth={2} />
             操作引導
           </button>
@@ -299,6 +332,7 @@ export function App() {
           />
         </main>
       </div>
+      {guiding && <OnboardingGuide onFinish={(startAdding) => void finishGuide(startAdding)} fallbackFocusRef={selectedTabRef} />}
       {popupPeriod !== null && (
         <NotEnoughDialog
           periodLabel={PERIOD_LABELS[popupPeriod]}

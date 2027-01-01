@@ -748,6 +748,13 @@
 - [ ] **Q-42**（QA；非阻擋；資安 2026-12-31 備註，Amber 2026-12-31 要求記錄）：`edit-meal.spec.ts:12`、`delete-meal.spec.ts:11` 檔頭註解仍寫「selectTab() 內仍以 dismissNotEnoughPopup() 處理…」，已過時。
   - 起因：QA 把兩檔本地 `selectTab` 刪掉、改用共用 `support/hunger-app.ts` 的 `selectTab`（#16 `883ee95`、#17 `9835162`），檔頭註解沒有跟著改。資安紀錄 `docs/security/2026-12-31-pr-16-shared-selecttab.md`、`-pr-17-shared-selecttab.md`（#16 `a5b5b04`、#17 `09163f1`）。
   - 修法：只改註解，說明改用共用 `selectTab`（點分頁前先關彈窗、點後 `dismissAnyPopup(page, 500)`）；不動測試程式。下次 QA 動這兩個檔時一併處理。
+- [ ] **Q-43**（QA；Windows CI 偶發紅，**根因待判定**；Engineer 2027-01-01 診斷，證據不足）：`not-enough.spec.ts:1038`「補到第三個後焦點移到轉盤按鈕」入口二（結果區按鈕，`:1071`）新增第 3 個晚餐餐點後，`:1027` 的 `expect(dialog).toBeHidden()` 5 秒內沒成立。
+  - **排程（Amber 2027-01-01 決定）：延後，開發完畢後再處理。** 目前不加診斷、不修；期間 Windows CI 若再遇到這條紅，**重跑前先 `gh run download` 取走 artifact**（重跑會清掉前一次的 artifact），並把 run／attempt 記到本條。
+  - 現象：run 53080860308 attempt 1（head `5669b51`，windows-latest）失敗：`getByRole('dialog', { name: '新增餐點' })` Expected hidden、Received visible，Timeout 5000ms，期間輪詢 14 次都是 visible；同一 commit attempt 2 全綠（attempt 1 的 95 項只有這 1 項紅；入口一在同一測試內先通過）。`playwright.config.ts` `retries: 0`。不是 Q-39（與視窗寬度無關）。
+  - 證據缺口：attempt 1 上傳的 `test-artifacts`（artifact id 18378166824，含 trace.zip、`test-failed-1/2.png`、`error-context.md`）在 attempt 2 重跑後已不存在（`gh api .../artifacts/18378166824` 回 404，run 53080860308 的 artifacts 清單為空），只剩 job log。所以只能確定「dialog 在 click 後 5 秒仍在」，無法判斷 main 回了什麼。
+  - App 端程式路徑（已讀，無法單憑程式碼定案）：`AddMealDialog.submit` → `App.addMeal` 等 `window.hunger.addMeal` 回 `ok: true` 才 `setAdding(false)`；main 端 `meal-service.addMeal` 寫檔失敗回 `write-failed`（不關表單，失敗畫面屬 #19 尚未實作，所以畫面沒有任何提示）。兩個能解釋現象的候選：(a) Windows runner 上原子寫入（`data-file.ts` 暫存檔 → fsync → `rename`）暫時失敗（例如 `EPERM`／`EBUSY`，防毒或索引程式短暫鎖住目標檔），main 回 `write-failed`，表單保持開啟；(b) 寫入／fsync 極慢，超過 5 秒才回。兩者要靠「檔案裡有沒有新餐點」區分。另有 (c) 點擊沒有送出，可能性低（`:1025` 已等到按鈕可按）。
+  - 目前**不修 App**：(a) 要修是在 `data-file.ts` 對 `EPERM`／`EBUSY` 的 rename 加有限次重試（與契約 §2.6「失敗刪暫存檔、保留原檔」、Issue #10 的 write-failure 行為有取捨，屬設計決定，須 Spec／Amber 核准），沒有證據前不動；(b) 則是測試逾時設定問題。
+  - 建議 QA（不放寬斷言、不加長等待掩蓋）：`addThirdDinnerAndExpectSpinFocused` 的 `:1027` 逾時時加診斷，再請 Windows CI 連跑觀察——讀出該 `userDataDir` 的 `hunger-meals.json`，附上「檔案是否已含第 3 個晚餐餐點」、`dialog` 的 `innerText`（是否有錯誤訊息）與 `userDataDir` 內殘留的 `*.tmp` 檔名；檔案已含餐點 → 問題在 renderer 更新或 IPC 回傳，退 Engineer；檔案不含且無殘留暫存檔 → main 端寫入失敗，交 Spec 決定 rename 重試。重跑失敗的 CI 前，先用 `gh run download` 取走 artifact（重跑會讓上一次的 artifact 消失）。
 
 Engineer 自行決定點（只記錄、不阻擋、不編號）：
 
