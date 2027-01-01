@@ -87,6 +87,8 @@ export function App() {
   const openedAt = useRef(selected);
   // 目前這張新增表單是從彈窗或結果區的「新增〇〇餐點」開的：關閉後焦點要到結果區（不足時是同一顆按鈕，補滿後是「轉盤！」）
   const refocusResult = useRef(false);
+  // 目前這張新增表單是從引導第 3 步「開始新增餐點」開的：觸發按鈕已隨說明卡消失，關閉後焦點到清單標題「新增餐點」（契約 §7.10，#37）
+  const refocusList = useRef(false);
   // 正在等引導的「記錄完成」回來：這段時間引導還在，重複的結束要求不再送出
   const finishing = useRef(false);
   const { open: popupPeriod, arrive, show, markSeen, dismiss } = useNotEnoughPopup();
@@ -119,6 +121,14 @@ export function App() {
     refocusResult.current = false;
     ((resultAddRef.current ?? spinButtonRef.current) as HTMLButtonElement).focus();
   }, [adding]);
+
+  // 引導開的表單關閉後（取消、✕、Esc、新增成功、帶我去看）：焦點到清單標題「新增餐點」，不論時段是否不足、是否補到 3 個，
+  // 也不套用結果區規則（§7.6、§7.10）。撞名儲存造成不足彈窗時，焦點留給彈窗，彈窗關閉後同樣落在清單標題（#18 AC-19）。
+  useEffect(() => {
+    if (adding || !refocusList.current) return;
+    refocusList.current = false;
+    if (popupPeriod === null) (listAddRef.current as HTMLButtonElement).focus();
+  }, [adding, popupPeriod]);
 
   // 刪除成功後的焦點（U-04，契約 §7.8）：第一個存在的——原位置的下一列「刪除」→ 上一列「刪除」→ 清單標題「新增餐點」。
   // 刪除造成不足彈窗時，焦點先進彈窗（彈窗開著就先不動），彈窗關閉後再依同一順序（U-05，§7.6）；
@@ -208,10 +218,12 @@ export function App() {
     arrive(period, counts[period]);
   }
 
-  // fromResult：從彈窗或結果區的按鈕開的表單，關閉後焦點到結果區；從清單標題開的不是
-  function openAdd(fromResult: boolean) {
+  // origin：'result'＝從彈窗或結果區的按鈕開的表單，關閉後焦點到結果區；'guide'＝從引導第 3 步開的，關閉後焦點到清單標題「新增餐點」；
+  // 'list'＝從清單標題開的，表單自己把焦點還給那顆按鈕
+  function openAdd(origin: 'list' | 'result' | 'guide') {
     setHighlightId(null);
-    refocusResult.current = fromResult;
+    refocusResult.current = origin === 'result';
+    refocusList.current = origin === 'guide';
     setAdding(true);
   }
 
@@ -235,7 +247,7 @@ export function App() {
     }
     finishing.current = false;
     setGuiding(false);
-    if (startAdding) openAdd(false);
+    if (startAdding) openAdd('guide');
   }
 
   async function addMeal(name: string, periods: Period[]): Promise<boolean> {
@@ -342,7 +354,7 @@ export function App() {
               resultName={current.phase === 'done' ? inPeriod[current.index as number].name : null}
               missing={missingMeals(inPeriod.length)}
               onSpin={spin}
-              onAdd={() => openAdd(true)}
+              onAdd={() => openAdd('result')}
               spinButtonRef={spinButtonRef}
               addButtonRef={resultAddRef}
             />
@@ -350,7 +362,7 @@ export function App() {
           <MealListPanel
             period={selected}
             meals={inPeriod}
-            onAdd={() => openAdd(false)}
+            onAdd={() => openAdd('list')}
             onEdit={(target) => {
               setHighlightId(null);
               setEditing(target);
@@ -380,7 +392,7 @@ export function App() {
             // 刪除造成的彈窗改按「新增〇〇餐點」：焦點交給新增表單，不再移到刪除相鄰列
             deleteFocus.current = null;
             closePopup();
-            openAdd(true);
+            openAdd('result');
           }}
           fallbackFocus={popupFallback}
         />
