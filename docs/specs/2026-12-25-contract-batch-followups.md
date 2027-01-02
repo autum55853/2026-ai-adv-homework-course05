@@ -804,8 +804,8 @@ Engineer 自行決定點（只記錄、不阻擋、不編號）：
 
 ### 12.2 交 QA 待辦（Spec 不改 `tests/`）
 
-- [x] **Q-46**（#37，已合併；QA 已補，`059d37c`，分支 `test/q46-q47-focus-acceptance`，本機 Xvfb 綠、Windows CI 待跑）`tests/acceptance/e2e/onboarding-form-focus.spec.ts` 補兩項：AC-5 `重看引導開啟的新增表單按帶我去看後焦點在清單的新增餐點`；AC-6 `重看引導開啟的新增表單撞名儲存造成不足時焦點先在彈窗關閉後到清單的新增餐點`（「稍後再說」、Esc、✕ 各一次）。#37 已合併，要另開分支走 QA。
-- [x] **Q-47**（#18，已合併；QA 已補，`059d37c`，分支 `test/q46-q47-focus-acceptance`，本機 Xvfb 綠、Windows CI 待跑）`tests/acceptance/e2e/add-duplicate.spec.ts` 補 AC-20 `帶我去看關閉表單後焦點回到開啟表單的按鈕`（清單標題「新增餐點」、結果區「新增午餐餐點」、不足彈窗「新增午餐餐點」三種開啟方式各一次）。重開 App 依 L-026 (a) 用 `reopenApp` 寫法；撞名後對話框定位依 L-026 (b)。前提：線上 #18 是否同步（12.3）。
+- [x] **Q-46**（#37，已合併；QA 已補，`059d37c`，分支 `test/q46-q47-focus-acceptance`，本機 Xvfb 綠、Windows CI 綠（PR #85 `test` job windows-latest pass，run 53265030984／53268152996），PR #85 已合併 `a8d8575`）`tests/acceptance/e2e/onboarding-form-focus.spec.ts` 補兩項：AC-5 `重看引導開啟的新增表單按帶我去看後焦點在清單的新增餐點`；AC-6 `重看引導開啟的新增表單撞名儲存造成不足時焦點先在彈窗關閉後到清單的新增餐點`（「稍後再說」、Esc、✕ 各一次）。#37 已合併，要另開分支走 QA。
+- [x] **Q-47**（#18，已合併；QA 已補，`059d37c`，分支 `test/q46-q47-focus-acceptance`，本機 Xvfb 綠、Windows CI 綠（PR #85 `test` job windows-latest pass，run 53265030984／53268152996），PR #85 已合併 `a8d8575`）`tests/acceptance/e2e/add-duplicate.spec.ts` 補 AC-20 `帶我去看關閉表單後焦點回到開啟表單的按鈕`（清單標題「新增餐點」、結果區「新增午餐餐點」、不足彈窗「新增午餐餐點」三種開啟方式各一次）。重開 App 依 L-026 (a) 用 `reopenApp` 寫法；撞名後對話框定位依 L-026 (b)。前提：線上 #18 是否同步（12.3）。
 
 ### 12.3 待決（交主 agent 轉 Amber）→ 已裁決（Amber 2027-01-02）
 

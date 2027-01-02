@@ -82,7 +82,7 @@
 - [x] Amber 已審核建議答案（2026-12-28 核准 D1～D3；規則已寫入契約 v3.7 §7.10，契約 v3.7 已由 Amber 2026-12-29 核准）
 - [ ] QA 已寫的 `tests/acceptance/` 驗收測試全部通過（Engineer 不得修改這些測試；與 Issue 不一致時回報主 agent）
 - [ ] QA 驗收測試已 commit 在本 Issue 的 feature branch，Engineer 在同一分支實作、同一個 PR 合併；PR 中 QA commit 之後 `tests/acceptance/` 沒有被修改（裁決 N4）
-- [ ] QA 已補寫 AC-5、AC-6 的驗收測試（#37 已合併，另開分支走 QA；followups Q-46）
+- [x] QA 已補寫 AC-5、AC-6 的驗收測試（#37 已合併，另開分支走 QA；followups Q-46；QA 已補，`059d37c`，PR #85 已合併）
 - [ ] Engineer 自己的單元測試（`tests/unit/`）已補齊
 - [ ] 單元測試覆蓋率符合專案門檻
 - [ ] Lint 通過
