@@ -783,9 +783,31 @@ Engineer 自行決定點（只記錄、不阻擋、不編號）：
 - 一致性對照：#18 AC-19（線上 Issue #18 內文第 123 行）是從清單標題開的表單，落點同樣是清單標題「新增餐點」；本次只補「由引導開啟」的情境，兩者不矛盾。彈窗內按「新增〇〇餐點」開的是另一張表單，依 §7.6 結果區規則，不屬本條（實作 `openAdd('result')`，`App.tsx:391-395`）。
 - 不改：`tests/`、`src/`、§10 引用表（#37 已引用 §7.6、§7.10）、#37 的驗收條件與驗收測試（兩點目前只有 Engineer 的單元測試涵蓋，`tests/acceptance/e2e/onboarding-form-focus.spec.ts` 沒有對應項目）。
 
-待決（交主 agent 轉 Amber）：
+待決（交主 agent 轉 Amber）→ **全部已裁決（Amber 2027-01-02，全部同意）**：
 
-- [ ] 契約 v3.12 核准。
-- [ ] Issue #37 已關閉：是否要以 `gh issue edit 37 --body-file docs/specs/issues/17-onboarding-form-close-focus.md` 同步線上內文（本輪只改本機草稿）。
-- [ ] 是否要為這兩點補 #37 的 AC 與 QA 驗收測試（目前只有單元測試；#37 已合併，補測試要另開分支走 QA）。
-- [ ] 非引導情境的「帶我去看」焦點落點（從清單標題或結果區開啟的表單）：契約只有 §7.1.3「對話框關閉後回到觸發元素」的通則，#18 與 §7.7 沒有明寫；不在本輪範圍，只記錄。
+- [x] 契約 v3.12 核准。→ 已定稿：`docs/specs/test-contract.md` 版本行與 v3.12 修訂紀錄改為「定稿（Amber 2027-01-02 核准）」。
+- [x] Issue #37 已關閉：是否要以 `gh issue edit 37 --body-file docs/specs/issues/17-onboarding-form-close-focus.md` 同步線上內文（本輪只改本機草稿）。→ 同意；由主 agent 執行 `gh issue edit`（Spec 不執行）。本機 17 檔已是可直接當線上內文的最終版（含下一項的 AC-5、AC-6）。比對線上 #37（2027-01-02 `gh issue view 37 --json body`）：差異只有 PR #83 的兩點（「測試契約」標頭線上仍寫 v3.8、「規則」少兩點）與結尾換行，沒有其他落差。
+- [x] 是否要為這兩點補 #37 的 AC 與 QA 驗收測試（目前只有單元測試；#37 已合併，補測試要另開分支走 QA）。→ 同意；17 檔新增 AC-5（帶我去看）、AC-6（撞名儲存造成不足彈窗），驗收測試名稱列在「驗收測試」欄，測試本身交 QA（Q-46）。
+- [x] 非引導情境的「帶我去看」焦點落點（從清單標題或結果區開啟的表單）：契約只有 §7.1.3「對話框關閉後回到觸發元素」的通則，#18 與 §7.7 沒有明寫；不在本輪範圍，只記錄。→ Amber 裁決「照現況寫進契約」：回到開啟表單的按鈕（§7.1.3）。已寫入契約 v3.13 §7.7（待 Amber 核准），§7.6 補交叉引用、§10 #18 列補 §7.1.3；`docs/specs/issues/09-add-duplicate-flow.md` 補 AC-20，測試交 QA（Q-47）。
+- [x] 17 檔「不在本次範圍」第一條舊寫法（「跳出不足彈窗後的焦點：撞名流程見 #18 AC-19」）→ 同意；已改寫成與「規則」段一致（非引導開啟的情境分別指向 #18 AC-19、AC-20 與 #14、#20；由引導開啟且撞名造成不足彈窗屬 #37 AC-6）。
+
+### 12.1 本輪已改（Spec，2027-01-02，分支 `docs/spec-37-focus-followups`）
+
+- 現況查證（第 4 項，照現況＝實作已是如此）：
+  - 清單標題開啟：`src/renderer/App.tsx:365` `openAdd('list')`，`refocusResult`／`refocusList` 都是 false（`:223-228`）；`showExisting`（`:231-234`）只 `setAdding(false)`、設高亮；表單卸載時 `src/renderer/meal-form.tsx:50`、`:56-61` 把焦點還給開啟當下的元素（清單標題「新增餐點」，仍在文件中）。清單高亮只 `scrollIntoView`（`src/renderer/MealListPanel.tsx:104`），不移動焦點。單元測試：`tests/unit/renderer-app-duplicate.test.ts:185` 已涵蓋（焦點＝開啟的按鈕）。
+  - 結果區或彈窗開啟：`App.tsx:357`、`:391-395` `openAdd('result')` 設 `refocusResult`；表單關閉後 `:119-123` 的 effect 把焦點放到 `resultAddRef ?? spinButtonRef`。「帶我去看」不儲存、數量不變，結果區的「新增〇〇餐點」（`src/renderer/ResultArea.tsx:41`）仍在，所以落在它；轉盤按鈕退路不會走到。彈窗開的情況：表單開啟當下記下的是彈窗內按鈕（隨彈窗卸載），還原時略過（`meal-form.tsx:60` 的 `isConnected`），由同一個 effect 接手。**這兩種情況目前沒有單元測試直接涵蓋「帶我去看」**（`renderer-app-duplicate.test.ts:284`、`:298` 測的是取消與儲存時段），證據是讀程式；AC-20 的驗收測試補上後才有實跑證據。
+  - 結果保留時結果卡內的「＋ 新增〇〇餐點」屬 #20（未實作，Issue OPEN），契約 §7.7 沿用 §7.6 的寫法，現況無法驗證。
+- 契約 v3.13：版本行、v3.13 修訂紀錄（待 Amber 核准）；§7.7「帶我去看」一條；§7.6 表單關閉焦點句補交叉引用；§10 #18 列補 §7.1.3。
+- `docs/specs/issues/17-onboarding-form-close-focus.md`：狀態行、「測試契約」標頭（v3.12 定稿）、「規則」撞名一點改指向 AC-6、「帶我去看」一點補非引導情境的指引、邊界表兩列、AC-5、AC-6、驗收測試兩項、DoD 一項、「不在本次範圍」第一條。
+- `docs/specs/issues/09-add-duplicate-flow.md`：**本機草稿原本停在 2026-12-22 的初稿（只到 AC-14），先整份換成線上 #18 內文（2027-01-02 `gh issue view 18 --json body`，去掉結尾空行）**，再補：「測試契約」段 §7.1.3 與一點、「撞名且 X 已勾目前時段」段「帶我去看後的焦點」一點、邊界表一列、AC-20、驗收測試一項、DoD 一項。線上 #18（CLOSED）沒有改。
+- 不改：`src/`、`tests/`、線上 Issue。
+
+### 12.2 交 QA 待辦（Spec 不改 `tests/`）
+
+- [ ] **Q-46**（#37，已合併）`tests/acceptance/e2e/onboarding-form-focus.spec.ts` 補兩項：AC-5 `重看引導開啟的新增表單按帶我去看後焦點在清單的新增餐點`；AC-6 `重看引導開啟的新增表單撞名儲存造成不足時焦點先在彈窗關閉後到清單的新增餐點`（「稍後再說」、Esc、✕ 各一次）。#37 已合併，要另開分支走 QA。
+- [ ] **Q-47**（#18，已合併）`tests/acceptance/e2e/add-duplicate.spec.ts` 補 AC-20 `帶我去看關閉表單後焦點回到開啟表單的按鈕`（清單標題「新增餐點」、結果區「新增午餐餐點」、不足彈窗「新增午餐餐點」三種開啟方式各一次）。重開 App 依 L-026 (a) 用 `reopenApp` 寫法；撞名後對話框定位依 L-026 (b)。前提：線上 #18 是否同步（12.3）。
+
+### 12.3 待決（交主 agent 轉 Amber）
+
+- [ ] 契約 v3.13 核准。
+- [ ] 線上 Issue #18（CLOSED）是否以 `gh issue edit 18 --body-file docs/specs/issues/09-add-duplicate-flow.md` 同步（Amber 2027-01-02 只同意同步 #37）。本機 09 檔 = 線上內文 + 本輪補的 AC-20 等（見 12.1），可直接當內文；不同步的話，Q-47 的測試名稱只存在本機草稿。
