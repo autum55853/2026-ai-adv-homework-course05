@@ -21,6 +21,11 @@
 // 再經畫面按頁首「操作引導」→「下一步」×2 →「開始新增餐點」；第一次情境以 `launchApp({ onboarding: 'show', meals: [] })` 啟動，
 // 引導自動顯示，同樣走到第 3 步按「開始新增餐點」。每一種關閉方式各自重新啟動一次 App，彼此不互相影響。
 //
+// AC-5、AC-6（2027-01-02，契約 v3.12 §7.6、§7.10，followups Q-46；#37 已合併後由 QA 另開分支補寫）：檔尾兩個測試。
+//  - 撞名後同一個對話框的名稱由「新增餐點」改為「修改既有餐點」（§7.7），所以這兩個測試的表單定位用 formDialogOf（兩個名稱都算），
+//    不綁「新增餐點」標題（ops/lessons.md L-026 (b)）；「帶我去看」「儲存時段」「不足彈窗」沿用 #18、#14 的定位寫法。
+//  - AC-6 的「焦點先在彈窗」＝彈窗主要按鈕「新增午餐餐點」取得焦點（§7.6），且此時清單標題「新增餐點」沒有焦點。
+//
 // 解讀（Issue 沒有明寫、本檔採用的做法；QA 回報已列為待釐清）：
 //  - 「沒有新增餐點」＝清單面板的 listitem 數、分頁徽章與 hunger-meals.json 內的餐點數都沒變（檔案依契約 §8.4 等 1 秒後讀）。
 //  - 「頁內提示消失」＝畫面上沒有任何符合 /^還差 \d 個$/ 的文字。
@@ -55,6 +60,11 @@ function guideCard(page: Page): Locator {
 
 function addDialogOf(page: Page): Locator {
   return page.getByRole('dialog', { name: '新增餐點', exact: true });
+}
+
+// 新增表單與撞名後的「修改既有餐點」是同一個對話框，只有標題不同（§7.7）；撞名流程的測試用這個定位
+function formDialogOf(page: Page): Locator {
+  return page.getByRole('dialog', { name: /^(新增餐點|修改既有餐點)$/ });
 }
 
 function nameInput(dialog: Locator): Locator {
@@ -367,4 +377,137 @@ test('第一次引導開啟的新增表單取消或新增成功後焦點在清�
     cleanupError = await closeApp(launched);
   }
   if (cleanupError) throw cleanupError;
+});
+
+// ---------- AC-5、AC-6：撞名流程（契約 v3.12 §7.6、§7.10，followups Q-46） ----------
+
+const DUP_NAME = '滷肉飯';
+
+// 午餐剛好 3 個，其中「滷肉飯」勾午餐與晚餐；我正在看午餐
+const DUP_SEEDS: readonly MealSeed[] = [
+  { name: DUP_NAME, periods: ['午餐', '晚餐'] },
+  { name: '牛肉麵', periods: ['午餐'] },
+  { name: '排骨飯', periods: ['午餐'] },
+];
+
+function popupOf(page: Page, label: Label): Locator {
+  return page.getByRole('dialog', { name: `${label}還不能轉盤`, exact: true });
+}
+
+function saveButtonOf(dialog: Locator): Locator {
+  return dialog.getByRole('button', { name: /^[✓✔]?\s*儲存時段$/ });
+}
+
+function goSeeButtonOf(dialog: Locator): Locator {
+  return dialog.getByRole('button', { name: /^(→\s*)?帶我去看$/ });
+}
+
+function popupAddButton(popup: Locator, label: Label): Locator {
+  return popup.getByRole('button', { name: new RegExp(`^[＋+]?\\s*新增${label}餐點$`) });
+}
+
+// 在引導開啟的表單輸入「滷肉飯」：進入撞名流程（標題改為「修改既有餐點」）。回傳同一個對話框（不綁標題）
+async function typeDuplicateName(page: Page): Promise<Locator> {
+  const dialog = formDialogOf(page);
+  await nameInput(dialog).fill(DUP_NAME);
+  await expect(page.getByRole('dialog', { name: '修改既有餐點', exact: true }), '輸入既有名稱後進入「修改既有餐點」').toBeVisible();
+  return dialog;
+}
+
+test('重看引導開啟的新增表單按帶我去看後焦點在清單的新增餐點', async () => {
+  test.setTimeout(120_000);
+  // AC-5：已完成引導、午餐剛好 3 個（「滷肉飯」勾午餐與晚餐）、正在看午餐 → 操作引導 → 第 3 步「開始新增餐點」
+  // → 輸入「滷肉飯」→「帶我去看」：表單關閉、不儲存，清單標示「你剛才輸入的」，焦點在清單標題「新增餐點」
+  const launched = await launchApp({ meals: DUP_SEEDS, tab: '午餐' });
+  let cleanupError: unknown;
+  try {
+    const { page, userDataDir } = launched;
+    await expect(rowsOf(page), '起始：午餐有 3 個餐點').toHaveCount(3);
+    const baseline = fs.readFileSync(path.join(userDataDir, MEALS_FILE));
+
+    await reopenGuideToForm(page);
+    const dialog = await typeDuplicateName(page);
+    const goSee = goSeeButtonOf(dialog);
+    await expect(goSee, '「滷肉飯」已在午餐清單中，提示「帶我去看」').toBeVisible();
+    await goSee.click();
+    await expect(dialog, '按「帶我去看」後表單關閉').toBeHidden();
+
+    // 焦點在清單標題「新增餐點」，不在結果區
+    await expectFocusOnListHeader(page, '按「帶我去看」後');
+
+    // 沒有儲存任何變更：餐點數、分頁徽章、檔案內容都不變；清單中的「滷肉飯」標示「你剛才輸入的」
+    await expect(rowsOf(page), '清單餐點數不變').toHaveCount(3);
+    await expect(tabOf(page, '午餐').getByTestId('period-badge'), '午餐分頁徽章不變').toHaveText('3');
+    await expect(
+      rowsOf(page).filter({ hasText: DUP_NAME }).getByText('你剛才輸入的', { exact: true }),
+      '清單中的「滷肉飯」標示「你剛才輸入的」',
+    ).toBeVisible();
+    await page.waitForTimeout(1000);
+    expect(fs.readFileSync(path.join(userDataDir, MEALS_FILE)).equals(baseline), '帶我去看不得儲存任何變更（hunger-meals.json 位元組不變）').toBe(true);
+  } finally {
+    cleanupError = await closeApp(launched);
+  }
+  if (cleanupError) throw cleanupError;
+});
+
+test('重看引導開啟的新增表單撞名儲存造成不足時焦點先在彈窗關閉後到清單的新增餐點', async () => {
+  test.setTimeout(240_000);
+  // AC-6：同 AC-5 的起始狀態；輸入「滷肉飯」、取消午餐的勾選後按「儲存時段」→ 午餐剩 2 個，跳出「午餐還不能轉盤」彈窗，
+  // 焦點先在彈窗的「新增午餐餐點」；以「稍後再說」、Esc、✕ 關閉後，焦點在清單標題「新增餐點」（每種關閉方式各自重新啟動）
+  const closers: readonly CloseWay[] = [
+    {
+      how: '稍後再說',
+      close: async (_page, popup) => {
+        await popup.getByRole('button', { name: '稍後再說', exact: true }).click();
+      },
+    },
+    {
+      how: 'Esc',
+      close: async (pg) => {
+        await pg.keyboard.press('Escape');
+      },
+    },
+    {
+      how: '✕',
+      close: async (_page, popup) => {
+        await popup.getByRole('button', { name: '關閉', exact: true }).click();
+      },
+    },
+  ];
+  for (const way of closers) {
+    const launched = await launchApp({ meals: DUP_SEEDS, tab: '午餐' });
+    let cleanupError: unknown;
+    try {
+      const { page } = launched;
+      await expect(rowsOf(page), `${way.how}：起始午餐有 3 個餐點`).toHaveCount(3);
+
+      await reopenGuideToForm(page);
+      const dialog = await typeDuplicateName(page);
+      await periodBox(dialog, '午餐').uncheck();
+      await expect(periodBox(dialog, '午餐'), `${way.how}：午餐已取消勾選`).not.toBeChecked();
+      const save = saveButtonOf(dialog);
+      await expect(save, `${way.how}：「儲存時段」可按`).toBeEnabled();
+      await save.click();
+      await expect(dialog, `${way.how}：儲存後表單關閉`).toBeHidden();
+
+      // 立即跳出「午餐還不能轉盤」彈窗，焦點先在彈窗的「新增午餐餐點」，不被清單標題搶走
+      const popup = popupOf(page, '午餐');
+      await expect(popup, `${way.how}：撞名儲存造成午餐不足應跳窗`).toBeVisible();
+      await expect(popupAddButton(popup, '午餐'), `${way.how}：焦點先在彈窗的「新增午餐餐點」`).toBeFocused();
+      await expect(listHeaderAddButton(page), `${way.how}：彈窗開著時焦點不在清單標題的「新增餐點」`).not.toBeFocused();
+
+      // 關閉彈窗：焦點到清單標題「新增餐點」（不在結果區的「新增午餐餐點」）
+      await way.close(page, popup);
+      await expect(popup, `${way.how}：彈窗關閉`).toBeHidden();
+      await expectFocusOnListHeader(page, `${way.how}：彈窗關閉後`);
+
+      // 午餐變成 2 個，頁內提示「還差 1 個」
+      await expect(rowsOf(page), `${way.how}：午餐變成 2 個`).toHaveCount(2);
+      await expect(tabOf(page, '午餐').getByTestId('period-badge')).toHaveText('2');
+      await expect(hintOf(page, 1), `${way.how}：頁內提示「還差 1 個」`).toBeVisible();
+    } finally {
+      cleanupError = await closeApp(launched);
+    }
+    if (cleanupError) throw cleanupError;
+  }
 });
