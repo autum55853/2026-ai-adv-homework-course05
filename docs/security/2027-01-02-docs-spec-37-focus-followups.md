@@ -23,3 +23,23 @@
 - `docs/specs/issues/09-add-duplicate-flow.md:123` 的 AC-16 寫著「<i>炸</i>」，沒有加反引號，GitHub 會顯示成斜體的「炸」，看不到原字串。這沒有安全影響，因為 GitHub 會過濾 HTML，而且這句線上 #18 原本就有，不是本輪新增。要讓讀者看到原字串，可以改成用反引號包住，由 Spec 決定。
 - followups §12.3 的兩項待決（契約 v3.13 核准、線上 #18 是否同步）由 Amber 決定。如果要同步 #18，本機 09 檔的內容就是這次審過的版本；本輪已核准的只有同步 #37。
 - 審查者唯讀，沒有跑 lint、unit、build、integration。這次只改文件，照 L-024，CI 的 `test` 可能會被跳過。
+
+## 補查 08d1108
+
+- 日期：2027-01-02
+- 結論：**通過**，沒有發現，也沒有待修項目
+- 審查者：hunger-security（唯讀；本段由主 agent 依其報告寫入）
+- 範圍：`git diff 0905956..08d1108`，一個 commit `08d1108`（契約 v3.13 定稿、#18 AC-16 的 `<i>` 加反引號、followups §12.3 標已裁決）；另確認 `docs/specs/issues/09-add-duplicate-flow.md`、`docs/specs/issues/17-onboarding-form-close-focus.md` 仍適合用 `gh issue edit 18/37 --body-file` 貼到公開的 Issue
+- 方法：security-review（push 前補查）
+
+| 項目 | 結果 | 依據 |
+|---|---|---|
+| 改了哪些檔 | 3 個檔，都在 `docs/specs/` | `git diff --numstat --no-renames 0905956..08d1108`：`2026-12-25-contract-batch-followups.md` +6/-5、`issues/09-add-duplicate-flow.md` +1/-1、`test-contract.md` +2/-2；沒有 `docs/specs/` 以外的檔 |
+| 攻擊面 | 沒有增加 | 沒有動到 `src/`、`tests/`、`.github/`、`package.json`、electron-builder 設定；沒有新增程式碼或依賴 |
+| 測試有沒有被放寬 | 沒有 | 沒有 skip、only、todo，也沒有放寬或刪除測試的要求 |
+| 契約與 followups 文字 | 只有狀態字樣 | `test-contract.md:3`、`:16` 把「待 Amber 核准」改為「定稿（Amber 2027-01-02 核准）」；followups `:791`、`:800`、`:810`、`:812-814` 同步勾選與裁決紀錄 |
+| 公開 Issue #18 內文 | 適合公開 | `09-add-duplicate-flow.md:123` 只把 `<i>炸</i>` 加反引號，讓 GitHub 照原字顯示；內容為測試字串，沒有憑證、token、本機路徑或個資 |
+| 公開 Issue #37 內文 | 適合公開 | `17-onboarding-form-close-focus.md` 在本 commit 沒有變動，維持前次通過的結論 |
+| commit 中繼資料 | 沒有洩漏 | 作者 email 為 GitHub noreply |
+
+待修項目：無。
